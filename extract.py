@@ -49,6 +49,10 @@ STATEMENTS = {
     "中期合并现金流量表": "cash_flow_statement",
 }
 STATEMENT_FIELDS = tuple(dict.fromkeys(STATEMENTS.values()))
+
+
+class DuplicateDateError(ValueError):
+    """Raised when another registered PDF has the same stock and report date."""
 STATEMENT_LOOKAHEAD_LINES = 28
 PERIOD_END = r"截至20\d{2}年\d{1,2}月\d{1,2}日止(?:\d{1,2}|[一二三四五六七八九十两]{1,3})个月期间"
 QUARTER_PERIOD = r"20\d{2}年第?[一二三四1-4]季度"
@@ -788,6 +792,22 @@ def     _extract_one_report(storage: LineItemStorage, report: dict, output_dir: 
         markdown["cash_flow_statement"], local_path=result.pdf_file,
         stock_code=result.stock_code, reporting_date=result.reporting_date,
     )
+    duplicate_groups = (
+        storage.find_duplicate_date_reports(result.stock_code)
+        if result.stock_code and result.reporting_date else []
+    )
+    if not isinstance(duplicate_groups, list):
+        duplicate_groups = []
+    conflict = next((group for group in duplicate_groups if pdf_hash in group["pdf_hashes"]), None)
+    if conflict:
+        involved = ", ".join(
+            f"{path or duplicate_hash} ({duplicate_hash})"
+            for path, duplicate_hash in zip(conflict["local_paths"], conflict["pdf_hashes"])
+        )
+        raise DuplicateDateError(
+            f"Duplicate stock_code/reporting_date {result.stock_code}/"
+            f"{result.reporting_date}: {involved}"
+        )
     warm_statement_previews(result)
     missing = [name for name, text in markdown.items() if not text or not text.strip()]
     if missing:
@@ -841,7 +861,8 @@ def main() -> int:
                 failed = True
                 failures += 1
                 print(f"{path}: {error}", file=sys.stderr)
-                _mark_extraction_error(storage, pdf_hash, path)
+                if not isinstance(error, DuplicateDateError):
+                    _mark_extraction_error(storage, pdf_hash, path)
     print(f"Summary: {succeeded} succeeded, {failures} failed", flush=True)
     return int(failed)
 

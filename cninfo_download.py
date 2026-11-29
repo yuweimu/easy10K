@@ -260,14 +260,49 @@ def completed_downloads(stock_code, output_dir):
     if log.get("listing_complete") is False or not isinstance(entries, dict) or not entries:
         return None
     for entry in entries.values():
-        if not isinstance(entry, dict) or entry.get("status") != "DONE" or not entry.get("pdf_hash"):
+        if not isinstance(entry, dict) or entry.get("status") not in {"DONE", "DUPLICATE"} or not entry.get("pdf_hash"):
             return None
+        if entry.get("status") == "DUPLICATE":
+            canonical = entry.get("duplicate_of")
+            if not isinstance(canonical, str) or not (log_path.parent / canonical).is_file():
+                return None
+            continue
         filename = entry.get("file")
         if (not isinstance(filename, str) or Path(filename).name != filename
                 or any(char in filename for char in ("/", "\\", "\x00"))
                 or not filename.endswith(".pdf") or not (log_path.parent / filename).is_file()):
             return None
     return list(entries.values())
+
+
+def remove_duplicate_pdfs(directory, entries):
+    """Remove byte-identical PDFs, preserving the copy with the oldest mtime."""
+    groups = {}
+    for path in Path(directory).glob("*.pdf"):
+        try:
+            with path.open("rb") as pdf:
+                md5_hash = file_digest(pdf, lambda: md5(usedforsecurity=False)).hexdigest()
+                pdf.seek(0)
+                sha256_hash = file_digest(pdf, sha256).hexdigest()
+            key = (md5_hash, sha256_hash)
+            groups.setdefault(key, []).append((path.stat().st_mtime_ns, path))
+        except OSError as error:
+            print(f"Unable to check duplicate PDF {path}: {error}", file=sys.stderr, flush=True)
+
+    removed = 0
+    for matches in groups.values():
+        if len(matches) < 2:
+            continue
+        matches.sort(key=lambda item: (item[0], item[1].name.casefold()))
+        oldest = matches[0][1]
+        for _, duplicate in matches[1:]:
+            duplicate.unlink()
+            removed += 1
+            for entry in entries.values():
+                if isinstance(entry, dict) and entry.get("file") == duplicate.name:
+                    entry.update(status="DUPLICATE", duplicate_of=oldest.name)
+            print(f"Removed duplicate PDF: {duplicate} (oldest copy: {oldest})", flush=True)
+    return removed
 
 
 def download_reports(stock_code, reports, output_dir=DEFAULT_REPORTS_DIR, *, delay=(1, 5)):
@@ -368,6 +403,8 @@ def download_reports(stock_code, reports, output_dir=DEFAULT_REPORTS_DIR, *, del
         try:
             with destination.open("rb") as pdf:
                 entry["pdf_hash"] = file_digest(pdf, lambda: md5(usedforsecurity=False)).hexdigest()
+                pdf.seek(0)
+                entry["sha256_hash"] = file_digest(pdf, sha256).hexdigest()
             entry["local_path"] = str(destination.resolve())
             save_download_log(log_path, log)
             with LineItemStorage() as storage:
@@ -396,6 +433,30 @@ def download_reports(stock_code, reports, output_dir=DEFAULT_REPORTS_DIR, *, del
                     pdf_creation_date=effective_pdf_creation_time,
                     download_report=json.dumps(entry, ensure_ascii=False, sort_keys=True),
                 )
+                duplicate_groups = (
+                    storage.find_duplicate_date_reports(local_stock_code)
+                    if local_stock_code and reporting_date else []
+                )
+                if not isinstance(duplicate_groups, list):
+                    duplicate_groups = []
+                conflict = next((group for group in duplicate_groups
+                                 if entry["pdf_hash"] in group["pdf_hashes"]), None)
+                if conflict:
+                    failed = True
+                    failed_count += 1
+                    entry.update(status="ERROR", error_stage="DuplicateDate")
+                    involved = ", ".join(
+                        f"{path or pdf_hash} ({pdf_hash})"
+                        for path, pdf_hash in zip(conflict["local_paths"], conflict["pdf_hashes"])
+                    )
+                    entry["error"] = (
+                        f"Duplicate stock_code/reporting_date {local_stock_code}/"
+                        f"{reporting_date}: {involved}"
+                    )
+                    print(entry["error"], file=sys.stderr, flush=True)
+                    entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+                    save_download_log(log_path, log)
+                    continue
                 if not local_stock_code or not reporting_date:
                     storage.update_report_digestion_stage(entry["pdf_hash"], "FileErr")
             entry["status"] = "DONE"
@@ -412,10 +473,12 @@ def download_reports(stock_code, reports, output_dir=DEFAULT_REPORTS_DIR, *, del
         save_download_log(log_path, log)
     log["listing_complete"] = True
     log["listing_since"] = "2016-12-31"
+    duplicate_count = remove_duplicate_pdfs(directory, entries)
     save_download_log(log_path, log)
     print(
         f"Summary: {downloaded_count} downloaded, "
-        f"{skipped_count} skipped, {failed_count} failed",
+        f"{skipped_count} skipped, {failed_count} failed, "
+        f"{duplicate_count} duplicate files removed",
         flush=True,
     )
     return int(failed)
@@ -432,6 +495,8 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
             or not isinstance(log.get("downloads"), dict)):
         raise ValueError(f"Invalid download report log: {log_path}")
 
+    duplicate_count = remove_duplicate_pdfs(directory, log["downloads"])
+    save_download_log(log_path, log)
     failed = False
     enrolled_count = 0
     failed_count = 0
@@ -443,6 +508,8 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                 failed = True
                 failed_count += 1
                 print(f"Unable to enroll {url}: invalid download report entry", file=sys.stderr, flush=True)
+                continue
+            if entry.get("status") == "DUPLICATE":
                 continue
             filename = entry.get("file")
             if (not isinstance(filename, str) or Path(filename).name != filename
@@ -475,6 +542,8 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
             try:
                 with destination.open("rb") as pdf:
                     entry["pdf_hash"] = file_digest(pdf, lambda: md5(usedforsecurity=False)).hexdigest()
+                    pdf.seek(0)
+                    entry["sha256_hash"] = file_digest(pdf, sha256).hexdigest()
                 if is_deprecated_report(storage, entry["pdf_hash"]):
                     entry.update(status="DEPRECATED", skip_reason="Already Deprecated")
                     print(f"Skipping Deprecated PDF: {destination}", flush=True)
@@ -497,6 +566,21 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                     pdf_creation_date=effective_pdf_creation_time,
                     download_report=json.dumps(entry, ensure_ascii=False, sort_keys=True),
                 )
+                if local_stock_code and reporting_date:
+                    duplicate_groups = storage.find_duplicate_date_reports(local_stock_code)
+                    if not isinstance(duplicate_groups, list):
+                        duplicate_groups = []
+                    conflict = next((group for group in duplicate_groups
+                                     if entry["pdf_hash"] in group["pdf_hashes"]), None)
+                    if conflict:
+                        involved = ", ".join(
+                            f"{path or pdf_hash} ({pdf_hash})"
+                            for path, pdf_hash in zip(conflict["local_paths"], conflict["pdf_hashes"])
+                        )
+                        raise ValueError(
+                            f"Duplicate stock_code/reporting_date {local_stock_code}/"
+                            f"{reporting_date}: {involved}"
+                        )
                 if not local_stock_code or not reporting_date:
                     storage.update_report_digestion_stage(entry["pdf_hash"], "FileErr")
                 entry["status"] = "DONE"
@@ -511,7 +595,11 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                 print(f"Unable to enroll {destination}: {error}", file=sys.stderr, flush=True)
             entry["updated_at"] = datetime.now(timezone.utc).isoformat()
             save_download_log(log_path, log)
-    print(f"Summary: {enrolled_count} enrolled, {failed_count} failed", flush=True)
+    print(
+        f"Summary: {enrolled_count} enrolled, {failed_count} failed, "
+        f"{duplicate_count} duplicate files removed",
+        flush=True,
+    )
     return int(failed)
 
 
@@ -565,6 +653,8 @@ def enroll_unlogged_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
             try:
                 with destination.open("rb") as pdf:
                     entry["pdf_hash"] = file_digest(pdf, lambda: md5(usedforsecurity=False)).hexdigest()
+                    pdf.seek(0)
+                    entry["sha256_hash"] = file_digest(pdf, sha256).hexdigest()
                 if is_deprecated_report(storage, entry["pdf_hash"]):
                     entry.update(status="DEPRECATED", skip_reason="Already Deprecated")
                     print(f"Skipping Deprecated local PDF: {destination}", flush=True)
@@ -575,6 +665,21 @@ def enroll_unlogged_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                         pdf_creation_date=pdf_creation_time or reporting_date,
                         download_report=json.dumps(entry, ensure_ascii=False, sort_keys=True),
                     )
+                    if local_stock_code and reporting_date:
+                        duplicate_groups = storage.find_duplicate_date_reports(local_stock_code)
+                        if not isinstance(duplicate_groups, list):
+                            duplicate_groups = []
+                        conflict = next((group for group in duplicate_groups
+                                         if entry["pdf_hash"] in group["pdf_hashes"]), None)
+                        if conflict:
+                            involved = ", ".join(
+                                f"{path or pdf_hash} ({pdf_hash})"
+                                for path, pdf_hash in zip(conflict["local_paths"], conflict["pdf_hashes"])
+                            )
+                            raise ValueError(
+                                f"Duplicate stock_code/reporting_date {local_stock_code}/"
+                                f"{reporting_date}: {involved}"
+                            )
                     entry["status"] = "DONE"
                     enrolled_count += 1
                     print(f"Enrolling local PDF: {destination}", flush=True)

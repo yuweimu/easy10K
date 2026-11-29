@@ -18,7 +18,7 @@ from item_ids import EPS_DILUTED_ID, EPS_ID, UNMAPPED_ITEM_ID
 load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
 
 ReportDigestionStage = Literal[
-    "FileOK", "FileErr", "ExtractOK", "ExtractErr",
+    "FileOK", "FileErr", "ExtractOK", "ExtractErr", "DuplicateDate",
     "AuditOK", "AuditErr", "ManualPass", "Deprecated", "NoStatements", "BalanceOK", "BalanceErr",
     "IncomeOK", "IncomeErr", "ExExtractOK", "ExExtractErr",
     "ExAuditOK", "ExAuditErr", "ExBalanceOK", "ExBalanceErr", "ExIncomeOK", "ExIncomeErr",
@@ -617,6 +617,36 @@ class LineItemStorage:
         self._report_digestion_ready = True
         return dict(zip(("pdf_hash", "digestion_stage", "updated_at"), row)) if row else None
 
+    def find_duplicate_date_reports(self, stock_code: str | None = None) -> list[dict]:
+        """Mark and return report groups sharing a non-null stock code and date."""
+        connection = self._connect()
+        groups = []
+        with connection.cursor() as cursor:
+            if not self._report_digestion_ready:
+                cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+            query = (
+                "SELECT stock_code, reporting_date, ARRAY_AGG(pdf_hash ORDER BY pdf_hash), "
+                "ARRAY_AGG(local_path ORDER BY pdf_hash) FROM report_digestion "
+                "WHERE stock_code IS NOT NULL AND reporting_date IS NOT NULL"
+            )
+            parameters: tuple[object, ...] = ()
+            if stock_code:
+                query += " AND stock_code = %s"
+                parameters = (stock_code,)
+            query += " GROUP BY stock_code, reporting_date HAVING COUNT(*) > 1"
+            cursor.execute(query, parameters)
+            groups = [dict(zip(("stock_code", "reporting_date", "pdf_hashes", "local_paths"), row))
+                      for row in cursor.fetchall()]
+            for group in groups:
+                cursor.execute(
+                    "UPDATE report_digestion SET digestion_stage = 'DuplicateDate', "
+                    "updated_at = CURRENT_TIMESTAMP WHERE stock_code = %s AND reporting_date = %s",
+                    (group["stock_code"], group["reporting_date"]),
+                )
+        connection.commit()
+        self._report_digestion_ready = True
+        return groups
+
     def store_extraction_audit(self, pdf_hash: str, issues: list[str], statements: dict, *, ex: bool = False) -> None:
         """Save audit details and the resulting stage together for one report."""
         if not isinstance(pdf_hash, str) or not pdf_hash.strip():
@@ -628,7 +658,9 @@ class LineItemStorage:
             if not self._report_digestion_ready:
                 cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
             cursor.execute(
-                "UPDATE report_digestion SET extraction_audit = %s, digestion_stage = %s, "
+                "UPDATE report_digestion SET extraction_audit = %s, "
+                "digestion_stage = CASE WHEN digestion_stage = 'DuplicateDate' "
+                "THEN digestion_stage ELSE %s END, "
                 "updated_at = CURRENT_TIMESTAMP WHERE pdf_hash = %s",
                 (payload, stage, pdf_hash),
             )

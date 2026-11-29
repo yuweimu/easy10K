@@ -148,12 +148,35 @@ def audit_extracted_reports(output_dir: Path, pdf_hash: str | None = None,
     output_dir.mkdir(parents=True, exist_ok=True)
     results = []
     with LineItemStorage() as storage:
+        duplicate_groups = storage.find_duplicate_date_reports(stock_code)
+        if not isinstance(duplicate_groups, list):
+            duplicate_groups = []
         options = {"pdf_hash": pdf_hash, "stock_code": stock_code, "retry": retry}
         if ex:
             options["ex"] = True
         rows = storage.get_extracted_reports(**options)
+        duplicate_by_hash = {
+            duplicate_hash: group
+            for group in duplicate_groups
+            for duplicate_hash in group["pdf_hashes"]
+        }
+        for group in duplicate_groups:
+            involved = ", ".join(
+                f"{path or duplicate_hash} ({duplicate_hash})"
+                for path, duplicate_hash in zip(group["local_paths"], group["pdf_hashes"])
+            )
+            message = (
+                f"Duplicate stock_code/reporting_date {group['stock_code']}/"
+                f"{group['reporting_date']}: {involved}"
+            )
+            for duplicate_hash, path in zip(group["pdf_hashes"], group["local_paths"]):
+                results.append({"pdf_hash": duplicate_hash, "file": path,
+                                "issues": [message], "error": message,
+                                "statements": {}})
         write_json(output_dir / "audit.json", results)
         for index, row in enumerate(rows, 1):
+            if row["pdf_hash"] in duplicate_by_hash:
+                continue
             entry = {"pdf_hash": row["pdf_hash"], "file": row["local_path"],
                      "issues": [], "statements": {}}
 
@@ -167,6 +190,20 @@ def audit_extracted_reports(output_dir: Path, pdf_hash: str | None = None,
             except Exception as error:
                 entry["error"] = repr(error)
                 entry["issues"].append("extraction exception")
+            duplicate_group = duplicate_by_hash.get(row["pdf_hash"])
+            if duplicate_group:
+                involved = ", ".join(
+                    f"{path or duplicate_hash} ({duplicate_hash})"
+                    for path, duplicate_hash in zip(
+                        duplicate_group["local_paths"], duplicate_group["pdf_hashes"]
+                    )
+                )
+                message = (
+                    f"Duplicate stock_code/reporting_date {duplicate_group['stock_code']}/"
+                    f"{duplicate_group['reporting_date']}: {involved}"
+                )
+                entry["error"] = message
+                entry["issues"].append(message)
             results.append(entry)
             write_json(output_dir / "audit.json", results)
             if ex:

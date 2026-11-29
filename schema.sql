@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS report_digestion (
             'AuditOK',
             'AuditErr',
             'Deprecated',
-            'NoStatements',
+            'DuplicateDate',
             'BalanceOK',
             'BalanceErr',
             'IncomeOK',
