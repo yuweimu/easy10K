@@ -19,7 +19,7 @@ load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
 
 ReportDigestionStage = Literal[
     "FileOK", "FileErr", "ExtractOK", "ExtractErr", "DuplicateDate",
-    "AuditOK", "AuditErr", "ManualPass", "Deprecated", "NoStatements", "BalanceOK", "BalanceErr",
+    "AuditOK", "AuditErr", "ManualPass", "Deprecated", "BalanceOK", "BalanceErr",
     "IncomeOK", "IncomeErr", "ExExtractOK", "ExExtractErr",
     "ExAuditOK", "ExAuditErr", "ExBalanceOK", "ExBalanceErr", "ExIncomeOK", "ExIncomeErr",
     "ExCashFlowOK", "ExCashFlowErr", "CashFlowOK", "CashFlowErr",
@@ -325,7 +325,6 @@ class LineItemStorage:
         stock_code: str | None,
         reporting_date: str | None,
         item_id: int,
-        report_creation_time: str,
         amount: str | float | Decimal,
     ) -> None:
         """Upsert an item, excluding ignored IDs and unconfigured persistence."""
@@ -337,17 +336,15 @@ class LineItemStorage:
             cursor.execute(
                 """
                 INSERT INTO balance_sheet_items (
-                    stock_code, reporting_date, item_id, report_creation_time,
-                    amount
+                    stock_code, reporting_date, item_id, amount
                 )
-                VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (stock_code, reporting_date, item_id, report_creation_time)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (stock_code, reporting_date, item_id)
                 DO UPDATE SET
                     amount = EXCLUDED.amount
                 """,
                 (
-                    stock_code, reporting_date, item_id, report_creation_time,
-                    str(amount).replace(",", ""),
+                    stock_code, reporting_date, item_id, str(amount).replace(",", ""),
                 ),
             )
         connection.commit()
@@ -506,11 +503,11 @@ class LineItemStorage:
                 if passed:
                     cursor.executemany(
                         "INSERT INTO balance_sheet_items "
-                        "(stock_code, reporting_date, item_id, report_creation_time, amount) "
-                        "VALUES (%s, %s, %s, %s, %s) "
-                        "ON CONFLICT (stock_code, reporting_date, item_id, report_creation_time) "
+                        "(stock_code, reporting_date, item_id, amount) "
+                        "VALUES (%s, %s, %s, %s) "
+                        "ON CONFLICT (stock_code, reporting_date, item_id) "
                         "DO UPDATE SET amount = EXCLUDED.amount",
-                        [(row["stock_code"], row["reporting_date"], item["item_id"], row["pdf_creation_date"],
+                        [(row["stock_code"], row["reporting_date"], item["item_id"],
                           item["amount"]) for item in report["items"]],
                     )
                 cursor.execute(
@@ -564,14 +561,14 @@ class LineItemStorage:
                 if not allow_any_stage and current[0] != queued:
                     raise ValueError(f"Report {pdf_hash} is no longer at {queued}")
                 if passed:
-                    if not all(row.get(field) for field in ("stock_code", "reporting_date", "pdf_creation_date")):
+                    if not all(row.get(field) for field in ("stock_code", "reporting_date")):
                         raise ValueError("Missing metadata for statement item storage")
                     cursor.executemany(
-                        f"INSERT INTO {table} (stock_code, reporting_date, item_id, report_creation_time, amount) "
-                        "VALUES (%s, %s, %s, %s, %s) "
-                        "ON CONFLICT (stock_code, reporting_date, item_id, report_creation_time) "
+                        f"INSERT INTO {table} (stock_code, reporting_date, item_id, amount) "
+                        "VALUES (%s, %s, %s, %s) "
+                        "ON CONFLICT (stock_code, reporting_date, item_id) "
                         "DO UPDATE SET amount = EXCLUDED.amount",
-                        [(row["stock_code"], row["reporting_date"], item["item_id"], row["pdf_creation_date"],
+                        [(row["stock_code"], row["reporting_date"], item["item_id"],
                           item["amount"]) for item in report["items"]],
                     )
                 cursor.execute(f"UPDATE report_digestion SET {report_field} = %s, digestion_stage = %s, "
@@ -627,7 +624,8 @@ class LineItemStorage:
             query = (
                 "SELECT stock_code, reporting_date, ARRAY_AGG(pdf_hash ORDER BY pdf_hash), "
                 "ARRAY_AGG(local_path ORDER BY pdf_hash) FROM report_digestion "
-                "WHERE stock_code IS NOT NULL AND reporting_date IS NOT NULL"
+                "WHERE stock_code IS NOT NULL AND reporting_date IS NOT NULL "
+                "AND digestion_stage <> 'Deprecated'"
             )
             parameters: tuple[object, ...] = ()
             if stock_code:
@@ -640,7 +638,8 @@ class LineItemStorage:
             for group in groups:
                 cursor.execute(
                     "UPDATE report_digestion SET digestion_stage = 'DuplicateDate', "
-                    "updated_at = CURRENT_TIMESTAMP WHERE stock_code = %s AND reporting_date = %s",
+                    "updated_at = CURRENT_TIMESTAMP WHERE stock_code = %s AND reporting_date = %s "
+                    "AND digestion_stage <> 'Deprecated'",
                     (group["stock_code"], group["reporting_date"]),
                 )
         connection.commit()
@@ -677,7 +676,7 @@ class LineItemStorage:
             raise ValueError("Page must be positive and page_size must be between 1 and 100")
         if report_group not in (None, "InProgress", "FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                                 "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
-                                "ManualPass", "Deprecated", "Search"):
+                                "ManualPass", "Deprecated", "DuplicateDate", "Search"):
             raise ValueError("Unknown report group")
         if digestion_stage is not None and digestion_stage not in get_args(ReportDigestionStage):
             raise ValueError("Invalid report digestion stage")
@@ -692,16 +691,16 @@ class LineItemStorage:
         if only_manual_pass:
             where = "WHERE digestion_stage = 'ManualPass' "
         if report_group == "InProgress":
-            where = ("WHERE digestion_stage NOT IN ('ManualPass', 'Deprecated', 'FileErr', 'ExtractErr', 'AuditErr', "
+            where = ("WHERE digestion_stage NOT IN ('ManualPass', 'Deprecated', 'DuplicateDate', 'FileErr', 'ExtractErr', 'AuditErr', "
                      "'BalanceErr', 'IncomeErr', 'CashFlowErr', "
                      "'CashFlowOK') ")
         elif report_group in ("FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                               "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
-                              "ManualPass", "Deprecated"):
+                              "ManualPass", "Deprecated", "DuplicateDate"):
             where = "WHERE digestion_stage = %s "
         parameters = (report_group,) if report_group in ("FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                                                         "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
-                                                        "ManualPass", "Deprecated") else ()
+                                                        "ManualPass", "Deprecated", "DuplicateDate") else ()
         if report_group == "Search":
             where = ""
         for column, value in (("pdf_hash", pdf_hash), ("stock_code", stock_code),
@@ -737,7 +736,7 @@ class LineItemStorage:
         with self._connect().cursor() as cursor:
             cursor.execute(
                 "SELECT stocks.stock_code, stocks.report_count, metadata.stock_name, metadata.enrollment, stocks.reporting_dates FROM ("
-                "SELECT stock_code, COUNT(DISTINCT (reporting_date, report_creation_time)) "
+                "SELECT stock_code, COUNT(DISTINCT reporting_date) "
                 f"AS report_count, ARRAY_AGG(DISTINCT reporting_date) AS reporting_dates FROM {table} "
                 "WHERE stock_code IS NOT NULL AND stock_code <> '' "
                 "GROUP BY stock_code) AS stocks "
@@ -764,13 +763,13 @@ class LineItemStorage:
             return {"stock_code": row[0], "stock_name": row[1], "enrollment": row[2]}
 
     def get_statement_items(self, statement: str, stock_code: str) -> list[dict]:
-        """Read statement values, preserving EPS units and exact report versions."""
+        """Read statement values, preserving EPS units."""
         table = self._statement_table(statement)
-        fields = ("reporting_date", "item_id", "amount", "report_creation_time")
+        fields = ("reporting_date", "item_id", "amount")
         with self._connect().cursor() as cursor:
             cursor.execute(
                 f"SELECT {', '.join(fields)} FROM {table} WHERE stock_code = %s "
-                "ORDER BY reporting_date, item_id, report_creation_time", (stock_code,),
+                "ORDER BY reporting_date, item_id", (stock_code,),
             )
             records = [dict(zip(fields, row)) for row in cursor.fetchall()]
         for record in records:
@@ -786,29 +785,28 @@ class LineItemStorage:
         with connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT reporting_date, item_id, amount, report_creation_time
+                SELECT reporting_date, item_id, amount
                 FROM balance_sheet_items
                 WHERE stock_code = %s
-                ORDER BY reporting_date, item_id, report_creation_time
+                ORDER BY reporting_date, item_id
                 """,
                 (stock_code,),
             )
             rows = cursor.fetchall()
-        return [dict(zip(("reporting_date", "item_id", "amount", "report_creation_time"), row)) for row in rows]
+        return [dict(zip(("reporting_date", "item_id", "amount"), row)) for row in rows]
 
-    def get_balance_sheet_source(self, stock_code, reporting_date, item_id, report_creation_time):
-        """Resolve the exact displayed report version and its registered PDF."""
-        fields = ("pdf_hash", "local_path", "extraction_report", "balance_sheet", "amount", "report_creation_time", "download_url")
+    def get_balance_sheet_source(self, stock_code, reporting_date, item_id):
+        """Resolve the unique registered PDF for a stock, date, and statement item."""
+        fields = ("pdf_hash", "local_path", "extraction_report", "balance_sheet", "amount", "pdf_creation_date", "download_url")
         with self._connect().cursor() as cursor:
             cursor.execute(
-                "SELECT r.pdf_hash, r.local_path, r.extraction_report, r.balance_sheet, b.amount, b.report_creation_time, r.download_url "
+                "SELECT r.pdf_hash, r.local_path, r.extraction_report, r.balance_sheet, b.amount, r.pdf_creation_date, r.download_url "
                 "FROM balance_sheet_items b JOIN report_digestion r "
                 "ON r.stock_code = b.stock_code AND r.reporting_date = b.reporting_date "
-                "AND r.pdf_creation_date = b.report_creation_time "
                 "WHERE b.stock_code = %s AND b.reporting_date = %s AND b.item_id = %s "
-                "AND b.report_creation_time = %s "
+                "AND r.digestion_stage <> 'DuplicateDate' "
                 "ORDER BY r.updated_at DESC, r.pdf_hash LIMIT 2",
-                (stock_code, reporting_date, item_id, report_creation_time),
+                (stock_code, reporting_date, item_id),
             )
             rows = cursor.fetchall()
         if len(rows) > 1:

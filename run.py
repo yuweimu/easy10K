@@ -26,10 +26,10 @@ from line_item_storage import LineItemStorage
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_AI_EXTRACT_DIR = PROJECT_DIR / "reports" / "ai-extract"
-TERMINAL_STAGES = {"CashFlowOK", "ExCashFlowOK", "FileErr", "NoStatements", "DuplicateDate"}
+TERMINAL_STAGES = {"CashFlowOK", "ExCashFlowOK", "FileErr", "DuplicateDate"}
 REPORT_STAGES = (
     "FileOK", "FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
-    "Deprecated", "NoStatements", "DuplicateDate", "BalanceOK", "BalanceErr", "IncomeOK",
+    "Deprecated", "DuplicateDate", "BalanceOK", "BalanceErr", "IncomeOK",
     "IncomeErr", "CashFlowOK", "CashFlowErr", "ExExtractOK", "ExExtractErr",
     "ExAuditOK", "ExAuditErr", "ExBalanceOK", "ExBalanceErr", "ExIncomeOK",
     "ExIncomeErr", "ExCashFlowOK", "ExCashFlowErr",

@@ -99,7 +99,7 @@ def get_report_digestion(
     only_manual_pass: bool = False,
     report_group: Literal["InProgress", "FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                           "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
-                          "ManualPass", "Deprecated", "Search"] | None = None,
+                          "ManualPass", "Deprecated", "DuplicateDate", "Search"] | None = None,
     pdf_hash: str | None = Query(default=None, max_length=128),
     stock_code: str | None = Query(default=None, max_length=12),
     reporting_date: str | None = Query(default=None, max_length=10),
@@ -1601,13 +1601,12 @@ def source_pdf_path(local_path):
 
 
 @app.get("/balance_sheet_items/{stock_code}/{reporting_date}/{item_id}/source")
-def get_item_source(stock_code: str, reporting_date: str, item_id: int,
-                    report_creation_time: str = Query(min_length=1)):
+def get_item_source(stock_code: str, reporting_date: str, item_id: int):
     with LineItemStorage() as storage:
         if not storage.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
         try:
-            record = storage.get_balance_sheet_source(stock_code, reporting_date, item_id, report_creation_time)
+            record = storage.get_balance_sheet_source(stock_code, reporting_date, item_id)
         except ValueError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         except Exception as error:
