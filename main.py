@@ -21,6 +21,7 @@ from item_ids import (
 )
 from line_item_chart import LineItemChart
 from line_item_storage import LineItemStorage, ReportDigestionStage, StockEnrollment
+from ratio_analysis import ratio_rows
 from report_renderer import render_report
 from report_sources import locate_source, render_page
 
@@ -33,6 +34,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 STATEMENT_STYLES = (PROJECT_DIR / "report_view" / "statement.css").read_text(encoding="utf-8")
 SOURCE_CACHE_DIR = PROJECT_DIR / "reports" / ".source-cache"
 PUBLIC_STATEMENTS = {
+    "ratio-analysis": ("ratios", "Ratio Analysis", "财务比率分析"),
     "balance-sheet": ("balance_sheet", "Balance Sheet", "资产负债表"),
     "income-statement": ("income_statement", "Income Statement", "利润表"),
     "cash-flow": ("cash_flow_statement", "Cash Flow Statement", "现金流量表"),
@@ -203,44 +205,7 @@ def get_report(stock_code: str, reporting_date: str) -> HTMLResponse:
     )
 
 
-@app.get("/stocks/{stock_code}/{statement_slug}", response_class=HTMLResponse)
-def get_public_statement_page(
-    stock_code: str,
-    statement_slug: str,
-    language: Literal["zh", "en"] = Query(default="zh", alias="lang"),
-) -> HTMLResponse:
-    """Render an indexable HTML statement page for one stock and statement."""
-    # When called directly in tests, FastAPI's Query default is not resolved.
-    if language not in ("zh", "en"):
-        language = "zh"
-    if not re.fullmatch(r"\d{6}", stock_code):
-        raise HTTPException(status_code=404, detail="Stock not found")
-    statement_info = PUBLIC_STATEMENTS.get(statement_slug)
-    if statement_info is None:
-        raise HTTPException(status_code=404, detail="Statement not found")
-
-    statement, title_en, title_zh = statement_info
-    item_name_column_width = 272 if statement == "cash_flow_statement" else 250
-    with LineItemStorage() as storage:
-        if not storage.database_url:
-            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
-        try:
-            items = storage.get_statement_items(statement, stock_code)
-            available_stocks = storage.get_statement_stock_codes(statement)
-            stock = next(
-                (entry for entry in available_stocks
-                 if entry["stock_code"] == stock_code),
-                None,
-            )
-        except Exception as exc:
-            logger.warning("Unable to render public statement page", exc_info=True)
-            raise HTTPException(status_code=503, detail="Unable to render statement") from exc
-
-    if not items:
-        raise HTTPException(status_code=404, detail="Statement not found")
-
-    stock_name = (stock or {}).get("stock_name") or stock_code
-    dates = sorted({str(item["reporting_date"]) for item in items}, reverse=True)
+def _statement_content(items, dates, statement, stock_code, stock_name, language, default_amount_unit):
     latest_items: dict[tuple[str, int], dict] = {}
     for item in items:
         latest_items[(str(item["reporting_date"]), int(item["item_id"]))] = item
@@ -545,32 +510,6 @@ def get_public_statement_page(
         )
         rows.append(row_html + trend_row)
 
-    page_url = f"/stocks/{stock_code}/{statement_slug}"
-    localized_title = title_zh if language == "zh" else title_en
-    localized_description = (
-        f"{title_zh}及{stock_name}（{stock_code}）各报告期数据。"
-        if language == "zh" else
-        f"{title_en} and reporting-period data for {stock_name} ({stock_code})."
-    )
-    title = f"{stock_name} ({stock_code}) {localized_title} | Easy10K"
-    description = localized_description
-    table_item_label = "项目" if language == "zh" else "Financial item"
-    language_label = "语言" if language == "zh" else "Language"
-    home_label = "首页" if language == "zh" else "Dashboard"
-    amount_unit_label = "金额单位" if language == "zh" else "Amount unit"
-    show_decimals_label = "显示小数" if language == "zh" else "Show decimals"
-    stock_search_options = "".join(
-        f'<button type="button" class="stock-suggestion" role="option" data-stock-code="{escape(str(entry.get("stock_code") or ""), quote=True)}" data-stock-name="{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""), quote=True)}"><span>{escape(str(entry.get("stock_code") or ""))}</span><span>{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""))}</span></button>'
-        for entry in available_stocks
-        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
-    )
-    stock_directory = {
-        str(entry.get("stock_code")): str(entry.get("stock_name") or entry.get("stock_code"))
-        for entry in available_stocks
-        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
-    }
-    stock_directory_json = json.dumps(stock_directory, ensure_ascii=False).replace("<", "\\u003c")
-    default_amount_unit = "亿元" if language == "zh" else "百万元"
     table_notes = []
     if statement == "income_statement" and any(
         (date, CALCULATED_GROSS_PROFIT_ID) in latest_items for date in dates
@@ -741,6 +680,93 @@ def get_public_statement_page(
             f'<li><span>{escape(label if language == "zh" else equation_labels_en[label])}</span><code>{escape(formula if language == "zh" else equation_formulas_en[label])}</code></li>'
             for label, formula in equation_lines
         )
+    notes = (f'<section class="table-note"><h2>{"说明" if language == "zh" else "Note"}</h2>{table_notes_markup}</section>'
+             if table_notes else '')
+    checks = f"""  <details class="equation-disclaimer">
+    <summary>{escape(equation_disclaimer_title)}</summary>
+    <p>{escape(equation_disclaimer_intro)}</p>
+    <ul>{equation_markup}</ul>
+  </details>
+"""
+    return rows, notes, checks
+
+
+@app.get("/stocks/{stock_code}/{statement_slug}", response_class=HTMLResponse)
+def get_public_statement_page(
+    stock_code: str,
+    statement_slug: str,
+    language: Literal["zh", "en"] = Query(default="zh", alias="lang"),
+) -> HTMLResponse:
+    """Render an indexable HTML statement page for one stock and statement."""
+    # When called directly in tests, FastAPI's Query default is not resolved.
+    if language not in ("zh", "en"):
+        language = "zh"
+    if not re.fullmatch(r"\d{6}", stock_code):
+        raise HTTPException(status_code=404, detail="Stock not found")
+    statement_info = PUBLIC_STATEMENTS.get(statement_slug)
+    if statement_info is None:
+        raise HTTPException(status_code=404, detail="Statement not found")
+
+    statement, title_en, title_zh = statement_info
+    is_ratio = statement == "ratios"
+    item_name_column_width = 272 if statement == "cash_flow_statement" else 250
+    with LineItemStorage() as storage:
+        if not storage.database_url:
+            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+        try:
+            sources = ("balance_sheet", "income_statement", "cash_flow_statement") if is_ratio else (statement,)
+            items = [row for source in sources for row in storage.get_statement_items(source, stock_code)]
+            directory = {entry["stock_code"]: entry for source in sources for entry in storage.get_statement_stock_codes(source)}
+            available_stocks = list(directory.values())
+            stock = next(
+                (entry for entry in available_stocks
+                 if entry["stock_code"] == stock_code),
+                None,
+            )
+        except Exception as exc:
+            logger.warning("Unable to render public statement page", exc_info=True)
+            raise HTTPException(status_code=503, detail="Unable to render statement") from exc
+
+    if not items:
+        raise HTTPException(status_code=404, detail="Statement not found")
+
+    stock_name = (stock or {}).get("stock_name") or stock_code
+    dates = sorted({str(item["reporting_date"]) for item in items}, reverse=True)
+    page_url = f"/stocks/{stock_code}/{statement_slug}"
+    localized_title = title_zh if language == "zh" else title_en
+    localized_description = (
+        f"{title_zh}及{stock_name}（{stock_code}）各报告期数据。"
+        if language == "zh" else
+        f"{title_en} and reporting-period data for {stock_name} ({stock_code})."
+    )
+    title = f"{stock_name} ({stock_code}) {localized_title} | Easy10K"
+    description = localized_description
+    table_item_label = "项目" if language == "zh" else "Financial item"
+    language_label = "语言" if language == "zh" else "Language"
+    home_label = "首页" if language == "zh" else "Dashboard"
+    amount_unit_label = "金额单位" if language == "zh" else "Amount unit"
+    show_decimals_label = "显示小数" if language == "zh" else "Show decimals"
+    stock_search_options = "".join(
+        f'<button type="button" class="stock-suggestion" role="option" data-stock-code="{escape(str(entry.get("stock_code") or ""), quote=True)}" data-stock-name="{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""), quote=True)}"><span>{escape(str(entry.get("stock_code") or ""))}</span><span>{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""))}</span></button>'
+        for entry in available_stocks
+        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
+    )
+    stock_directory = {
+        str(entry.get("stock_code")): str(entry.get("stock_name") or entry.get("stock_code"))
+        for entry in available_stocks
+        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
+    }
+    stock_directory_json = json.dumps(stock_directory, ensure_ascii=False).replace("<", "\\u003c")
+    default_amount_unit = "亿元" if language == "zh" else "百万元"
+    if is_ratio:
+        rows = ratio_rows(items, dates, language)
+        table_item_label = "财务指标" if language == "zh" else "Financial ratio"
+        notes = ('点击指标名称查看公式。平均余额取相邻两个年末的算术平均值。破折号表示数据不足、分母非正或该指标仅按年度计算。'
+                 if language == "zh" else 'Select a ratio to see its formula. Average balances use consecutive year ends. A dash indicates missing inputs, a nonpositive denominator, or an annual-only measure.')
+        notes = f'<p class="table-note">{notes}</p>'
+        checks = ''
+    else:
+        rows, notes, checks = _statement_content(items, dates, statement, stock_code, stock_name, language, default_amount_unit)
     period_caption_labels = (
         {"03": "一季报", "06": "半年报", "09": "三季报", "12": "年报"}
         if language == "zh" else
@@ -763,6 +789,7 @@ def get_public_statement_page(
         ("balance-sheet", "资产负债表", "Balance Sheet"),
         ("income-statement", "利润表", "Income Statement"),
         ("cash-flow-statement", "现金流量表", "Cash Flow Statement"),
+        ("ratio-analysis", "财务比率分析", "Ratio Analysis"),
     )
     period_filters = (
         ("", "全部", "All"),
@@ -851,7 +878,7 @@ def get_public_statement_page(
     <nav class="statement-tabs" aria-label="{escape(statement_tabs_label)}">{statement_tab_links}</nav>
     <div class="filter-row">
       <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
-      <div class="report-tools">
+      <div class="report-tools" {'hidden' if is_ratio else ''}>
         <label class="amount-unit-control" for="amount-unit"><span>{escape(amount_unit_label)}</span>
           <select id="amount-unit">{amount_unit_options}</select>
         </label>
@@ -861,10 +888,10 @@ def get_public_statement_page(
   </div>
   <div class="table-wrap" role="region" tabindex="0" aria-label="{escape(localized_title)}"><table data-date-count="{len(dates)}" style="--date-column-count: {len(dates)}; --date-column-min-width: 110px">
     <colgroup><col class="item-name-column">{''.join(f'<col class="amount-column" data-reporting-date="{escape(date, quote=True)}">' for date in dates)}</colgroup>
-    <thead><tr><th scope="col" class="table-caption-cell"><span>{table_item_label}</span><button type="button" class="hierarchy-toggle-all" data-hierarchy-toggle-all aria-expanded="false">{escape("全部展开" if language == "zh" else "Expand all")}</button></th>{''.join(f'<th scope="col" data-reporting-date="{escape(date)}">{escape(reporting_date_caption(date))}</th>' for date in dates)}</tr></thead>
+    <thead><tr><th scope="col" class="table-caption-cell"><span>{table_item_label}</span><button type="button" class="hierarchy-toggle-all" data-hierarchy-toggle-all {'hidden' if is_ratio else ''} aria-expanded="false">{escape("全部展开" if language == "zh" else "Expand all")}</button></th>{''.join(f'<th scope="col" data-reporting-date="{escape(date)}">{escape(reporting_date_caption(date))}</th>' for date in dates)}</tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table></div>
-  {f'<section class="table-note"><h2>{"说明" if language == "zh" else "Note"}</h2>{table_notes_markup}</section>' if table_notes else ''}
+  {notes}
   <div class="trend-modal" id="trend-modal" hidden aria-hidden="true">
     <div class="trend-modal-backdrop" data-trend-modal-close></div>
     <div class="trend-modal-dialog" role="dialog" aria-modal="true" aria-label="{escape('趋势图' if language == 'zh' else 'Trend chart', quote=True)}">
@@ -872,11 +899,7 @@ def get_public_statement_page(
       <div id="trend-modal-chart-host"></div>
     </div>
   </div>
-  <details class="equation-disclaimer">
-    <summary>{escape(equation_disclaimer_title)}</summary>
-    <p>{escape(equation_disclaimer_intro)}</p>
-    <ul>{equation_markup}</ul>
-  </details>
+  {checks}
   <nav class="recent-companies" aria-label="{'浏览过的公司' if language == 'zh' else 'Recently viewed companies'}" hidden>
     <strong>{'浏览过的公司' if language == 'zh' else 'Recently viewed companies'}</strong>
     <div class="recent-links"></div>

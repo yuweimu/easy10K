@@ -150,3 +150,13 @@ thead th:first-child { z-index: 3; text-align: left; }
   .trend-modal { padding: 8px; }
   .trend-modal-dialog { width: 100%; padding: 12px; }
 }
+
+/* Ratio groups use the same column grid as the three source statements. */
+.statement-tabs { flex-wrap: wrap; row-gap: 0; }
+.ratio-section > * { background: #e8effa; border-bottom: 1px solid var(--line); }
+.ratio-section th { padding: 9px 14px; text-align: left; color: #244671; font-size: .84rem; }
+.ratio-row th { padding-inline: 14px; }
+.ratio-row summary { color: var(--ink); font-weight: 550; }
+.ratio-row summary::marker { color: #6989bf; font-size: .78em; }
+.ratio-row small { display: block; margin: 5px 0 2px 12px; font-weight: 400; color: var(--muted); }
+.ratio-row abbr { color: #66758b; cursor: help; }
