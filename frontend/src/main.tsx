@@ -98,7 +98,7 @@ type Language = "en" | "zh";
 // costs as item 4227. Keep that storage identity for digestion, but render it
 // under the established item 49 in the dashboard.
 const DISPLAY_ITEM_ID_ALIASES: Record<number, number> = { 4227: 49 };
-const HIDDEN_DISPLAY_ITEM_IDS = new Set([5201, 5301, 110110, 210108]);
+const HIDDEN_DISPLAY_ITEM_IDS = new Set([5201, 5301, 110108, 110110, 210108]);
 
 function displayItemId(itemId: number): number {
   return DISPLAY_ITEM_ID_ALIASES[itemId] ?? itemId;

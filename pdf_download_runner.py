@@ -13,7 +13,7 @@ import re
 import sys
 import tempfile
 
-from pdf_download import DEFAULT_REPORTS_DIR, download_reports, fetch_report_download_links, is_expected_missing_download, validate_delay_range, parse_delay
+from sina_download import DEFAULT_REPORTS_DIR, download_reports, fetch_report_download_links, is_expected_missing_download, validate_delay_range, parse_delay
 
 
 PROJECT_DIR = Path(__file__).resolve().parent

@@ -41,7 +41,7 @@ PUBLIC_STATEMENTS = {
     "cash-flow-statement": ("cash_flow_statement", "Cash Flow Statement", "现金流量表"),
 }
 PUBLIC_AMOUNT_UNITS = {"元": 1, "千元": 1_000, "万元": 10_000, "百万元": 1_000_000, "亿元": 100_000_000}
-HIDDEN_BALANCE_SHEET_ITEM_IDS = {110110, 210108}
+HIDDEN_BALANCE_SHEET_ITEM_IDS = {110108, 110110, 210108}
 CALCULATED_GROSS_PROFIT_ID = 600000
 OTHER_PROFIT_LOSS_GROUP_ID = 600001
 OTHER_PROFIT_LOSS_SOURCE_IDS = set(range(43, 51)) | {4227}
@@ -209,6 +209,26 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     latest_items: dict[tuple[str, int], dict] = {}
     for item in items:
         latest_items[(str(item["reporting_date"]), int(item["item_id"]))] = item
+    if statement == "balance_sheet":
+        # Older chart items 110108 and 210108 describe the same display rows
+        # as 110107 and 210107. Use them only when the current item is absent,
+        # blank, or zero, and always hide the legacy item IDs in the response.
+        for date in dates:
+            for display_id, legacy_id in ((110107, 110108), (210107, 210108)):
+                legacy_item = latest_items.pop((date, legacy_id), None)
+                if legacy_item is None:
+                    continue
+                current_item = latest_items.get((date, display_id))
+                current_amount = current_item.get("amount") if current_item else None
+                use_legacy = current_amount is None or str(current_amount).strip() == ""
+                if not use_legacy:
+                    try:
+                        use_legacy = Decimal(str(current_amount)) == 0
+                    except (InvalidOperation, TypeError, ValueError):
+                        use_legacy = False
+                legacy_amount = legacy_item.get("amount")
+                if use_legacy and legacy_amount is not None and str(legacy_amount).strip() != "":
+                    latest_items[(date, display_id)] = {**legacy_item, "item_id": display_id}
     if statement == "income_statement":
         # Older extracted reports may use 4227 for the standalone asset
         # impairment line now represented by item 49. Normalize only when the
