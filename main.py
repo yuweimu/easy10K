@@ -986,6 +986,7 @@ def get_public_statement_page(
   const recentStocksPreferenceKey = 'easy10k.recentStocks';
   const stockDirectory = {stock_directory_json};
   const currentStockCode = '{escape(stock_code, quote=True)}';
+  const periodRangePreferenceKey = `easy10k.periodRange.${{currentStockCode}}`;
   function loadRecentStocks() {{
     try {{
       const stored = JSON.parse(localStorage.getItem(recentStocksPreferenceKey) || '[]');
@@ -1033,10 +1034,8 @@ def get_public_statement_page(
   stockSearchCode.addEventListener('input', renderStockSuggestions);
   stockSuggestionButtons.forEach((suggestion) => {{
     suggestion.addEventListener('click', () => {{
-      stockSearchCode.value = suggestion.dataset.stockCode;
-      stockSuggestions.hidden = true;
-      stockSearchCode.setAttribute('aria-expanded', 'false');
-      stockSearchCode.focus();
+      const code = suggestion.dataset.stockCode;
+      window.location.href = `/stocks/${{encodeURIComponent(code)}}/balance-sheet?lang={language}`;
     }});
   }});
   document.addEventListener('click', (event) => {{
@@ -1110,6 +1109,8 @@ def get_public_statement_page(
       const date = cell.dataset.reportingDate;
       cell.hidden = date < rangeStart || date > rangeEnd || (Boolean(ending) && !date.endsWith(ending));
     }});
+    renderItemHierarchy();
+    localStorage.setItem(periodRangePreferenceKey, JSON.stringify({{ start: rangeStart, end: rangeEnd }}));
     periodButtons.forEach((button) => {{
       const active = button.dataset.periodEnding === ending;
       button.classList.toggle('active', active);
@@ -1120,9 +1121,16 @@ def get_public_statement_page(
   }}
   function renderItemHierarchy() {{
     itemRows.forEach((row) => {{
+      const visibleAmountCells = Array.from(row.querySelectorAll('td.amount-column'))
+        .filter((cell) => !cell.hidden);
+      const allVisibleAmountsEmpty = visibleAmountCells.length > 0
+        && visibleAmountCells.every((cell) => {{
+          const amount = cell.dataset.amount.trim();
+          return amount === '' || Number(amount) === 0;
+        }});
       if (row.classList.contains('other-profit-loss-detail')) {{
         let parentId = Number(row.dataset.parentId || Math.floor(Number(row.dataset.itemId) / 100));
-        let hidden = !otherProfitLossExpanded;
+        let hidden = allVisibleAmountsEmpty || !otherProfitLossExpanded;
         while (!hidden && parentId > 0) {{
           if (collapsedItems.has(parentId)) {{
             hidden = true;
@@ -1134,7 +1142,7 @@ def get_public_statement_page(
         return;
       }}
       let parentId = Number(row.dataset.parentId || Math.floor(Number(row.dataset.itemId) / 100));
-      let hidden = false;
+      let hidden = allVisibleAmountsEmpty;
       while (parentId > 0) {{
         if (collapsedItems.has(parentId)) {{
           hidden = true;
@@ -1660,6 +1668,20 @@ def get_public_statement_page(
   }}
   const storedEnding = localStorage.getItem(periodEndingPreferenceKey);
   const validEnding = Array.from(periodButtons).some((button) => button.dataset.periodEnding === storedEnding);
+  try {{
+    const storedRange = JSON.parse(localStorage.getItem(periodRangePreferenceKey) || 'null');
+    const nearestDateIndex = (date) => datesAscending.reduce((nearest, candidate, index) =>
+      Math.abs(Date.parse(candidate) - Date.parse(date)) < Math.abs(Date.parse(datesAscending[nearest]) - Date.parse(date))
+        ? index : nearest, 0);
+    if (storedRange && typeof storedRange.start === 'string' && typeof storedRange.end === 'string') {{
+      const startIndex = nearestDateIndex(storedRange.start);
+      const endIndex = nearestDateIndex(storedRange.end);
+      rangeStartInput.value = String(Math.min(startIndex, endIndex));
+      rangeEndInput.value = String(Math.max(startIndex, endIndex));
+    }}
+  }} catch (_) {{
+    // Ignore malformed local preferences and use the full available range.
+  }}
   renderPeriods(validEnding ? storedEnding : '');
   renderItemHierarchy();
   renderAmounts();
