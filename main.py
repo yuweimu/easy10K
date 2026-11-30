@@ -21,6 +21,7 @@ from item_ids import (
 )
 from line_item_chart import LineItemChart
 from line_item_storage import LineItemStorage, ReportDigestionStage, StockEnrollment
+from exported_markdown import exported_markdown_paths
 from ratio_analysis import ratio_rows
 from report_renderer import render_report
 from report_sources import locate_source, render_page
@@ -110,13 +111,51 @@ def get_report_digestion(
         if not storage.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
         try:
-            return storage.get_report_digestion(
+            result = storage.get_report_digestion(
                 page, page_size, show_passed=show_passed, only_manual_pass=only_manual_pass,
                 report_group=report_group, pdf_hash=pdf_hash, stock_code=stock_code,
                 reporting_date=reporting_date, digestion_stage=digestion_stage)
+            for item in result["items"]:
+                paths = exported_markdown_paths(item.get("stock_code"), item.get("reporting_date"),
+                                                item["pdf_hash"])
+                item["md_exported"] = str(bool(paths and all(path.is_file() for path in paths.values()))).lower()
+            return result
         except Exception as exc:
             logger.warning("Unable to fetch report digestion", exc_info=True)
             raise HTTPException(status_code=503, detail="Unable to fetch report digestion") from exc
+
+
+@app.post("/report-digestion/{pdf_hash}/export-md")
+def export_report_markdown(pdf_hash: str) -> dict:
+    """Write the three extracted statement Markdown strings to export_edit."""
+    with LineItemStorage() as storage:
+        if not storage.database_url:
+            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+        try:
+            result = storage.get_report_digestion(
+                page=1, page_size=1, show_passed=True, report_group="Search", pdf_hash=pdf_hash)
+        except Exception as exc:
+            logger.warning("Unable to fetch report for Markdown export", exc_info=True)
+            raise HTTPException(status_code=503, detail="Unable to fetch report for Markdown export") from exc
+    if not result["items"]:
+        raise HTTPException(status_code=404, detail="Report not found")
+    report = result["items"][0]
+    if not str(report.get("digestion_stage") or "").endswith("Err"):
+        raise HTTPException(status_code=409, detail="Markdown export is available only for error stages")
+    paths = exported_markdown_paths(report.get("stock_code"), report.get("reporting_date"), pdf_hash)
+    if paths is None:
+        raise HTTPException(status_code=400, detail="Report needs a valid stock code and reporting date")
+    contents = {"balance_sheet": report.get("balance_sheet"),
+                "income_statement": report.get("income_statement"),
+                "cash_flow_statement": report.get("cash_flow_statement")}
+    try:
+        next(iter(paths.values())).parent.mkdir(parents=True, exist_ok=True)
+        for statement, path in paths.items():
+            path.write_text(contents[statement] or "", encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Unable to export statement Markdown", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to write statement Markdown files") from exc
+    return {"md_exported": True, "files": [str(path.relative_to(PROJECT_DIR)) for path in paths.values()]}
 
 
 @app.get("/report-digestion/file")
@@ -1264,8 +1303,12 @@ def get_public_statement_page(
     if (hasMarginSeries) {{
       const validGrossMargins = grossMargins.filter((margin) => margin !== null);
       const observedMarginMax = validGrossMargins.length ? Math.max(...validGrossMargins) : 0;
+      const observedMarginMin = validGrossMargins.length ? Math.min(...validGrossMargins) : 0;
       const marginAxisMax = Math.max(20, Math.ceil(observedMarginMax / 5) * 5);
-      const marginYFor = (margin) => bottom - (Math.max(0, Math.min(marginAxisMax, margin)) / marginAxisMax) * (bottom - plotTop);
+      const marginAxisMin = Math.min(0, Math.floor(observedMarginMin / 5) * 5);
+      const marginYFor = (margin) => margin >= 0
+        ? zeroY - (Math.min(marginAxisMax, margin) / marginAxisMax) * (zeroY - plotTop)
+        : zeroY + (Math.max(marginAxisMin, margin) / marginAxisMin) * (bottom - zeroY);
       appendSvgElement(svg, 'line', {{ class: 'trend-margin-axis', x1: axisRight, x2: axisRight, y1: plotTop, y2: bottom }});
       [0, marginAxisMax / 2, marginAxisMax].forEach((margin) => appendSvgElement(svg, 'text', {{ class: 'trend-margin-label', x: axisRight + 10, y: marginYFor(margin) + 4, 'text-anchor': 'start' }}, margin + '%'));
       const marginLabel = isNetProfit

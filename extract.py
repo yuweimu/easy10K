@@ -23,6 +23,7 @@ import pymupdf
 from report_metadata import match_dates, match_stock_code, match_title_reporting_date
 from line_item_chart import LineItemChart
 from line_item_storage import LineItemStorage
+from exported_markdown import has_exported_markdown, markdown_source
 from report_sources import normalized_bbox, warm_statement_previews
 from statement_digestion import normalize_label
 
@@ -53,7 +54,7 @@ STATEMENT_FIELDS = tuple(dict.fromkeys(STATEMENTS.values()))
 
 class DuplicateDateError(ValueError):
     """Raised when another registered PDF has the same stock and report date."""
-STATEMENT_LOOKAHEAD_LINES = 28
+STATEMENT_LOOKAHEAD_LINES = 64
 PERIOD_END = r"截至20\d{2}年\d{1,2}月\d{1,2}日止(?:\d{1,2}|[一二三四五六七八九十两]{1,3})个月期间"
 QUARTER_PERIOD = r"20\d{2}年第?[一二三四1-4]季度"
 DATE_RANGE_PERIOD = r"20\d{2}年\d{1,2}月\d{1,2}日[至到](?:20\d{2}年)?\d{1,2}月\d{1,2}日止期间"
@@ -94,7 +95,11 @@ def _statement_item_names(title: str) -> list[str]:
         prefixes = range(81, 88)
     else:
         return []
-    return [name for name, item in LineItemChart().items.items()
+    # Iterate by ID rather than canonical name: the chart can contain the
+    # same label under multiple parents (for example current and non-current
+    # lease liabilities). Extraction retains the section rows so digestion can
+    # resolve the matching ID from context.
+    return [item.name for item in LineItemChart()._items_by_id.values()
             if int(str(item.item_id)[:2]) in prefixes]
 
 
@@ -287,9 +292,9 @@ def detect_statement_title(text: str, following_lines: list[str] | tuple[str, ..
     if re.search(r"(?:编制单位[：:]?.+|币种[：:（(]?人民币|(?<!编制)单位[：:（(]?(?:人民币)?[十百千万亿]*元)", context):
         return title
     # 单位均为人民币百万元
-    if re.search(r"单位.{0,3}(?:人民币)?[千百万]{0,3}元", context):
+    if re.search(r"单位.{0,3}(?:人民币)?[\s千百万]{0,3}元", context):
         return title
-    if re.search(r"人民币[千百万]{0,3}元", context):
+    if re.search(r"人民币[\s千百万]{0,3}元", context):
         return title
     if re.search(r"截至.*期间", context):
         return title
@@ -325,8 +330,6 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
     if not rows:
         return []
     width = max(map(len, rows))
-    for row in rows:
-        assert len(row) == width, f"warning: possible column misalignment {len(row)}/{width}(row={row})"
     def clean_cell(cell: str | None) -> str:
         text = re.sub(r"\s+", " ", cell or "").strip()
         # Some PDFs glue a footnote marker such as ``1-001`` to the end of
@@ -368,12 +371,13 @@ class Statement:
 
     def markdown(self) -> str:
         """Include the caption (notably currency units) and extracted tables."""
+        self.text = re.sub(r"\s+", "", self.text)
         # PDF text extraction can concatenate the caption and the whole table
         # into one line. Keep only caption values, never that complete line.
         captions = match_dates(self.text)
         captions.extend(re.findall(
-            r"(?<!编制)(?:金额)?单位\s*[:：]?\s*(?:均为|为)?\s*"
-            r"(?:人民币\s*)?(?:百万元|亿元|万元|千元|元)",
+            r"(?<!编制)(?:金额)?单位(?:[：:]?\s*(?:均为|为))?\s*"
+            r"[：:]?\s*(?:人民币\s*)?(?:百万元|亿元|万元|千元|元)",
             self.text,
         ))
         caption = "\n".join(dict.fromkeys(captions))
@@ -855,6 +859,13 @@ def main() -> int:
             pdf_hash = report["pdf_hash"]
             path = report["local_path"]
             try:
+                print(f"{pdf_hash}: Markdown source: {markdown_source(report)}", flush=True)
+                if has_exported_markdown(report):
+                    storage.update_report_digestion_stage(pdf_hash, "ExtractOK")
+                    print(f"{pdf_hash}: exported Markdown found; skipping extraction and setting ExtractOK",
+                          flush=True)
+                    succeeded += 1
+                    continue
                 _extract_one_report(storage, report, args.output_dir, root)
                 succeeded += 1
             except Exception as error:

@@ -438,9 +438,10 @@ class LineItemStorage:
                               stock_code: str | None = None,
                               *, retry: bool = False, ex: bool = False) -> list[dict]:
         """Read extraction inputs, optionally retrying AuditErr reports."""
-        fields = ("pdf_hash", "local_path", "extraction_report")
+        fields = ("pdf_hash", "local_path", "extraction_report", "stock_code", "reporting_date")
         source = "extraction_report_ex" if ex else "extraction_report"
-        extra = ", stock_code, reporting_date, balance_sheet_ex, income_statement_ex, cash_flow_statement_ex" if ex else ""
+        extra = (", stock_code, reporting_date, balance_sheet_ex, income_statement_ex, cash_flow_statement_ex"
+                 if ex else ", stock_code, reporting_date")
         with self._connect().cursor() as cursor:
             conditions = []
             parameters = []
@@ -456,7 +457,8 @@ class LineItemStorage:
             cursor.execute(
                 f"SELECT pdf_hash, local_path, {source}{extra} FROM report_digestion WHERE "
                 + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
-            return [dict(zip(fields + (("stock_code", "reporting_date", "balance_sheet_ex", "income_statement_ex", "cash_flow_statement_ex") if ex else ()), row)) for row in cursor.fetchall()]
+            extra_fields = ("balance_sheet_ex", "income_statement_ex", "cash_flow_statement_ex") if ex else ()
+            return [dict(zip(fields + extra_fields, row)) for row in cursor.fetchall()]
 
     def get_audit_pass_reports(self, pdf_hash: str | None = None, *, retry: bool = False,
                                stock_code: str | None = None, ex: bool = False) -> list[dict]:
@@ -760,7 +762,8 @@ class LineItemStorage:
                 (stock_code, stock_code, enrollment),
             )
             row = cursor.fetchone()
-            return {"stock_code": row[0], "stock_name": row[1], "enrollment": row[2]}
+        self._connection.commit()
+        return {"stock_code": row[0], "stock_name": row[1], "enrollment": row[2]}
 
     def get_statement_items(self, statement: str, stock_code: str) -> list[dict]:
         """Read statement values, preserving EPS units."""

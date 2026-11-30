@@ -11,6 +11,7 @@ import re
 
 from extract import STATEMENTS, ReportExtraction, Statement, extract_report
 from line_item_storage import LineItemStorage
+from exported_markdown import has_exported_markdown, markdown_source
 from report_metadata import match_filename_reporting_date
 from statement_parsing import split_cells, table_width_issues
 
@@ -181,6 +182,16 @@ def audit_extracted_reports(output_dir: Path, pdf_hash: str | None = None,
                      "issues": [], "statements": {}}
 
             try:
+                print(f"{row['pdf_hash']}: Markdown source: "
+                      f"{markdown_source(row, external=ex)}", flush=True)
+                if not ex and has_exported_markdown(row):
+                    storage.update_report_digestion_stage(row["pdf_hash"], "AuditOK")
+                    entry["skipped"] = "complete exported Markdown set"
+                    results.append(entry)
+                    write_json(output_dir / "audit.json", results)
+                    print(f"{index}/{len(rows)} {row['pdf_hash']} {row['local_path']}: "
+                          "exported Markdown found; skipping audit and setting AuditOK", flush=True)
+                    continue
                 if ex:
                     entry.update(audit_external_report(row))
                 else:

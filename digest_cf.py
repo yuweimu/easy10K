@@ -9,6 +9,9 @@ from decimal import Decimal
 
 from item_ids import (
     CASH_FLOW_DETAIL_PARENTS, CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID,
+    OPERATING_CASH_FLOW_ID,
+    INVESTING_CASH_FLOW_ID,
+    FINANCING_CASH_FLOW_ID,
     MINORITY_INTEREST_FINANCING_ID,
     MINORITY_INTEREST_FINANCING_PARENT_ID, MINORITY_INTEREST_OPERATING_ID,
     MINORITY_INTEREST_OPERATING_PARENT_ID, NET_CASH_INCREASE_ID, OPENING_CASH_ID,
@@ -17,7 +20,7 @@ from item_ids import (
 from statement_digestion import Equation, check_statement, run_cli
 
 
-REQUIRED_IDS = (*CASH_FLOW_NET_PARENTS, NET_CASH_INCREASE_ID, OPENING_CASH_ID, CLOSING_CASH_ID)
+REQUIRED_IDS = (OPERATING_CASH_FLOW_ID, INVESTING_CASH_FLOW_ID, NET_CASH_INCREASE_ID, OPENING_CASH_ID, CLOSING_CASH_ID)
 
 # Some 600398 reports print minority-interest disclosures larger than their
 # parent rows. Keep this as a report-specific source exception; the safeguard
@@ -43,8 +46,12 @@ def accounting_equations(state, result):
                     and len(str(item_id)) == len(str(parent)) + 2]
         equations.append(Equation("children_sum", parent, tuple(children)))
     for parent in CASH_FLOW_NET_PARENTS:
+        inflow, outflow = parent * 100 + 1, parent * 100 + 2
+        # A report may omit a net-flow subtotal when both corresponding
+        # detail totals are explicitly zero; the net subtotal is then zero.
+        if (parent not in values and values.get(inflow) == 0 and values.get(outflow) == 0):
+            values[parent] = Decimal(0)
         if parent in values:
-            inflow, outflow = parent * 100 + 1, parent * 100 + 2
             # Reports use both signed (negative outflows) and unsigned
             # (positive outflows) presentations. Match the source subtotal.
             outflow_amount = values.get(outflow)
@@ -54,8 +61,14 @@ def accounting_equations(state, result):
                                       (inflow, outflow)))
     if NET_CASH_INCREASE_ID in values:
         cash_flow_terms = tuple((item_id, 1) for item_id in (*CASH_FLOW_NET_PARENTS, OTHER_CASH_FLOW_ID))
+        # Financing cash flow may be omitted when it is zero. Keep it in the
+        # equation so a reported value is counted, while treating absence as 0.
+        required_cash_flow_terms = tuple(
+            item_id for item_id in CASH_FLOW_NET_PARENTS
+            if item_id != FINANCING_CASH_FLOW_ID
+        )
         equations.append(Equation("net_increase_in_cash", NET_CASH_INCREASE_ID,
-                                  cash_flow_terms, CASH_FLOW_NET_PARENTS))
+                                  cash_flow_terms, required_cash_flow_terms))
     if CLOSING_CASH_ID in values:
         equations.append(Equation("closing_cash", CLOSING_CASH_ID,
                                   ((OPENING_CASH_ID, 1), (NET_CASH_INCREASE_ID, 1)),

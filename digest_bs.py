@@ -1,8 +1,9 @@
 """Validate and digest the first amount column of AuditOK balance sheets.
 
-Run: python digest_bs.py [--hash PDF_HASH] [--retry]
+Run: python digest_bs.py [--hash PDF_HASH] [--retry] [--dry-run]
 Amounts are checked in statement units, then converted to yuan for storage.
-The default tolerance is the greater of 0.01 statement units and 0.1 percent.
+The default tolerance is the greater of 0.01 statement units and 0.1 percent,
+capped at 3.0 statement units for subtotal equations.
 """
 
 from dataclasses import dataclass, field
@@ -12,12 +13,14 @@ import re
 
 from line_item_chart import LineItem, LineItemChart
 from digest_cli import print_equation, run_digest_cli
+from statement_tolerance import subtotal_tolerance
 from item_ids import (
     ASSETS_ID, CAPITAL_RESERVE_ID, CASH_ID, CURRENT_ASSETS_ID,
     CURRENT_ASSETS_OTHER_DETAIL_ID, CURRENT_ASSETS_TOTAL_DETAIL_ID,
     CURRENT_ASSETS_TOTAL_ID, CURRENT_ASSETS_AMBIGUOUS_IDS,
     CURRENT_ASSETS_LOANS_ID, NONCURRENT_ASSETS_LOANS_ID,
-    CURRENT_LIABILITIES_AMBIGUOUS_IDS, EQUITY_ID, EQUITY_TOTAL_ID,
+    CURRENT_LIABILITIES_AMBIGUOUS_IDS, CURRENT_LIABILITIES_LEASE_ID,
+    NONCURRENT_LIABILITIES_LEASE_ID, EQUITY_ID, EQUITY_TOTAL_ID,
     CURRENT_LIABILITIES_ID, LIABILITIES_ID, OTHER_EQUITY_DETAIL_ID,
     OTHER_RECEIVABLES_ID, OTHER_EQUITY_TOTAL_ID,
     RECEIVABLE_COMPONENT_IDS, RECEIVABLES_TOTAL_ID, RECEIVABLE_ACCOUNTS_ID,
@@ -36,6 +39,10 @@ REQUIRED_IDS = (ASSETS_ID, CURRENT_ASSETS_ID, CASH_ID, OTHER_RECEIVABLES_ID,
 UNITS = {"元": 1, "千元": 1000, "万元": 10000, "百万元": 1000000, "亿元": 100000000}
 NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 DUPLICATE_AMOUNT_ROUNDING_TOLERANCE = Decimal("0.01")
+OPTIONAL_FINANCIAL_INSTITUTION_ROWS = {
+    "现金及存放中央银行款项", "存放同业款项", "贵金属",
+    "同业及其他金融机构存放款项", "吸收存款",
+}
 
 
 def clean_cell(text: str) -> str:
@@ -46,7 +53,15 @@ def clean_cell(text: str) -> str:
 def parse_amount(text: str) -> Decimal | None:
     value = clean_cell(text)
     value = re.sub(r"(?:<sup>\d+</sup>)+$", "", value, flags=re.I)
-    if value in ("/", "-"):
+    # OCR can misread the thousands separator after a grouped amount as a
+    # decimal point (for example, 24,553.431.07 -> 24,553,431.07).
+    malformed_grouped_decimal = re.fullmatch(
+        r"([+-]?\d{1,3}(?:,\d{3})*)\.(\d{3})\.(\d{2})", value
+    )
+    if malformed_grouped_decimal:
+        integer, extra_group, cents = malformed_grouped_decimal.groups()
+        value = f"{integer},{extra_group}.{cents}"
+    if value in ("/", "-", "不适用", "不适用。"):
         return Decimal(0)
     if value in ("", "--", "—", "–"):
         return None
@@ -84,7 +99,7 @@ def check_report_metadata(row: dict, result: dict) -> tuple[str, int | None]:
             issues.append("Invalid reporting_date")
     compact = clean_cell(markdown)
     units = set(re.findall(
-        r"(?:金额)?单位[：:（(]?(?:均为|为)?(?:人民币)?(百万元|亿元|万元|千元|元)",
+        r"(?:金额)?单位(?:[：:]?(?:均为|为))?[：:（(]?(?:人民币)?(百万元|亿元|万元|千元|元)",
         compact,
     ))
     multiplier = UNITS[next(iter(units))] if len(units) == 1 else None
@@ -121,11 +136,17 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
         label = clean_cell(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
         label = re.sub(r"^[☆★]+", "", label)
         label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
-        return label.replace(":", "：").rstrip("=＝：")
+        return label.replace(":", "：").rstrip("=＝")
 
     lines = markdown.splitlines()
     table_width = None
     asset_section = None
+    liability_section = None
+    normalized_chart_labels = sorted(
+        ((clean_cell(name).replace("(", "（").replace(")", "）"), name)
+         for name in chart.items),
+        key=lambda pair: len(pair[0]), reverse=True,
+    )
     for index, line in enumerate(lines):
         line_number = index + 1
         if not line.strip().startswith("|"):
@@ -134,12 +155,43 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
         if len(cells) < 2:
             continue
         label = normalize_balance_label(cells[0])
+        # Some PDF text extraction joins the current-period amount directly
+        # onto the item label in the first cell, while leaving the prior
+        # period in the next cell (for example, "货币资金6,397,133,233.34").
+        # Split only when a known chart label is an exact prefix and the
+        # remaining suffix parses as one complete amount.
+        if label.startswith(("项目", "科目")) and "期末" in label and "期初" in label:
+            cells = ["项目", "期末余额", "期初余额"]
+            label = "项目"
+        elif len(cells) >= 2:
+            for chart_label, _ in normalized_chart_labels:
+                if not label.startswith(chart_label) or len(label) == len(chart_label):
+                    continue
+                suffix = label[len(chart_label):]
+                concatenated_amounts = re.fullmatch(
+                    r"([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})"
+                    r"([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})",
+                    suffix,
+                )
+                if concatenated_amounts:
+                    current_amount, prior_amount = concatenated_amounts.groups()
+                    cells = [chart_label, current_amount, prior_amount]
+                    label = chart_label
+                    break
+                try:
+                    parse_amount(suffix)
+                except ValueError:
+                    continue
+                cells = [chart_label, suffix, *cells[1:]]
+                label = chart_label
+                break
         # These rows disclose components already included in a parent balance
         # sheet item; they are not separate items to map or sum again.
-        if label in ("其中：衍生金融资产", "其中：衍生金融负债", "其中：可续期公司债"):
+        if label in ("其中：衍生金融资产", "其中：衍生金融负债", "其中：可续期公司债",
+                     "其中：存放财务公司款项"):
             continue
         is_final_total = bool(re.search(
-            r"负债[和及](?:股东|所有者)权益总计", label
+            r"负债[和及].*权益.*(?:总计|合计)", label
         ))
         notes_header = (
             len(cells) >= 4
@@ -156,6 +208,9 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
             has_note_column = re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
             amount_column = 2 if has_note_column or blank_note_header else 1
             continue
+        if (table_width is not None and len(cells) > table_width
+                and not any(clean_cell(cell) for cell in cells[table_width:])):
+            cells = cells[:table_width]
         if table_width is not None and len(cells) != table_width:
             issues.append(f"Line {line_number}: expected {table_width} table columns, got {len(cells)}")
             if is_final_total:
@@ -169,22 +224,47 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
         label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
         section_heading = label.rstrip().endswith(("：", ":"))
         label = label.rstrip("：:")
+        if (label in OPTIONAL_FINANCIAL_INSTITUTION_ROWS
+                and not any(clean_cell(cell) for cell in cells[1:])):
+            # Some industrial-group reports include a banking template with
+            # optional financial-institution rows that are blank throughout.
+            continue
         if label.startswith("流动资产") and "合计" not in label:
             asset_section = "current"
         elif label.startswith("非流动资产") and "合计" not in label:
             asset_section = "noncurrent"
+        if label.startswith("流动负债") and "合计" not in label:
+            liability_section = "current"
+        elif label.startswith("非流动负债") and "合计" not in label:
+            liability_section = "noncurrent"
+        elif label.startswith("流动负债") and "合计" in label:
+            liability_section = "noncurrent"
         if section_heading and "合计" not in label and label.startswith((
                 "流动资产", "非流动资产", "流动负债", "非流动负债", "所有者权益",
         )):
             continue
+        if label in ("流动负债", "非流动负债"):
+            continue
         item = chart.get(label)
-        if label in ("发放贷款和垫款", "发放贷款及垫款"):
+        if (label == "以公允价值计量且其变动计入当期损益的金融资产"
+                and asset_section == "noncurrent"):
+            # The same legacy label can appear under non-current assets; map
+            # that occurrence to other non-current financial assets.
+            item = chart._items_by_id.get(110217)
+        elif label in ("发放贷款和垫款", "发放贷款及垫款"):
             item = chart._items_by_id.get(
                 CURRENT_ASSETS_LOANS_ID if asset_section == "current"
                 else NONCURRENT_ASSETS_LOANS_ID
             )
+        elif label == "租赁负债":
+            lease_item_id = {
+                "current": CURRENT_LIABILITIES_LEASE_ID,
+                "noncurrent": NONCURRENT_LIABILITIES_LEASE_ID,
+            }.get(liability_section)
+            item = (chart._items_by_id.get(lease_item_id)
+                    if lease_item_id is not None else None)
         if item is None or item.item_id in (ROOT_ITEM_ID, UNMAPPED_ITEM_ID):
-            continue_if_total = re.search(r"负债[和及].*权益.*总计", label)
+            continue_if_total = re.search(r"负债[和及].*权益.*(?:总计|合计)", label)
             truncated_suffix = len(label) >= 3 and any(
                 len(name) > len(label) and name.endswith(label) for name in long_names)
             if item is None and not continue_if_total and not truncated_suffix:
@@ -275,8 +355,9 @@ def resolve_shifted_amounts(state: ParsedBalanceSheet, absolute_tolerance: Decim
         options = subtotal_child_options(parent_id, amounts, reporting_date, set(parsed))
         totals = [sum((-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
                        for item_id in children), Decimal(0)) for children in options]
-        if any(abs(parent_amount - total) <= max(absolute_tolerance,
-               relative_tolerance * max(abs(parent_amount), abs(total))) for total in totals):
+        if any(abs(parent_amount - total) <= subtotal_tolerance(
+                parent_amount, total, absolute_tolerance, relative_tolerance)
+               for total in totals):
             continue
         alternatives = {}
         for children, total in zip(options, totals):
@@ -287,7 +368,8 @@ def resolve_shifted_amounts(state: ParsedBalanceSheet, absolute_tolerance: Decim
                 if item_id not in ambiguous_rows or contribution == 0:
                     continue
                 alternative = total - contribution
-                tolerance = max(absolute_tolerance, relative_tolerance * max(abs(parent_amount), abs(alternative)))
+                tolerance = subtotal_tolerance(
+                    parent_amount, alternative, absolute_tolerance, relative_tolerance)
                 if abs(parent_amount - alternative) <= tolerance:
                     alternatives[item_id] = (alternative, total)
         if len(alternatives) == 1:
@@ -329,7 +411,8 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
         def option_difference(children):
             total = sum((-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
                          for item_id in children), Decimal(0))
-            tolerance = max(absolute_tolerance, relative_tolerance * max(abs(parent_amount), abs(total)))
+            tolerance = subtotal_tolerance(
+                parent_amount, total, absolute_tolerance, relative_tolerance)
             difference = abs(parent_amount - total)
             return (difference > tolerance, difference)
         children = min(options, key=option_difference)
@@ -339,7 +422,8 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
                          for item_id in children]
         total = sum(child_amounts, Decimal(0))
         difference = abs(parent_amount - total)
-        tolerance = max(absolute_tolerance, relative_tolerance * max(abs(parent_amount), abs(total)))
+        tolerance = subtotal_tolerance(
+            parent_amount, total, absolute_tolerance, relative_tolerance)
         passed = difference <= tolerance
         expression = " + ".join(
             (f"({amount})" if amount < 0 else str(amount)) + f"({parsed[item_id][0].name}, {item_id})"
@@ -411,7 +495,6 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, absolute_tolerance=Decimal("0.00001"),
         relative_tolerance=Decimal("0.00001"),
         retry_help="Retry reports at the BalanceErr stage",
-        allow_dry_run=False,
         storage_class=LineItemStorage,
     )
 

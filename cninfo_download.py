@@ -422,6 +422,17 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                 print(f"Unable to enroll {url}: invalid PDF filename", file=sys.stderr, flush=True)
                 continue
             destination = directory / filename
+            # Deprecated reports may have been deleted from disk after being
+            # enrolled. Check their logged hash before treating a missing PDF
+            # as an enrollment failure.
+            if (entry.get("status") == "DEPRECATED"
+                    or (isinstance(entry.get("pdf_hash"), str)
+                        and is_deprecated_report(storage, entry["pdf_hash"]))):
+                entry.update(status="DEPRECATED", skip_reason="Already Deprecated")
+                print(f"Skipping Deprecated PDF: {destination}", flush=True)
+                entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+                save_download_log(log_path, log)
+                continue
             if not destination.is_file():
                 failed = True
                 failed_count += 1
@@ -584,9 +595,11 @@ def enroll_existing_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
         print("Summary: 0 enrolled, 0 failed, 0 duplicate files removed", flush=True)
         return 0
     log_path = directory / "download_reports.json"
-    if log_path.is_file() and enroll_local_reports(stock_code, output_dir):
-        return 1
-    return enroll_unlogged_local_reports(stock_code, output_dir)
+    failed = enroll_local_reports(stock_code, output_dir) if log_path.is_file() else 0
+    # Reconcile files absent from the download log even if an older logged
+    # entry failed, so one stale/missing PDF cannot hide newly added PDFs.
+    unlogged_failed = enroll_unlogged_local_reports(stock_code, output_dir)
+    return int(bool(failed or unlogged_failed))
 
 
 def main(argv=None):

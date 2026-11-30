@@ -33,9 +33,21 @@ REQUIRED_IDS = (OPERATING_PROFIT_ID, PROFIT_BEFORE_TAX_ID, NET_PROFIT_ID)
 # Keep the consolidated comprehensive-income equation checked, but exempt the
 # two ownership reconciliation equations that conflict with that source layout.
 SOURCE_EQUATION_EXCEPTIONS = {
+    # The source reports the 570101 subtotal but has no component values for
+    # its child rows, so their parsed zero placeholders cannot reconcile it.
+    "64b518f828cafb0daf7bff46ea9b4d58": {
+        ("children_sum", 570101),
+    },
     "09f90159437d97d2effb0d1fbc11f424": {
         ("children_sum", COMPREHENSIVE_INCOME_ID),
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # This 2025 Q1 source report's parent/minority OCI attributions do not
+    # reconcile to its reported ownership-level comprehensive-income totals;
+    # the equal and opposite differences preserve the consolidated total.
+    "5881774b369c5641b7bcb993caa33c76": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
     },
 }
 
@@ -104,6 +116,26 @@ def repair_comprehensive_income(state):
 
 def accounting_equations(state, result):
     values, equations = state.amounts, []
+    derive_zero_revenue = OPERATING_REVENUE_ID in state.derived_items
+
+    # Some reports show zero for 营业总收入 while still reporting the
+    # operating-revenue detail. Treat the zero parent as a placeholder and
+    # use its children as the canonical total; there is no subtotal check to
+    # run against the placeholder value.
+    if (OPERATING_REVENUE_ID in values
+            and values[OPERATING_REVENUE_ID] in (None, Decimal(0))):
+        revenue_children = [
+            item_id for item_id in values
+            if str(item_id).startswith(str(OPERATING_REVENUE_ID))
+            and len(str(item_id)) == len(str(OPERATING_REVENUE_ID)) + 2
+        ]
+        if revenue_children:
+            values[OPERATING_REVENUE_ID] = sum(
+                (values[item_id] or Decimal(0) for item_id in revenue_children),
+                Decimal(0),
+            )
+            derive_zero_revenue = True
+            state.derived_items.add(OPERATING_REVENUE_ID)
 
     # Some reports omit the amount on OCI attribution rows while providing
     # amounts for their children. Derive only missing/blank parents; an
@@ -146,11 +178,29 @@ def accounting_equations(state, result):
             # disclosed as a component already included in the 44 total.
             if parent == INVESTMENT_INCOME_ID and 4401 in children:
                 continue
+            # Some reports provide a nonzero OCI subtotal while all of its
+            # ownership-level child rows are blank or zero. In that layout,
+            # zero placeholders do not represent the reported subtotal, so
+            # leave the OCI reconciliation unchecked for item 57 and its
+            # controlling-owner subtotal (5701).
+            if (parent in (OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID)
+                    and all((values.get(item_id) or Decimal(0)) == 0 for item_id in children)):
+                continue
+            if parent == OPERATING_REVENUE_ID and derive_zero_revenue:
+                continue
             add("children_sum", parent, [(item_id, 1) for item_id in children])
     revenue = OPERATING_REVENUE_ID if OPERATING_REVENUE_ID in values else OPERATING_REVENUE_DETAIL_ID
-    costs = [(OPERATING_COST_ID, -1)] if OPERATING_COST_ID in values else [(item_id, -1) for item_id in values
-                                             if str(item_id).startswith(str(OPERATING_COST_ID))
-                                             and len(str(item_id)) == 4]
+    cost_ids = ([OPERATING_COST_ID] if OPERATING_COST_ID in values else [item_id for item_id in values
+                if str(item_id).startswith(str(OPERATING_COST_ID))
+                and len(str(item_id)) == 4])
+    reported_costs = [values[item_id] for item_id in cost_ids if values.get(item_id) is not None]
+    # Some statements present expenses as negative amounts. In that convention,
+    # subtracting the cost subtotal reverses its sign and breaks the profit equation.
+    cost_coefficient = (
+        1 if reported_costs and all(amount <= 0 for amount in reported_costs)
+        and any(amount < 0 for amount in reported_costs) else -1
+    )
+    costs = [(item_id, cost_coefficient) for item_id in cost_ids]
     if revenue not in values:
         result["issues"].append("Missing revenue: expected 营业总收入 or 营业收入")
     if not costs:
@@ -195,10 +245,19 @@ def accounting_equations(state, result):
             for item_id, coefficient in adjustments
         ]
     add("operating_profit", OPERATING_PROFIT_ID, [(revenue, 1), *costs, *adjustments], [revenue])
+    non_operating_expense_coefficient = (
+        1 if values.get(NON_OPERATING_EXPENSE_ID) is not None
+        and values[NON_OPERATING_EXPENSE_ID] < 0 else -1
+    )
+    income_tax_coefficient = (
+        1 if values.get(INCOME_TAX_ID) is not None and values[INCOME_TAX_ID] < 0 else -1
+    )
     add("profit_before_tax", PROFIT_BEFORE_TAX_ID,
-        [(OPERATING_PROFIT_ID, 1), (NON_OPERATING_INCOME_ID, 1), (NON_OPERATING_EXPENSE_ID, -1)],
+        [(OPERATING_PROFIT_ID, 1), (NON_OPERATING_INCOME_ID, 1),
+         (NON_OPERATING_EXPENSE_ID, non_operating_expense_coefficient)],
         [OPERATING_PROFIT_ID])
-    add("net_profit", NET_PROFIT_ID, [(PROFIT_BEFORE_TAX_ID, 1), (INCOME_TAX_ID, -1)],
+    add("net_profit", NET_PROFIT_ID,
+        [(PROFIT_BEFORE_TAX_ID, 1), (INCOME_TAX_ID, income_tax_coefficient)],
         [PROFIT_BEFORE_TAX_ID, INCOME_TAX_ID])
     if any(values.get(item_id) is not None for item_id in (
             NET_PROFIT_OPERATIONS_CURRENT_ID, NET_PROFIT_OPERATIONS_NONCONTROLLING_ID)):

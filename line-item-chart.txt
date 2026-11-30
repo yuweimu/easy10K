@@ -108,6 +108,7 @@
 		210145|持有待售的负债|Liabilities Held for Sale
 		210145|划分为持有待售的负债|Liabilities Held for Sale
 		210147|一年内到期的非流动负债|Non-current Liabilities Due within One Year
+		210148|租赁负债|Lease Liabilities
 		210149|其他流动负债|Other Current Liabilities
 	2101|流动负债合计|Total Current Liabilities
 
@@ -238,6 +239,7 @@
 			57010309|现金流量套期损益的有效部分|Effective Portion of Cash Flow Hedge Gains/Losses
 			57010311|外币财务报表折算差额|Foreign Currency Translation Differences
 			57010313|其他可重分类进损益的其他综合收益|Other Reclassifiable Other Comprehensive Income
+			57010313|套期的时间价值部分|Hedging Time Value Component
 			57010399|其他|Other
 	5703|归属于少数股东的其他综合收益的税后净额|Other Comprehensive Income Attributable to Non-controlling Interests, Net of Tax
 
@@ -281,6 +283,7 @@
 		810217|支付的各项税费|Cash Paid for Taxes and Levies
 		810219|支付其他与经营活动有关的现金|Other Cash Paid Relating to Operating Activities
 		810221|客户存款和同业存放款项净减少额|Net Decrease in Customer Deposits and Interbank Deposits
+		810223|返售业务资金净增加额|Net Increase in Funds from Resale Transactions
 
 82|投资活动产生的现金流量净额|Net Cash from Investing Activities
 	8201|投资活动现金流入小计|Total Cash Inflows from Investing Activities
