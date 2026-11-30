@@ -124,7 +124,7 @@ def _combine_split_item_names(
     names = _statement_item_names(title)
     numeric_block = re.compile(r"[-+−]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:\s+[-+−]?(?:\d[\d,]*(?:\.\d+)?|\.\d+))*")
     empty_amount = re.compile(r"^[-—–]+$")
-    other_block = re.compile(r"^[一二三四五六七八九十\d、()（）\[\]【】\s]+$")
+    other_block = re.compile(r"^[一二三四五六七八九十\d、.．()（）\[\]【】\-－—–\s]+$")
     repeated_page_header = re.compile(r"(?:报告(?:全文)?|股份有限公司|集团有限公司)$")
 
     def is_separator(block: str) -> bool:
@@ -198,7 +198,7 @@ def _has_ordered_statement_rows(blocks: list[str] | tuple[str, ...], title: str)
     numeric_block = re.compile(rf"{numeric}(?:\s+{numeric})*")
     empty_amount = re.compile(r"^[-—–]+$")
     page_marker = re.compile(r"^\d+/\d+$")
-    other_block = re.compile(r"^[一二三四五六七八九十\d、()（）\[\]【】\s]+$")
+    other_block = re.compile(r"^[一二三四五六七八九十\d、.．()（）\[\]【】\-－—–\s]+$")
     item_count = 0
     non_item_count = 0
     previous_order = -1
@@ -469,7 +469,7 @@ def _find_page_boundaries(document, page_number: int, lines, result: ReportExtra
                           next_page_lines):
     boundaries = []
     statement_end_patterns = {
-        "balance_sheet": re.compile(r"负债[和及].{0,6}权益.{0,6}总计"),
+        "balance_sheet": re.compile(r"负债[和及].{0,12}权益.{0,12}总计"),
         "income_statement": re.compile(r"(?:基本|稀释)?每股收益"),
         "cash_flow_statement": re.compile(r"[期年]末现金及现金等价物余额"),
     }
@@ -606,7 +606,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     marker = {
         "cash_flow_statement": r"[期年]末现金及现金等价物余额",
         "income_statement": "稀释每股收益",
-        "balance_sheet": r"负债[和及].{0,6}权益.{0,6}总计",
+        "balance_sheet": r"负债[和及].{0,12}权益.{0,12}总计",
     }.get(STATEMENTS[active.title])
     region_table_data = []
     for table, extracted in table_data:

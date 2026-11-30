@@ -249,9 +249,9 @@ def accounting_equations(state, result):
         1 if values.get(NON_OPERATING_EXPENSE_ID) is not None
         and values[NON_OPERATING_EXPENSE_ID] < 0 else -1
     )
-    income_tax_coefficient = (
-        1 if values.get(INCOME_TAX_ID) is not None and values[INCOME_TAX_ID] < 0 else -1
-    )
+    # Income tax expense is subtracted from profit before tax. A negative
+    # reported amount is a tax benefit, so subtracting it increases net profit.
+    income_tax_coefficient = -1
     add("profit_before_tax", PROFIT_BEFORE_TAX_ID,
         [(OPERATING_PROFIT_ID, 1), (NON_OPERATING_INCOME_ID, 1),
          (NON_OPERATING_EXPENSE_ID, non_operating_expense_coefficient)],

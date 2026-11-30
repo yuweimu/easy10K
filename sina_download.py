@@ -577,7 +577,7 @@ def main(argv: list[str] | None = None) -> None:
                                       delay_min=args.delay[0], delay_max=args.delay[1])
     except (OSError, ValueError, RuntimeError, URLError) as error:
         parser.exit(1, f"Error: {error}\n")
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    # print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

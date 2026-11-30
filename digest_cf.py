@@ -47,6 +47,15 @@ def accounting_equations(state, result):
         equations.append(Equation("children_sum", parent, tuple(children)))
     for parent in CASH_FLOW_NET_PARENTS:
         inflow, outflow = parent * 100 + 1, parent * 100 + 2
+        # A financing inflow subtotal is often omitted when the company had
+        # no financing receipts. Infer an explicit zero only when the reported
+        # net cash flow is exactly explained by the reported outflow subtotal.
+        if (parent == FINANCING_CASH_FLOW_ID and inflow not in values
+                and parent in values and outflow in values):
+            outflow_amount = values[outflow]
+            outflow_coefficient = 1 if outflow_amount < 0 else -1
+            if values[parent] == outflow_amount * outflow_coefficient:
+                values[inflow] = Decimal(0)
         # A report may omit a net-flow subtotal when both corresponding
         # detail totals are explicitly zero; the net subtotal is then zero.
         if (parent not in values and values.get(inflow) == 0 and values.get(outflow) == 0):

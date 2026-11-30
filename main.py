@@ -6,7 +6,7 @@ from html import escape
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 line_item_chart = LineItemChart()
 REPORTS_DIR = Path(__file__).resolve().parent / "preprocessed"
 PROJECT_DIR = Path(__file__).resolve().parent
+VALUEPAPER_MARK = (PROJECT_DIR / "report_view" / "valuepaper.svg").read_text(encoding="utf-8").strip()
+VALUEPAPER_FAVICON = "data:image/svg+xml," + quote(VALUEPAPER_MARK, safe="")
 STATEMENT_STYLES = (PROJECT_DIR / "report_view" / "statement.css").read_text(encoding="utf-8")
 SOURCE_CACHE_DIR = PROJECT_DIR / "reports" / ".source-cache"
 PUBLIC_STATEMENTS = {
@@ -818,7 +820,8 @@ def get_public_statement_page(
     stock_directory_json = json.dumps(stock_directory, ensure_ascii=False).replace("<", "\\u003c")
     default_amount_unit = "亿元" if language == "zh" else "百万元"
     if is_ratio:
-        rows = ratio_rows(items, dates, language)
+        rows = ratio_rows(items, dates, language, f"{stock_name} ({stock_code})",
+                          default_amount_unit, PUBLIC_AMOUNT_UNITS[default_amount_unit])
         table_item_label = "财务指标" if language == "zh" else "Financial ratio"
         notes = ('点击指标名称查看公式。平均余额取相邻两个年末的算术平均值。破折号表示数据不足、分母非正或该指标仅按年度计算。'
                  if language == "zh" else 'Select a ratio to see its formula. Average balances use consecutive year ends. A dash indicates missing inputs, a nonpositive denominator, or an annual-only measure.')
@@ -881,6 +884,7 @@ def get_public_statement_page(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{escape(title)}</title>
+  <link rel="icon" type="image/svg+xml" href="{VALUEPAPER_FAVICON}">
   <meta name="description" content="{escape(description)}">
   <link rel="canonical" href="{page_url}">
   <script type="application/ld+json">{structured_data}</script>
@@ -892,12 +896,7 @@ def get_public_statement_page(
 <body>
   <header class="masthead"><div class="masthead-inner">
       <div class="brand-line">
-        <span class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M4 19V5M4 19h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="m7 15 3-4 3 2 5-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </span>
+        <span class="brand-icon" aria-hidden="true">{VALUEPAPER_MARK}</span>
         <div class="site-logo" aria-label="ValuePaper 上市公司财报助手"><strong>ValuePaper</strong><span>{"财报数据助手" if language == "zh" else "Financial statements"}</span></div>
       </div>
       <div class="page-tools">
@@ -1071,10 +1070,36 @@ def get_public_statement_page(
       column.style.width = `${{dateColumnWidth}}px`;
     }});
   }}
-  function renderPeriods(ending) {{
+  function renderPeriods(ending, movedHandle = null) {{
     activePeriodEnding = ending;
-    const startIndex = Number(rangeStartInput.value);
-    const endIndex = Number(rangeEndInput.value);
+    let startIndex = Number(rangeStartInput.value);
+    let endIndex = Number(rangeEndInput.value);
+    if (ending) {{
+      const matchingIndices = datesAscending
+        .map((date, index) => date.endsWith(ending) ? index : -1)
+        .filter((index) => index >= 0);
+      const rangeHasMatch = matchingIndices.some((index) => index >= startIndex && index <= endIndex);
+      if (matchingIndices.length && !rangeHasMatch) {{
+        const startCandidates = matchingIndices.filter((index) => index <= endIndex);
+        const endCandidates = matchingIndices.filter((index) => index >= startIndex);
+        const nearestTo = (candidates, index) => candidates.reduce((nearest, candidate) =>
+          Math.abs(candidate - index) < Math.abs(nearest - index) ? candidate : nearest
+        );
+        const startCandidate = startCandidates.length ? nearestTo(startCandidates, startIndex) : null;
+        const endCandidate = endCandidates.length ? nearestTo(endCandidates, endIndex) : null;
+        const moveStart = startCandidate !== null && (
+          movedHandle === rangeStartInput
+          || movedHandle !== rangeEndInput && (endCandidate === null || Math.abs(startCandidate - startIndex) <= Math.abs(endCandidate - endIndex))
+        );
+        if (moveStart) {{
+          rangeStartInput.value = String(startCandidate);
+          startIndex = startCandidate;
+        }} else {{
+          rangeEndInput.value = String(endCandidate);
+          endIndex = endCandidate;
+        }}
+      }}
+    }}
     const rangeStart = datesAscending[startIndex];
     const rangeEnd = datesAscending[endIndex];
     rangeOutput.textContent = `${{rangeStart}} – ${{rangeEnd}}`;
@@ -1171,6 +1196,73 @@ def get_public_statement_page(
   let activeTrendItemId = null;
   const originalTrendParents = new Map();
   const svgNamespace = 'http://www.w3.org/2000/svg';
+  const ratioEquationTooltip = document.createElement('div');
+  ratioEquationTooltip.className = 'ratio-equation-tooltip';
+  ratioEquationTooltip.setAttribute('role', 'dialog');
+  ratioEquationTooltip.setAttribute('aria-label', '{escape("比率计算公式" if language == "zh" else "Ratio calculation equation", quote=True)}');
+  ratioEquationTooltip.hidden = true;
+  const ratioEquationTooltipCopy = document.createElement('button');
+  ratioEquationTooltipCopy.type = 'button';
+  ratioEquationTooltipCopy.className = 'ratio-equation-tooltip-copy';
+  ratioEquationTooltipCopy.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="6.5" y="6.5" width="9" height="10" rx="1.8"></rect><path d="M12.5 6.5V4.8A1.8 1.8 0 0 0 10.7 3H5.3a1.8 1.8 0 0 0-1.8 1.8v7.4A1.8 1.8 0 0 0 5.3 14h1.2"></path></svg>';
+  ratioEquationTooltipCopy.setAttribute('aria-label', '{escape("复制计算公式" if language == "zh" else "Copy calculation equation", quote=True)}');
+  const ratioEquationTooltipText = document.createElement('span');
+  ratioEquationTooltipText.className = 'ratio-equation-tooltip-text';
+  const ratioEquationCopyNotice = document.createElement('span');
+  ratioEquationCopyNotice.className = 'ratio-equation-copy-notice';
+  ratioEquationCopyNotice.setAttribute('role', 'status');
+  ratioEquationCopyNotice.setAttribute('aria-live', 'polite');
+  ratioEquationTooltip.append(ratioEquationTooltipText, ratioEquationTooltipCopy, ratioEquationCopyNotice);
+  document.body.append(ratioEquationTooltip);
+  let ratioEquationCopyNoticeTimer;
+  ratioEquationTooltipCopy.addEventListener('click', async (event) => {{
+    event.stopPropagation();
+    try {{
+      await navigator.clipboard.writeText(ratioEquationTooltipText.textContent || '');
+      ratioEquationCopyNotice.textContent = '已复制';
+      ratioEquationCopyNotice.classList.add('is-visible');
+      window.clearTimeout(ratioEquationCopyNoticeTimer);
+      ratioEquationCopyNoticeTimer = window.setTimeout(() => ratioEquationCopyNotice.classList.remove('is-visible'), 1600);
+    }} catch {{
+      ratioEquationCopyNotice.textContent = '{escape("复制失败" if language == "zh" else "Copy failed", quote=True)}';
+      ratioEquationCopyNotice.classList.add('is-visible');
+      window.clearTimeout(ratioEquationCopyNoticeTimer);
+      ratioEquationCopyNoticeTimer = window.setTimeout(() => ratioEquationCopyNotice.classList.remove('is-visible'), 1600);
+    }}
+  }});
+  let ratioEquationTooltipHideTimer;
+  ratioEquationTooltip.addEventListener('mouseenter', () => window.clearTimeout(ratioEquationTooltipHideTimer));
+  ratioEquationTooltip.addEventListener('mouseleave', () => {{
+    ratioEquationTooltipHideTimer = window.setTimeout(() => {{ ratioEquationTooltip.hidden = true; }}, 600);
+  }});
+  document.querySelectorAll('.ratio-equation-trigger').forEach((button) => button.addEventListener('click', (event) => {{
+    event.stopPropagation();
+    const cell = button.closest('[data-ratio-equation]');
+    if (!cell) return;
+    const anchor = cell.closest('tr').dataset.itemId + ':' + cell.dataset.reportingDate;
+    if (!ratioEquationTooltip.hidden && ratioEquationTooltip.dataset.anchor === anchor) {{
+      ratioEquationTooltip.hidden = true;
+      return;
+    }}
+    ratioEquationTooltipText.textContent = cell.dataset.ratioEquation || '';
+    ratioEquationTooltip.dataset.anchor = anchor;
+    ratioEquationTooltip.hidden = false;
+    const bounds = button.getBoundingClientRect();
+    const tooltipWidth = ratioEquationTooltip.offsetWidth;
+    const left = Math.max(12, Math.min(window.innerWidth - tooltipWidth - 12, bounds.left + bounds.width / 2 - tooltipWidth / 2));
+    const top = bounds.bottom + ratioEquationTooltip.offsetHeight + 12 <= window.innerHeight
+      ? bounds.bottom + 8
+      : Math.max(12, bounds.top - ratioEquationTooltip.offsetHeight - 8);
+    ratioEquationTooltip.style.left = left + 'px';
+    ratioEquationTooltip.style.top = top + 'px';
+  }}));
+  document.addEventListener('click', (event) => {{
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest('.ratio-equation-trigger, .ratio-equation-tooltip')) ratioEquationTooltip.hidden = true;
+  }});
+  document.addEventListener('keydown', (event) => {{
+    if (event.key === 'Escape') ratioEquationTooltip.hidden = true;
+  }});
   function appendSvgElement(svg, tagName, attributes, textContent) {{
     const element = document.createElementNS(svgNamespace, tagName);
     Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, String(value)));
@@ -1182,8 +1274,14 @@ def get_public_statement_page(
     const row = document.querySelector('tr[data-item-id="' + itemId + '"]');
     const svg = document.querySelector('[data-trend-chart="' + itemId + '"]');
     if (!row || !svg) return;
-    const cells = Array.from(row.querySelectorAll('td.amount-column')).filter((cell) => !cell.hidden).reverse();
+    const cells = Array.from(row.querySelectorAll('td.amount-column'))
+      .filter((cell) => !cell.hidden
+        && (svg.dataset.trendAnnualOnly !== 'true' || (cell.dataset.reportingDate || '').endsWith('-12-31')))
+      .reverse();
     const dates = cells.map((cell) => cell.dataset.reportingDate || '');
+    const formatPeriodLabel = (date) => (activePeriodEnding === '12-31' || svg.dataset.trendAnnualOnly === 'true')
+      ? date.slice(0, 4)
+      : date.slice(2).replaceAll('-', '/');
     const values = cells.map((cell) => {{
       const raw = Number(cell.dataset.amount);
       return Number.isFinite(raw) && cell.dataset.amount !== '' ? raw : null;
@@ -1196,10 +1294,12 @@ def get_public_statement_page(
     svg.replaceChildren();
     if (!valid.length) {{
       appendSvgElement(svg, 'text', {{ x: 32, y: 32 }}, '—');
+      if (dates.length) appendSvgElement(svg, 'text', {{ x: 537.5, y: 286, 'text-anchor': 'middle' }}, formatPeriodLabel(dates[dates.length - 1]));
       return;
     }}
     const perShare = cells.some((cell) => cell.dataset.perShare === 'true');
-    const unit = perShare ? '元/股' : unitSelect.value;
+    const isRatioChart = svg.dataset.trendRatio === 'true';
+    const unit = isRatioChart ? (svg.dataset.trendUnit || '') : perShare ? '元/股' : unitSelect.value;
     const showDecimals = decimalsToggle.checked;
     const isGrossProfit = itemId === '{CALCULATED_GROSS_PROFIT_ID}';
     const isNetProfit = itemId === '56';
@@ -1211,7 +1311,7 @@ def get_public_statement_page(
     const plotTop = 58;
     const bottom = height - 56;
     const axisRight = width - 24;
-    const scaleFactor = perShare ? 1 : units[unit];
+    const scaleFactor = perShare || isRatioChart ? 1 : units[unit];
     const dataMin = Math.min(0, ...valid) / scaleFactor;
     const dataMax = Math.max(0, ...valid) / scaleFactor;
     const dataRange = dataMax - dataMin || 1;
@@ -1236,10 +1336,10 @@ def get_public_statement_page(
     const spacing = (width - padding * 2) / Math.max(values.length, 1);
     const zeroY = yFor(0);
     const formatValue = (value) => {{
-      const displayValue = value / (perShare ? 1 : units[unit]);
+      const displayValue = value / (perShare || isRatioChart ? 1 : units[unit]);
       return displayValue.toLocaleString(undefined, {{
-        minimumFractionDigits: perShare || showDecimals ? 2 : 0,
-        maximumFractionDigits: perShare ? 4 : showDecimals ? 2 : 0,
+        minimumFractionDigits: isRatioChart || perShare || showDecimals ? 2 : 0,
+        maximumFractionDigits: perShare ? 4 : isRatioChart || showDecimals ? 2 : 0,
       }});
     }};
     const chartWrap = svg.closest('.trend-chart-wrap');
@@ -1336,6 +1436,10 @@ def get_public_statement_page(
     values.forEach((value, index) => {{ if (value !== null) latestIndex = index; }});
     const visiblePointLabelIndices = new Set();
     const visibleDateLabelIndices = new Set();
+    if (dates.length) {{
+      visibleDateLabelIndices.add(0);
+      visibleDateLabelIndices.add(dates.length - 1);
+    }}
     const validPointCount = values.filter((value) => value !== null).length;
     if (validPointCount <= 12) {{
       values.forEach((value, index) => {{
@@ -1357,7 +1461,7 @@ def get_public_statement_page(
     const amountLabelsByIndex = new Map();
     values.forEach((value, index) => {{
       const point = points[index];
-      if (visibleDateLabelIndices.has(index)) appendSvgElement(svg, 'text', {{ x: padding + (index + 0.5) * spacing, y: bottom + 22, 'text-anchor': 'middle' }}, dates[index].slice(2).replaceAll('-', '/'));
+      if (visibleDateLabelIndices.has(index)) appendSvgElement(svg, 'text', {{ x: padding + (index + 0.5) * spacing, y: bottom + 22, 'text-anchor': 'middle' }}, formatPeriodLabel(dates[index]));
       if (value === null) return;
       const pointElement = appendSvgElement(svg, 'circle', {{ class: 'trend-point', cx: point.x, cy: point.y, r: 3.5, tabindex: '0', 'aria-label': dates[index] + ': ' + formatValue(value) + ' ' + unit }});
       pointElement.addEventListener('mouseenter', () => showTrendTooltip(pointElement, value, dates[index]));
@@ -1365,7 +1469,7 @@ def get_public_statement_page(
       pointElement.addEventListener('focus', () => showTrendTooltip(pointElement, value, dates[index]));
       pointElement.addEventListener('blur', hideTrendTooltip);
       if (visiblePointLabelIndices.has(index)) {{
-        const valueLabel = appendSvgElement(svg, 'text', {{ class: 'trend-point-label', x: point.x, y: point.y - 14, 'text-anchor': 'middle' }}, formatValue(value));
+        const valueLabel = appendSvgElement(svg, 'text', {{ class: 'trend-point-label', x: point.x, y: point.y - 14, 'text-anchor': 'middle' }}, formatValue(value) + (unit === '%' ? '%' : ''));
         amountLabelsByIndex.set(index, {{ element: valueLabel, boundsIndex: pointLabelBounds.length }});
         pointLabelBounds.push(valueLabel.getBBox());
       }}
@@ -1484,6 +1588,7 @@ def get_public_statement_page(
     if (table) table.style.setProperty('--date-column-min-width', `${{dateColumnWidth}}px`);
     resizeDateColumns();
     document.querySelectorAll('[data-amount]').forEach((cell) => {{
+      if (cell.dataset.ratio === 'true') return;
       const raw = Number(cell.dataset.amount);
       if (!Number.isFinite(raw)) return;
       if (raw === 0) {{
@@ -1508,10 +1613,10 @@ def get_public_statement_page(
   }});
   [rangeStartInput, rangeEndInput].forEach((input) => input.addEventListener('input', () => {{
     if (Number(rangeStartInput.value) > Number(rangeEndInput.value)) {{
-      if (input === rangeStartInput) rangeEndInput.value = rangeStartInput.value;
-      else rangeStartInput.value = rangeEndInput.value;
+      if (input === rangeStartInput) rangeStartInput.value = rangeEndInput.value;
+      else rangeEndInput.value = rangeStartInput.value;
     }}
-    renderPeriods(activePeriodEnding);
+    renderPeriods(activePeriodEnding, input);
   }}));
   document.querySelectorAll('.statement-tabs a').forEach((link) => {{
     link.addEventListener('click', () => {{
@@ -1775,6 +1880,7 @@ def read_root() -> HTMLResponse:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ValuePaper · 上市公司财报助手</title>
+  <link rel="icon" type="image/svg+xml" href="{VALUEPAPER_FAVICON}">
   <meta name="description" content="快速查看上市公司的资产负债表、利润表和现金流量表，发现更值得研究的企业。">
   <style>
     :root {{ color-scheme: light; }}
@@ -1784,8 +1890,8 @@ def read_root() -> HTMLResponse:
     .home-shell {{ max-width: 1180px; margin: 0 auto; padding: 24px 24px 64px; }}
     .topbar {{ display: flex; align-items: center; justify-content: space-between; gap: 20px; }}
     .brand-line {{ display: flex; align-items: center; gap: 12px; }}
-    .brand-icon {{ display: inline-flex; width: 42px; height: 42px; align-items: center; justify-content: center; border-radius: 12px; background: linear-gradient(135deg, #51488e, #8877d0); color: #fff; box-shadow: 0 5px 14px #51488e2b; }}
-    .brand-icon svg {{ width: 24px; height: 24px; }}
+    .brand-icon {{ display: inline-flex; }}
+    .brand-icon svg {{ width: 40px; height: 40px; }}
     .site-logo {{ color: #737c8e; font-size: 1.1rem; font-weight: 700; }}
     .site-logo strong {{ color: #5b51a0; font-size: 1.8rem; letter-spacing: -.04em; }}
     .home-link {{ color: #5d58a7; font-weight: 700; text-decoration: none; }}
@@ -1827,7 +1933,7 @@ def read_root() -> HTMLResponse:
   <main class="home-shell">
     <header class="topbar">
       <div class="brand-line">
-        <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 18V6M5 18h14M8 14l3-4 3 2 4-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="brand-icon" aria-hidden="true">{VALUEPAPER_MARK}</span>
         <div class="site-logo"><strong>ValuePaper</strong> 财报数据助手</div>
       </div>
       <a class="home-link" href="/stocks/300750/balance-sheet">查看示例报告 →</a>

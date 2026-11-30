@@ -32,6 +32,16 @@
 .stage-editor select, .stage-editor button { padding: 2px 4px; font-size: 11px; }
 .stage-editor select { max-width: 108px; }
 .stage-feedback { font-size: 10px; white-space: normal; }
+.md-export-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.md-export-button { padding: 4px 8px; font-size: 11px; }
+.md-export-button.md-exported, .md-export-button.md-exported:disabled {
+  background: #f97316;
+  border-color: #ea580c;
+  color: #fff;
+  cursor: default;
+  opacity: 1;
+}
+.md-export-feedback { color: #ae3a3a; font-size: 11px; }
 .report-tabs { display: flex; gap: 8px; padding: 16px 22px 0; border-bottom: 1px solid #e0e6ef; overflow-x: auto; }
 .report-tabs button { border-radius: 7px 7px 0 0; border-bottom: 3px solid transparent; }
 .report-tabs button[aria-selected="true"] { color: #3865b8; background: #eef3fc; border-bottom-color: #3865b8; font-weight: 600; }
