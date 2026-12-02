@@ -1,0 +1,53 @@
+"""Helpers for manually exported statement Markdown files."""
+
+from pathlib import Path
+import re
+
+
+PROJECT_DIR = Path(__file__).resolve().parent
+STATEMENT_SUFFIXES = {
+    "balance_sheet": "bs",
+    "income_statement": "is",
+    "cash_flow_statement": "cf",
+}
+
+
+def exported_markdown_paths(stock_code: str | None, reporting_date: str | None,
+                            pdf_hash: str) -> dict[str, Path] | None:
+    """Return the three safe export paths when report metadata is usable."""
+    if (not stock_code or not re.fullmatch(r"[A-Za-z0-9_-]+", str(stock_code))
+            or not reporting_date or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(reporting_date))
+            or not re.fullmatch(r"[A-Fa-f0-9]+", pdf_hash)):
+        return None
+    directory = (PROJECT_DIR / "export_edit" / str(stock_code)).resolve()
+    export_root = (PROJECT_DIR / "export_edit").resolve()
+    if not directory.is_relative_to(export_root):
+        return None
+    stem = f"{stock_code}.{reporting_date}.{pdf_hash}"
+    return {
+        statement: directory / f"{stem}.{suffix}.md"
+        for statement, suffix in STATEMENT_SUFFIXES.items()
+    }
+
+
+def load_exported_markdown(report: dict) -> dict[str, str] | None:
+    """Read all three exported files, returning None unless the set is complete."""
+    paths = exported_markdown_paths(
+        report.get("stock_code"), report.get("reporting_date"), report.get("pdf_hash", ""))
+    if paths is None or not all(path.is_file() for path in paths.values()):
+        return None
+    return {statement: path.read_text(encoding="utf-8") for statement, path in paths.items()}
+
+
+def has_exported_markdown(report: dict) -> bool:
+    """Whether all three manually exported statement files are present."""
+    paths = exported_markdown_paths(
+        report.get("stock_code"), report.get("reporting_date"), report.get("pdf_hash", ""))
+    return bool(paths and all(path.is_file() for path in paths.values()))
+
+
+def markdown_source(report: dict, *, external: bool = False) -> str:
+    """Describe the Markdown source used by a standard or external pipeline run."""
+    if not external and has_exported_markdown(report):
+        return "manual-edited"
+    return "in-database"

@@ -6,7 +6,7 @@ from html import escape
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -21,6 +21,8 @@ from item_ids import (
 )
 from line_item_chart import LineItemChart
 from line_item_storage import LineItemStorage, ReportDigestionStage, StockEnrollment
+from exported_markdown import exported_markdown_paths
+from ratio_analysis import ratio_rows
 from report_renderer import render_report
 from report_sources import locate_source, render_page
 
@@ -30,16 +32,19 @@ logger = logging.getLogger(__name__)
 line_item_chart = LineItemChart()
 REPORTS_DIR = Path(__file__).resolve().parent / "preprocessed"
 PROJECT_DIR = Path(__file__).resolve().parent
+VALUEPAPER_MARK = (PROJECT_DIR / "report_view" / "valuepaper.svg").read_text(encoding="utf-8").strip()
+VALUEPAPER_FAVICON = "data:image/svg+xml," + quote(VALUEPAPER_MARK, safe="")
 STATEMENT_STYLES = (PROJECT_DIR / "report_view" / "statement.css").read_text(encoding="utf-8")
 SOURCE_CACHE_DIR = PROJECT_DIR / "reports" / ".source-cache"
 PUBLIC_STATEMENTS = {
+    "ratio-analysis": ("ratios", "Ratio Analysis", "财务比率分析"),
     "balance-sheet": ("balance_sheet", "Balance Sheet", "资产负债表"),
     "income-statement": ("income_statement", "Income Statement", "利润表"),
     "cash-flow": ("cash_flow_statement", "Cash Flow Statement", "现金流量表"),
     "cash-flow-statement": ("cash_flow_statement", "Cash Flow Statement", "现金流量表"),
 }
 PUBLIC_AMOUNT_UNITS = {"元": 1, "千元": 1_000, "万元": 10_000, "百万元": 1_000_000, "亿元": 100_000_000}
-HIDDEN_BALANCE_SHEET_ITEM_IDS = {110110, 210108}
+HIDDEN_BALANCE_SHEET_ITEM_IDS = {110108, 110110, 210108, 210110}
 CALCULATED_GROSS_PROFIT_ID = 600000
 OTHER_PROFIT_LOSS_GROUP_ID = 600001
 OTHER_PROFIT_LOSS_SOURCE_IDS = set(range(43, 51)) | {4227}
@@ -97,7 +102,7 @@ def get_report_digestion(
     only_manual_pass: bool = False,
     report_group: Literal["InProgress", "FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                           "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
-                          "ManualPass", "Deprecated", "Search"] | None = None,
+                          "ManualPass", "Deprecated", "DuplicateDate", "Search"] | None = None,
     pdf_hash: str | None = Query(default=None, max_length=128),
     stock_code: str | None = Query(default=None, max_length=12),
     reporting_date: str | None = Query(default=None, max_length=10),
@@ -108,13 +113,51 @@ def get_report_digestion(
         if not storage.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
         try:
-            return storage.get_report_digestion(
+            result = storage.get_report_digestion(
                 page, page_size, show_passed=show_passed, only_manual_pass=only_manual_pass,
                 report_group=report_group, pdf_hash=pdf_hash, stock_code=stock_code,
                 reporting_date=reporting_date, digestion_stage=digestion_stage)
+            for item in result["items"]:
+                paths = exported_markdown_paths(item.get("stock_code"), item.get("reporting_date"),
+                                                item["pdf_hash"])
+                item["md_exported"] = str(bool(paths and all(path.is_file() for path in paths.values()))).lower()
+            return result
         except Exception as exc:
             logger.warning("Unable to fetch report digestion", exc_info=True)
             raise HTTPException(status_code=503, detail="Unable to fetch report digestion") from exc
+
+
+@app.post("/report-digestion/{pdf_hash}/export-md")
+def export_report_markdown(pdf_hash: str) -> dict:
+    """Write the three extracted statement Markdown strings to export_edit."""
+    with LineItemStorage() as storage:
+        if not storage.database_url:
+            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+        try:
+            result = storage.get_report_digestion(
+                page=1, page_size=1, show_passed=True, report_group="Search", pdf_hash=pdf_hash)
+        except Exception as exc:
+            logger.warning("Unable to fetch report for Markdown export", exc_info=True)
+            raise HTTPException(status_code=503, detail="Unable to fetch report for Markdown export") from exc
+    if not result["items"]:
+        raise HTTPException(status_code=404, detail="Report not found")
+    report = result["items"][0]
+    if not str(report.get("digestion_stage") or "").endswith("Err"):
+        raise HTTPException(status_code=409, detail="Markdown export is available only for error stages")
+    paths = exported_markdown_paths(report.get("stock_code"), report.get("reporting_date"), pdf_hash)
+    if paths is None:
+        raise HTTPException(status_code=400, detail="Report needs a valid stock code and reporting date")
+    contents = {"balance_sheet": report.get("balance_sheet"),
+                "income_statement": report.get("income_statement"),
+                "cash_flow_statement": report.get("cash_flow_statement")}
+    try:
+        next(iter(paths.values())).parent.mkdir(parents=True, exist_ok=True)
+        for statement, path in paths.items():
+            path.write_text(contents[statement] or "", encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Unable to export statement Markdown", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to write statement Markdown files") from exc
+    return {"md_exported": True, "files": [str(path.relative_to(PROJECT_DIR)) for path in paths.values()]}
 
 
 @app.get("/report-digestion/file")
@@ -203,47 +246,30 @@ def get_report(stock_code: str, reporting_date: str) -> HTMLResponse:
     )
 
 
-@app.get("/stocks/{stock_code}/{statement_slug}", response_class=HTMLResponse)
-def get_public_statement_page(
-    stock_code: str,
-    statement_slug: str,
-    language: Literal["zh", "en"] = Query(default="zh", alias="lang"),
-) -> HTMLResponse:
-    """Render an indexable HTML statement page for one stock and statement."""
-    # When called directly in tests, FastAPI's Query default is not resolved.
-    if language not in ("zh", "en"):
-        language = "zh"
-    if not re.fullmatch(r"\d{6}", stock_code):
-        raise HTTPException(status_code=404, detail="Stock not found")
-    statement_info = PUBLIC_STATEMENTS.get(statement_slug)
-    if statement_info is None:
-        raise HTTPException(status_code=404, detail="Statement not found")
-
-    statement, title_en, title_zh = statement_info
-    item_name_column_width = 272 if statement == "cash_flow_statement" else 250
-    with LineItemStorage() as storage:
-        if not storage.database_url:
-            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
-        try:
-            items = storage.get_statement_items(statement, stock_code)
-            available_stocks = storage.get_statement_stock_codes(statement)
-            stock = next(
-                (entry for entry in available_stocks
-                 if entry["stock_code"] == stock_code),
-                None,
-            )
-        except Exception as exc:
-            logger.warning("Unable to render public statement page", exc_info=True)
-            raise HTTPException(status_code=503, detail="Unable to render statement") from exc
-
-    if not items:
-        raise HTTPException(status_code=404, detail="Statement not found")
-
-    stock_name = (stock or {}).get("stock_name") or stock_code
-    dates = sorted({str(item["reporting_date"]) for item in items}, reverse=True)
+def _statement_content(items, dates, statement, stock_code, stock_name, language, default_amount_unit):
     latest_items: dict[tuple[str, int], dict] = {}
     for item in items:
         latest_items[(str(item["reporting_date"]), int(item["item_id"]))] = item
+    if statement == "balance_sheet":
+        # Older chart items 110108 and 210108 describe the same display rows
+        # as 110107 and 210107. Use them only when the current item is absent,
+        # blank, or zero, and always hide the legacy item IDs in the response.
+        for date in dates:
+            for display_id, legacy_id in ((110107, 110108), (210107, 210108)):
+                legacy_item = latest_items.pop((date, legacy_id), None)
+                if legacy_item is None:
+                    continue
+                current_item = latest_items.get((date, display_id))
+                current_amount = current_item.get("amount") if current_item else None
+                use_legacy = current_amount is None or str(current_amount).strip() == ""
+                if not use_legacy:
+                    try:
+                        use_legacy = Decimal(str(current_amount)) == 0
+                    except (InvalidOperation, TypeError, ValueError):
+                        use_legacy = False
+                legacy_amount = legacy_item.get("amount")
+                if use_legacy and legacy_amount is not None and str(legacy_amount).strip() != "":
+                    latest_items[(date, display_id)] = {**legacy_item, "item_id": display_id}
     if statement == "income_statement":
         # Older extracted reports may use 4227 for the standalone asset
         # impairment line now represented by item 49. Normalize only when the
@@ -545,32 +571,6 @@ def get_public_statement_page(
         )
         rows.append(row_html + trend_row)
 
-    page_url = f"/stocks/{stock_code}/{statement_slug}"
-    localized_title = title_zh if language == "zh" else title_en
-    localized_description = (
-        f"{title_zh}及{stock_name}（{stock_code}）各报告期数据。"
-        if language == "zh" else
-        f"{title_en} and reporting-period data for {stock_name} ({stock_code})."
-    )
-    title = f"{stock_name} ({stock_code}) {localized_title} | Easy10K"
-    description = localized_description
-    table_item_label = "项目" if language == "zh" else "Financial item"
-    language_label = "语言" if language == "zh" else "Language"
-    home_label = "首页" if language == "zh" else "Dashboard"
-    amount_unit_label = "金额单位" if language == "zh" else "Amount unit"
-    show_decimals_label = "显示小数" if language == "zh" else "Show decimals"
-    stock_search_options = "".join(
-        f'<button type="button" class="stock-suggestion" role="option" data-stock-code="{escape(str(entry.get("stock_code") or ""), quote=True)}" data-stock-name="{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""), quote=True)}"><span>{escape(str(entry.get("stock_code") or ""))}</span><span>{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""))}</span></button>'
-        for entry in available_stocks
-        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
-    )
-    stock_directory = {
-        str(entry.get("stock_code")): str(entry.get("stock_name") or entry.get("stock_code"))
-        for entry in available_stocks
-        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
-    }
-    stock_directory_json = json.dumps(stock_directory, ensure_ascii=False).replace("<", "\\u003c")
-    default_amount_unit = "亿元" if language == "zh" else "百万元"
     table_notes = []
     if statement == "income_statement" and any(
         (date, CALCULATED_GROSS_PROFIT_ID) in latest_items for date in dates
@@ -741,6 +741,141 @@ def get_public_statement_page(
             f'<li><span>{escape(label if language == "zh" else equation_labels_en[label])}</span><code>{escape(formula if language == "zh" else equation_formulas_en[label])}</code></li>'
             for label, formula in equation_lines
         )
+    notes = (f'<section class="table-note"><h2>{"说明" if language == "zh" else "Note"}</h2>{table_notes_markup}</section>'
+             if table_notes else '')
+    checks = f"""  <details class="equation-disclaimer">
+    <summary>{escape(equation_disclaimer_title)}</summary>
+    <p>{escape(equation_disclaimer_intro)}</p>
+    <ul>{equation_markup}</ul>
+  </details>
+"""
+    return rows, notes, checks
+
+
+def _add_missing_balance_sheet_subtotals(items: list[dict]) -> list[dict]:
+    """Calculate missing current/non-current asset subtotals for display."""
+    items_by_date: dict[str, dict[int, dict]] = {}
+    for item in items:
+        items_by_date.setdefault(str(item["reporting_date"]), {})[int(item["item_id"])] = item
+
+    calculated = list(items)
+    for reporting_date, period_items in items_by_date.items():
+        for parent_id in (1101, 1102, 2101, 2102):
+            if parent_id in period_items:
+                continue
+            child_ids = [
+                item_id for item_id in period_items
+                if str(item_id).startswith(str(parent_id))
+                and len(str(item_id)) == len(str(parent_id)) + 2
+            ]
+            # 110110 is a legacy aggregate for notes and accounts receivable;
+            # do not count its component rows again when both forms exist.
+            if parent_id == 1101 and 110110 in child_ids:
+                child_ids = [item_id for item_id in child_ids if item_id not in {110111, 110113}]
+            if parent_id == 2101 and 210108 in child_ids and 210107 in child_ids:
+                child_ids.remove(210108)
+            amounts = []
+            for item_id in child_ids:
+                amount = period_items[item_id].get("amount")
+                if amount is None or str(amount).strip() == "":
+                    continue
+                try:
+                    amounts.append(Decimal(str(amount)))
+                except (InvalidOperation, TypeError, ValueError):
+                    continue
+            if not amounts:
+                continue
+            calculated.append({
+                **period_items[child_ids[0]],
+                "item_id": parent_id,
+                "amount": sum(amounts, Decimal(0)),
+                "reporting_date": reporting_date,
+            })
+    return calculated
+
+
+@app.get("/stocks/{stock_code}/{statement_slug}", response_class=HTMLResponse)
+def get_public_statement_page(
+    stock_code: str,
+    statement_slug: str,
+    language: Literal["zh", "en"] = Query(default="zh", alias="lang"),
+) -> HTMLResponse:
+    """Render an indexable HTML statement page for one stock and statement."""
+    # When called directly in tests, FastAPI's Query default is not resolved.
+    if language not in ("zh", "en"):
+        language = "zh"
+    if not re.fullmatch(r"\d{6}", stock_code):
+        raise HTTPException(status_code=404, detail="Stock not found")
+    statement_info = PUBLIC_STATEMENTS.get(statement_slug)
+    if statement_info is None:
+        raise HTTPException(status_code=404, detail="Statement not found")
+
+    statement, title_en, title_zh = statement_info
+    is_ratio = statement == "ratios"
+    item_name_column_width = 272 if statement == "cash_flow_statement" else 250
+    with LineItemStorage() as storage:
+        if not storage.database_url:
+            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+        try:
+            sources = ("balance_sheet", "income_statement", "cash_flow_statement") if is_ratio else (statement,)
+            items = []
+            for source in sources:
+                source_items = storage.get_statement_items(source, stock_code)
+                if source == "balance_sheet":
+                    source_items = _add_missing_balance_sheet_subtotals(source_items)
+                items.extend(source_items)
+            directory = {entry["stock_code"]: entry for source in sources for entry in storage.get_statement_stock_codes(source)}
+            available_stocks = list(directory.values())
+            stock = next(
+                (entry for entry in available_stocks
+                 if entry["stock_code"] == stock_code),
+                None,
+            )
+        except Exception as exc:
+            logger.warning("Unable to render public statement page", exc_info=True)
+            raise HTTPException(status_code=503, detail="Unable to render statement") from exc
+
+    if not items:
+        raise HTTPException(status_code=404, detail="Statement not found")
+
+    stock_name = (stock or {}).get("stock_name") or stock_code
+    dates = sorted({str(item["reporting_date"]) for item in items}, reverse=True)
+    page_url = f"/stocks/{stock_code}/{statement_slug}"
+    localized_title = title_zh if language == "zh" else title_en
+    localized_description = (
+        f"{title_zh}及{stock_name}（{stock_code}）各报告期数据。"
+        if language == "zh" else
+        f"{title_en} and reporting-period data for {stock_name} ({stock_code})."
+    )
+    title = f"{stock_name} ({stock_code}) {localized_title} | Easy10K"
+    description = localized_description
+    table_item_label = "项目" if language == "zh" else "Financial item"
+    language_label = "语言" if language == "zh" else "Language"
+    home_label = "首页" if language == "zh" else "Dashboard"
+    amount_unit_label = "金额单位" if language == "zh" else "Amount unit"
+    show_decimals_label = "显示小数" if language == "zh" else "Show decimals"
+    stock_search_options = "".join(
+        f'<button type="button" class="stock-suggestion" role="option" data-stock-code="{escape(str(entry.get("stock_code") or ""), quote=True)}" data-stock-name="{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""), quote=True)}"><span>{escape(str(entry.get("stock_code") or ""))}</span><span>{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""))}</span></button>'
+        for entry in available_stocks
+        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
+    )
+    stock_directory = {
+        str(entry.get("stock_code")): str(entry.get("stock_name") or entry.get("stock_code"))
+        for entry in available_stocks
+        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
+    }
+    stock_directory_json = json.dumps(stock_directory, ensure_ascii=False).replace("<", "\\u003c")
+    default_amount_unit = "亿元" if language == "zh" else "百万元"
+    if is_ratio:
+        rows = ratio_rows(items, dates, language, f"{stock_name} ({stock_code})",
+                          default_amount_unit, PUBLIC_AMOUNT_UNITS[default_amount_unit])
+        table_item_label = "财务指标" if language == "zh" else "Financial ratio"
+        notes = ('点击指标名称查看公式。平均余额取相邻两个年末的算术平均值。破折号表示数据不足、分母非正或该指标仅按年度计算。'
+                 if language == "zh" else 'Select a ratio to see its formula. Average balances use consecutive year ends. A dash indicates missing inputs, a nonpositive denominator, or an annual-only measure.')
+        notes = f'<p class="table-note">{notes}</p>'
+        checks = ''
+    else:
+        rows, notes, checks = _statement_content(items, dates, statement, stock_code, stock_name, language, default_amount_unit)
     period_caption_labels = (
         {"03": "一季报", "06": "半年报", "09": "三季报", "12": "年报"}
         if language == "zh" else
@@ -763,6 +898,7 @@ def get_public_statement_page(
         ("balance-sheet", "资产负债表", "Balance Sheet"),
         ("income-statement", "利润表", "Income Statement"),
         ("cash-flow-statement", "现金流量表", "Cash Flow Statement"),
+        ("ratio-analysis", "财务比率分析", "Ratio Analysis"),
     )
     period_filters = (
         ("", "全部", "All"),
@@ -795,6 +931,7 @@ def get_public_statement_page(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{escape(title)}</title>
+  <link rel="icon" type="image/svg+xml" href="{VALUEPAPER_FAVICON}">
   <meta name="description" content="{escape(description)}">
   <link rel="canonical" href="{page_url}">
   <script type="application/ld+json">{structured_data}</script>
@@ -806,12 +943,7 @@ def get_public_statement_page(
 <body>
   <header class="masthead"><div class="masthead-inner">
       <div class="brand-line">
-        <span class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M4 19V5M4 19h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="m7 15 3-4 3 2 5-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </span>
+        <span class="brand-icon" aria-hidden="true">{VALUEPAPER_MARK}</span>
         <div class="site-logo" aria-label="ValuePaper 上市公司财报助手"><strong>ValuePaper</strong><span>{"财报数据助手" if language == "zh" else "Financial statements"}</span></div>
       </div>
       <div class="page-tools">
@@ -824,34 +956,36 @@ def get_public_statement_page(
         </nav>
       </div>
 
-        <form class="stock-search" id="stock-search" role="search">
-          <input id="stock-search-code" name="stock_code" type="search" autocomplete="off" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" placeholder="{'股票代码' if language == 'zh' else 'Stock code'}" aria-label="{'搜索股票代码' if language == 'zh' else 'Search stock code'}" aria-controls="stock-search-suggestions" aria-expanded="false" required>
-          <button type="submit" aria-label="{'搜索' if language == 'zh' else 'Search'}" title="{'搜索' if language == 'zh' else 'Search'}">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          </button>
-          <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" hidden>{stock_search_options}</div>
-        </form>
   </div></header>
   <main>
     <header class="report-heading">
       <div><div class="company">{escape(stock_name)} <span class="ticker">{escape(stock_code)}</span></div>
         <h1>{escape(stock_name)} <span class="heading-stock-code">({escape(stock_code)})</span> {escape(localized_title)}</h1>
       </div>
-      <div class="coverage" style="--range-max: {max(0, len(dates) - 1)}">
-        <div class="coverage-heading"><span>{'报告期范围' if language == 'zh' else 'Reporting range'}</span><strong class="range-output">{escape(dates[-1])} – {escape(dates[0])}</strong></div>
-        <div class="range-slider" role="group" aria-label="{'选择报告期范围' if language == 'zh' else 'Select reporting date range'}">
-          <div class="range-track"><span></span></div>
-          <input class="range-input range-start" type="range" min="0" max="{max(0, len(dates) - 1)}" value="0" aria-label="{'开始报告期' if language == 'zh' else 'Start reporting date'}">
-          <input class="range-input range-end" type="range" min="0" max="{max(0, len(dates) - 1)}" value="{max(0, len(dates) - 1)}" aria-label="{'结束报告期' if language == 'zh' else 'End reporting date'}">
-        </div>
-        <div class="range-endpoints"><span>{escape(dates[-1])}</span><span>{escape(dates[0])}</span></div>
-      </div>
+      <form class="stock-search report-stock-search" id="stock-search" role="search">
+        <input id="stock-search-code" name="stock_code" type="search" autocomplete="off" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" placeholder="{'股票代码' if language == 'zh' else 'Stock code'}" aria-label="{'搜索股票代码' if language == 'zh' else 'Search stock code'}" aria-controls="stock-search-suggestions" aria-expanded="false" required>
+        <button type="submit" aria-label="{'搜索' if language == 'zh' else 'Search'}" title="{'搜索' if language == 'zh' else 'Search'}">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" hidden>{stock_search_options}</div>
+      </form>
     </header>
   <div class="statement-navigation">
     <nav class="statement-tabs" aria-label="{escape(statement_tabs_label)}">{statement_tab_links}</nav>
     <div class="filter-row">
-      <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
-      <div class="report-tools">
+      <div class="period-range-controls">
+        <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
+        <div class="coverage" style="--range-max: {max(0, len(dates) - 1)}">
+          <div class="range-slider" role="group" aria-label="{'选择报告期范围' if language == 'zh' else 'Select reporting date range'}">
+            <div class="range-track"><span></span></div>
+            <input class="range-input range-start" type="range" min="0" max="{max(0, len(dates) - 1)}" value="0" aria-label="{'开始报告期' if language == 'zh' else 'Start reporting date'}">
+            <input class="range-input range-end" type="range" min="0" max="{max(0, len(dates) - 1)}" value="{max(0, len(dates) - 1)}" aria-label="{'结束报告期' if language == 'zh' else 'End reporting date'}">
+            <span class="range-selected-label range-start-label"></span>
+            <span class="range-selected-label range-end-label"></span>
+          </div>
+        </div>
+      </div>
+      <div class="report-tools" {'hidden' if is_ratio else ''}>
         <label class="amount-unit-control" for="amount-unit"><span>{escape(amount_unit_label)}</span>
           <select id="amount-unit">{amount_unit_options}</select>
         </label>
@@ -861,10 +995,10 @@ def get_public_statement_page(
   </div>
   <div class="table-wrap" role="region" tabindex="0" aria-label="{escape(localized_title)}"><table data-date-count="{len(dates)}" style="--date-column-count: {len(dates)}; --date-column-min-width: 110px">
     <colgroup><col class="item-name-column">{''.join(f'<col class="amount-column" data-reporting-date="{escape(date, quote=True)}">' for date in dates)}</colgroup>
-    <thead><tr><th scope="col" class="table-caption-cell"><span>{table_item_label}</span><button type="button" class="hierarchy-toggle-all" data-hierarchy-toggle-all aria-expanded="false">{escape("全部展开" if language == "zh" else "Expand all")}</button></th>{''.join(f'<th scope="col" data-reporting-date="{escape(date)}">{escape(reporting_date_caption(date))}</th>' for date in dates)}</tr></thead>
+    <thead><tr><th scope="col" class="table-caption-cell"><span>{table_item_label}</span><button type="button" class="hierarchy-toggle-all" data-hierarchy-toggle-all {'hidden' if is_ratio else ''} aria-expanded="false">{escape("全部展开" if language == "zh" else "Expand all")}</button></th>{''.join(f'<th scope="col" data-reporting-date="{escape(date)}">{escape(reporting_date_caption(date))}</th>' for date in dates)}</tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table></div>
-  {f'<section class="table-note"><h2>{"说明" if language == "zh" else "Note"}</h2>{table_notes_markup}</section>' if table_notes else ''}
+  {notes}
   <div class="trend-modal" id="trend-modal" hidden aria-hidden="true">
     <div class="trend-modal-backdrop" data-trend-modal-close></div>
     <div class="trend-modal-dialog" role="dialog" aria-modal="true" aria-label="{escape('趋势图' if language == 'zh' else 'Trend chart', quote=True)}">
@@ -872,11 +1006,7 @@ def get_public_statement_page(
       <div id="trend-modal-chart-host"></div>
     </div>
   </div>
-  <details class="equation-disclaimer">
-    <summary>{escape(equation_disclaimer_title)}</summary>
-    <p>{escape(equation_disclaimer_intro)}</p>
-    <ul>{equation_markup}</ul>
-  </details>
+  {checks}
   <nav class="recent-companies" aria-label="{'浏览过的公司' if language == 'zh' else 'Recently viewed companies'}" hidden>
     <strong>{'浏览过的公司' if language == 'zh' else 'Recently viewed companies'}</strong>
     <div class="recent-links"></div>
@@ -890,7 +1020,8 @@ def get_public_statement_page(
   const periodButtons = document.querySelectorAll('.period-filters button');
   const rangeStartInput = document.querySelector('.range-start');
   const rangeEndInput = document.querySelector('.range-end');
-  const rangeOutput = document.querySelector('.range-output');
+  const rangeStartLabel = document.querySelector('.range-start-label');
+  const rangeEndLabel = document.querySelector('.range-end-label');
   const rangeTrack = document.querySelector('.range-track span');
   let activePeriodEnding = '';
   const itemRows = document.querySelectorAll('[data-item-id]');
@@ -905,6 +1036,7 @@ def get_public_statement_page(
   const recentStocksPreferenceKey = 'easy10k.recentStocks';
   const stockDirectory = {stock_directory_json};
   const currentStockCode = '{escape(stock_code, quote=True)}';
+  const periodRangePreferenceKey = `easy10k.periodRange.${{currentStockCode}}`;
   function loadRecentStocks() {{
     try {{
       const stored = JSON.parse(localStorage.getItem(recentStocksPreferenceKey) || '[]');
@@ -952,10 +1084,8 @@ def get_public_statement_page(
   stockSearchCode.addEventListener('input', renderStockSuggestions);
   stockSuggestionButtons.forEach((suggestion) => {{
     suggestion.addEventListener('click', () => {{
-      stockSearchCode.value = suggestion.dataset.stockCode;
-      stockSuggestions.hidden = true;
-      stockSearchCode.setAttribute('aria-expanded', 'false');
-      stockSearchCode.focus();
+      const code = suggestion.dataset.stockCode;
+      window.location.href = `/stocks/${{encodeURIComponent(code)}}/balance-sheet?lang={language}`;
     }});
   }});
   document.addEventListener('click', (event) => {{
@@ -989,20 +1119,59 @@ def get_public_statement_page(
       column.style.width = `${{dateColumnWidth}}px`;
     }});
   }}
-  function renderPeriods(ending) {{
+  function positionRangeLabels(startIndex, endIndex) {{
+    const lastIndex = Math.max(1, datesAscending.length - 1);
+    const sliderWidth = rangeStartLabel.parentElement.clientWidth;
+    const position = (index) => `${{8 + index / lastIndex * Math.max(0, sliderWidth - 16)}}px`;
+    rangeStartLabel.style.left = position(startIndex);
+    rangeEndLabel.style.left = position(endIndex);
+    rangeStartLabel.style.transform = startIndex === 0 ? 'translateX(0)' : startIndex === datesAscending.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
+    rangeEndLabel.style.transform = endIndex === 0 ? 'translateX(0)' : endIndex === datesAscending.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
+  }}
+  function renderPeriods(ending, movedHandle = null) {{
     activePeriodEnding = ending;
-    const startIndex = Number(rangeStartInput.value);
-    const endIndex = Number(rangeEndInput.value);
+    let startIndex = Number(rangeStartInput.value);
+    let endIndex = Number(rangeEndInput.value);
+    if (ending) {{
+      const matchingIndices = datesAscending
+        .map((date, index) => date.endsWith(ending) ? index : -1)
+        .filter((index) => index >= 0);
+      const rangeHasMatch = matchingIndices.some((index) => index >= startIndex && index <= endIndex);
+      if (matchingIndices.length && !rangeHasMatch) {{
+        const startCandidates = matchingIndices.filter((index) => index <= endIndex);
+        const endCandidates = matchingIndices.filter((index) => index >= startIndex);
+        const nearestTo = (candidates, index) => candidates.reduce((nearest, candidate) =>
+          Math.abs(candidate - index) < Math.abs(nearest - index) ? candidate : nearest
+        );
+        const startCandidate = startCandidates.length ? nearestTo(startCandidates, startIndex) : null;
+        const endCandidate = endCandidates.length ? nearestTo(endCandidates, endIndex) : null;
+        const moveStart = startCandidate !== null && (
+          movedHandle === rangeStartInput
+          || movedHandle !== rangeEndInput && (endCandidate === null || Math.abs(startCandidate - startIndex) <= Math.abs(endCandidate - endIndex))
+        );
+        if (moveStart) {{
+          rangeStartInput.value = String(startCandidate);
+          startIndex = startCandidate;
+        }} else {{
+          rangeEndInput.value = String(endCandidate);
+          endIndex = endCandidate;
+        }}
+      }}
+    }}
     const rangeStart = datesAscending[startIndex];
     const rangeEnd = datesAscending[endIndex];
-    rangeOutput.textContent = `${{rangeStart}} – ${{rangeEnd}}`;
     const lastIndex = Math.max(1, datesAscending.length - 1);
+    rangeStartLabel.textContent = rangeStart;
+    rangeEndLabel.textContent = rangeEnd;
+    positionRangeLabels(startIndex, endIndex);
     rangeTrack.style.left = `${{startIndex / lastIndex * 100}}%`;
     rangeTrack.style.right = `${{(datesAscending.length - 1 - endIndex) / lastIndex * 100}}%`;
     document.querySelectorAll('[data-reporting-date]').forEach((cell) => {{
       const date = cell.dataset.reportingDate;
       cell.hidden = date < rangeStart || date > rangeEnd || (Boolean(ending) && !date.endsWith(ending));
     }});
+    renderItemHierarchy();
+    localStorage.setItem(periodRangePreferenceKey, JSON.stringify({{ start: rangeStart, end: rangeEnd }}));
     periodButtons.forEach((button) => {{
       const active = button.dataset.periodEnding === ending;
       button.classList.toggle('active', active);
@@ -1013,9 +1182,20 @@ def get_public_statement_page(
   }}
   function renderItemHierarchy() {{
     itemRows.forEach((row) => {{
+      if (row.classList.contains('ratio-row')) {{
+        row.hidden = false;
+        return;
+      }}
+      const visibleAmountCells = Array.from(row.querySelectorAll('td.amount-column'))
+        .filter((cell) => !cell.hidden);
+      const allVisibleAmountsEmpty = visibleAmountCells.length > 0
+        && visibleAmountCells.every((cell) => {{
+          const amount = cell.dataset.amount.trim();
+          return amount === '' || Number(amount) === 0;
+        }});
       if (row.classList.contains('other-profit-loss-detail')) {{
         let parentId = Number(row.dataset.parentId || Math.floor(Number(row.dataset.itemId) / 100));
-        let hidden = !otherProfitLossExpanded;
+        let hidden = allVisibleAmountsEmpty || !otherProfitLossExpanded;
         while (!hidden && parentId > 0) {{
           if (collapsedItems.has(parentId)) {{
             hidden = true;
@@ -1027,7 +1207,7 @@ def get_public_statement_page(
         return;
       }}
       let parentId = Number(row.dataset.parentId || Math.floor(Number(row.dataset.itemId) / 100));
-      let hidden = false;
+      let hidden = allVisibleAmountsEmpty;
       while (parentId > 0) {{
         if (collapsedItems.has(parentId)) {{
           hidden = true;
@@ -1089,6 +1269,73 @@ def get_public_statement_page(
   let activeTrendItemId = null;
   const originalTrendParents = new Map();
   const svgNamespace = 'http://www.w3.org/2000/svg';
+  const ratioEquationTooltip = document.createElement('div');
+  ratioEquationTooltip.className = 'ratio-equation-tooltip';
+  ratioEquationTooltip.setAttribute('role', 'dialog');
+  ratioEquationTooltip.setAttribute('aria-label', '{escape("比率计算公式" if language == "zh" else "Ratio calculation equation", quote=True)}');
+  ratioEquationTooltip.hidden = true;
+  const ratioEquationTooltipCopy = document.createElement('button');
+  ratioEquationTooltipCopy.type = 'button';
+  ratioEquationTooltipCopy.className = 'ratio-equation-tooltip-copy';
+  ratioEquationTooltipCopy.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="6.5" y="6.5" width="9" height="10" rx="1.8"></rect><path d="M12.5 6.5V4.8A1.8 1.8 0 0 0 10.7 3H5.3a1.8 1.8 0 0 0-1.8 1.8v7.4A1.8 1.8 0 0 0 5.3 14h1.2"></path></svg>';
+  ratioEquationTooltipCopy.setAttribute('aria-label', '{escape("复制计算公式" if language == "zh" else "Copy calculation equation", quote=True)}');
+  const ratioEquationTooltipText = document.createElement('span');
+  ratioEquationTooltipText.className = 'ratio-equation-tooltip-text';
+  const ratioEquationCopyNotice = document.createElement('span');
+  ratioEquationCopyNotice.className = 'ratio-equation-copy-notice';
+  ratioEquationCopyNotice.setAttribute('role', 'status');
+  ratioEquationCopyNotice.setAttribute('aria-live', 'polite');
+  ratioEquationTooltip.append(ratioEquationTooltipText, ratioEquationTooltipCopy, ratioEquationCopyNotice);
+  document.body.append(ratioEquationTooltip);
+  let ratioEquationCopyNoticeTimer;
+  ratioEquationTooltipCopy.addEventListener('click', async (event) => {{
+    event.stopPropagation();
+    try {{
+      await navigator.clipboard.writeText(ratioEquationTooltipText.textContent || '');
+      ratioEquationCopyNotice.textContent = '已复制';
+      ratioEquationCopyNotice.classList.add('is-visible');
+      window.clearTimeout(ratioEquationCopyNoticeTimer);
+      ratioEquationCopyNoticeTimer = window.setTimeout(() => ratioEquationCopyNotice.classList.remove('is-visible'), 1600);
+    }} catch {{
+      ratioEquationCopyNotice.textContent = '{escape("复制失败" if language == "zh" else "Copy failed", quote=True)}';
+      ratioEquationCopyNotice.classList.add('is-visible');
+      window.clearTimeout(ratioEquationCopyNoticeTimer);
+      ratioEquationCopyNoticeTimer = window.setTimeout(() => ratioEquationCopyNotice.classList.remove('is-visible'), 1600);
+    }}
+  }});
+  let ratioEquationTooltipHideTimer;
+  ratioEquationTooltip.addEventListener('mouseenter', () => window.clearTimeout(ratioEquationTooltipHideTimer));
+  ratioEquationTooltip.addEventListener('mouseleave', () => {{
+    ratioEquationTooltipHideTimer = window.setTimeout(() => {{ ratioEquationTooltip.hidden = true; }}, 600);
+  }});
+  document.querySelectorAll('.ratio-equation-trigger').forEach((button) => button.addEventListener('click', (event) => {{
+    event.stopPropagation();
+    const cell = button.closest('[data-ratio-equation]');
+    if (!cell) return;
+    const anchor = cell.closest('tr').dataset.itemId + ':' + cell.dataset.reportingDate;
+    if (!ratioEquationTooltip.hidden && ratioEquationTooltip.dataset.anchor === anchor) {{
+      ratioEquationTooltip.hidden = true;
+      return;
+    }}
+    ratioEquationTooltipText.textContent = cell.dataset.ratioEquation || '';
+    ratioEquationTooltip.dataset.anchor = anchor;
+    ratioEquationTooltip.hidden = false;
+    const bounds = button.getBoundingClientRect();
+    const tooltipWidth = ratioEquationTooltip.offsetWidth;
+    const left = Math.max(12, Math.min(window.innerWidth - tooltipWidth - 12, bounds.left + bounds.width / 2 - tooltipWidth / 2));
+    const top = bounds.bottom + ratioEquationTooltip.offsetHeight + 12 <= window.innerHeight
+      ? bounds.bottom + 8
+      : Math.max(12, bounds.top - ratioEquationTooltip.offsetHeight - 8);
+    ratioEquationTooltip.style.left = left + 'px';
+    ratioEquationTooltip.style.top = top + 'px';
+  }}));
+  document.addEventListener('click', (event) => {{
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest('.ratio-equation-trigger, .ratio-equation-tooltip')) ratioEquationTooltip.hidden = true;
+  }});
+  document.addEventListener('keydown', (event) => {{
+    if (event.key === 'Escape') ratioEquationTooltip.hidden = true;
+  }});
   function appendSvgElement(svg, tagName, attributes, textContent) {{
     const element = document.createElementNS(svgNamespace, tagName);
     Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, String(value)));
@@ -1100,8 +1347,14 @@ def get_public_statement_page(
     const row = document.querySelector('tr[data-item-id="' + itemId + '"]');
     const svg = document.querySelector('[data-trend-chart="' + itemId + '"]');
     if (!row || !svg) return;
-    const cells = Array.from(row.querySelectorAll('td.amount-column')).filter((cell) => !cell.hidden).reverse();
+    const cells = Array.from(row.querySelectorAll('td.amount-column'))
+      .filter((cell) => !cell.hidden
+        && (svg.dataset.trendAnnualOnly !== 'true' || (cell.dataset.reportingDate || '').endsWith('-12-31')))
+      .reverse();
     const dates = cells.map((cell) => cell.dataset.reportingDate || '');
+    const formatPeriodLabel = (date) => (activePeriodEnding === '12-31' || svg.dataset.trendAnnualOnly === 'true')
+      ? date.slice(0, 4)
+      : date.slice(2).replaceAll('-', '/');
     const values = cells.map((cell) => {{
       const raw = Number(cell.dataset.amount);
       return Number.isFinite(raw) && cell.dataset.amount !== '' ? raw : null;
@@ -1114,10 +1367,12 @@ def get_public_statement_page(
     svg.replaceChildren();
     if (!valid.length) {{
       appendSvgElement(svg, 'text', {{ x: 32, y: 32 }}, '—');
+      if (dates.length) appendSvgElement(svg, 'text', {{ x: 537.5, y: 286, 'text-anchor': 'middle' }}, formatPeriodLabel(dates[dates.length - 1]));
       return;
     }}
     const perShare = cells.some((cell) => cell.dataset.perShare === 'true');
-    const unit = perShare ? '元/股' : unitSelect.value;
+    const isRatioChart = svg.dataset.trendRatio === 'true';
+    const unit = isRatioChart ? (svg.dataset.trendUnit || '') : perShare ? '元/股' : unitSelect.value;
     const showDecimals = decimalsToggle.checked;
     const isGrossProfit = itemId === '{CALCULATED_GROSS_PROFIT_ID}';
     const isNetProfit = itemId === '56';
@@ -1129,7 +1384,7 @@ def get_public_statement_page(
     const plotTop = 58;
     const bottom = height - 56;
     const axisRight = width - 24;
-    const scaleFactor = perShare ? 1 : units[unit];
+    const scaleFactor = perShare || isRatioChart ? 1 : units[unit];
     const dataMin = Math.min(0, ...valid) / scaleFactor;
     const dataMax = Math.max(0, ...valid) / scaleFactor;
     const dataRange = dataMax - dataMin || 1;
@@ -1154,10 +1409,10 @@ def get_public_statement_page(
     const spacing = (width - padding * 2) / Math.max(values.length, 1);
     const zeroY = yFor(0);
     const formatValue = (value) => {{
-      const displayValue = value / (perShare ? 1 : units[unit]);
+      const displayValue = value / (perShare || isRatioChart ? 1 : units[unit]);
       return displayValue.toLocaleString(undefined, {{
-        minimumFractionDigits: perShare || showDecimals ? 2 : 0,
-        maximumFractionDigits: perShare ? 4 : showDecimals ? 2 : 0,
+        minimumFractionDigits: isRatioChart || perShare || showDecimals ? 2 : 0,
+        maximumFractionDigits: perShare ? 4 : isRatioChart || showDecimals ? 2 : 0,
       }});
     }};
     const chartWrap = svg.closest('.trend-chart-wrap');
@@ -1221,8 +1476,12 @@ def get_public_statement_page(
     if (hasMarginSeries) {{
       const validGrossMargins = grossMargins.filter((margin) => margin !== null);
       const observedMarginMax = validGrossMargins.length ? Math.max(...validGrossMargins) : 0;
+      const observedMarginMin = validGrossMargins.length ? Math.min(...validGrossMargins) : 0;
       const marginAxisMax = Math.max(20, Math.ceil(observedMarginMax / 5) * 5);
-      const marginYFor = (margin) => bottom - (Math.max(0, Math.min(marginAxisMax, margin)) / marginAxisMax) * (bottom - plotTop);
+      const marginAxisMin = Math.min(0, Math.floor(observedMarginMin / 5) * 5);
+      const marginYFor = (margin) => margin >= 0
+        ? zeroY - (Math.min(marginAxisMax, margin) / marginAxisMax) * (zeroY - plotTop)
+        : zeroY + (Math.max(marginAxisMin, margin) / marginAxisMin) * (bottom - zeroY);
       appendSvgElement(svg, 'line', {{ class: 'trend-margin-axis', x1: axisRight, x2: axisRight, y1: plotTop, y2: bottom }});
       [0, marginAxisMax / 2, marginAxisMax].forEach((margin) => appendSvgElement(svg, 'text', {{ class: 'trend-margin-label', x: axisRight + 10, y: marginYFor(margin) + 4, 'text-anchor': 'start' }}, margin + '%'));
       const marginLabel = isNetProfit
@@ -1250,6 +1509,10 @@ def get_public_statement_page(
     values.forEach((value, index) => {{ if (value !== null) latestIndex = index; }});
     const visiblePointLabelIndices = new Set();
     const visibleDateLabelIndices = new Set();
+    if (dates.length) {{
+      visibleDateLabelIndices.add(0);
+      visibleDateLabelIndices.add(dates.length - 1);
+    }}
     const validPointCount = values.filter((value) => value !== null).length;
     if (validPointCount <= 12) {{
       values.forEach((value, index) => {{
@@ -1271,7 +1534,7 @@ def get_public_statement_page(
     const amountLabelsByIndex = new Map();
     values.forEach((value, index) => {{
       const point = points[index];
-      if (visibleDateLabelIndices.has(index)) appendSvgElement(svg, 'text', {{ x: padding + (index + 0.5) * spacing, y: bottom + 22, 'text-anchor': 'middle' }}, dates[index].slice(2).replaceAll('-', '/'));
+      if (visibleDateLabelIndices.has(index)) appendSvgElement(svg, 'text', {{ x: padding + (index + 0.5) * spacing, y: bottom + 22, 'text-anchor': 'middle' }}, formatPeriodLabel(dates[index]));
       if (value === null) return;
       const pointElement = appendSvgElement(svg, 'circle', {{ class: 'trend-point', cx: point.x, cy: point.y, r: 3.5, tabindex: '0', 'aria-label': dates[index] + ': ' + formatValue(value) + ' ' + unit }});
       pointElement.addEventListener('mouseenter', () => showTrendTooltip(pointElement, value, dates[index]));
@@ -1279,7 +1542,7 @@ def get_public_statement_page(
       pointElement.addEventListener('focus', () => showTrendTooltip(pointElement, value, dates[index]));
       pointElement.addEventListener('blur', hideTrendTooltip);
       if (visiblePointLabelIndices.has(index)) {{
-        const valueLabel = appendSvgElement(svg, 'text', {{ class: 'trend-point-label', x: point.x, y: point.y - 14, 'text-anchor': 'middle' }}, formatValue(value));
+        const valueLabel = appendSvgElement(svg, 'text', {{ class: 'trend-point-label', x: point.x, y: point.y - 14, 'text-anchor': 'middle' }}, formatValue(value) + (unit === '%' ? '%' : ''));
         amountLabelsByIndex.set(index, {{ element: valueLabel, boundsIndex: pointLabelBounds.length }});
         pointLabelBounds.push(valueLabel.getBBox());
       }}
@@ -1398,6 +1661,7 @@ def get_public_statement_page(
     if (table) table.style.setProperty('--date-column-min-width', `${{dateColumnWidth}}px`);
     resizeDateColumns();
     document.querySelectorAll('[data-amount]').forEach((cell) => {{
+      if (cell.dataset.ratio === 'true') return;
       const raw = Number(cell.dataset.amount);
       if (!Number.isFinite(raw)) return;
       if (raw === 0) {{
@@ -1422,10 +1686,10 @@ def get_public_statement_page(
   }});
   [rangeStartInput, rangeEndInput].forEach((input) => input.addEventListener('input', () => {{
     if (Number(rangeStartInput.value) > Number(rangeEndInput.value)) {{
-      if (input === rangeStartInput) rangeEndInput.value = rangeStartInput.value;
-      else rangeStartInput.value = rangeEndInput.value;
+      if (input === rangeStartInput) rangeStartInput.value = rangeEndInput.value;
+      else rangeEndInput.value = rangeStartInput.value;
     }}
-    renderPeriods(activePeriodEnding);
+    renderPeriods(activePeriodEnding, input);
   }}));
   document.querySelectorAll('.statement-tabs a').forEach((link) => {{
     link.addEventListener('click', () => {{
@@ -1469,11 +1733,26 @@ def get_public_statement_page(
   }}
   const storedEnding = localStorage.getItem(periodEndingPreferenceKey);
   const validEnding = Array.from(periodButtons).some((button) => button.dataset.periodEnding === storedEnding);
+  try {{
+    const storedRange = JSON.parse(localStorage.getItem(periodRangePreferenceKey) || 'null');
+    const nearestDateIndex = (date) => datesAscending.reduce((nearest, candidate, index) =>
+      Math.abs(Date.parse(candidate) - Date.parse(date)) < Math.abs(Date.parse(datesAscending[nearest]) - Date.parse(date))
+        ? index : nearest, 0);
+    if (storedRange && typeof storedRange.start === 'string' && typeof storedRange.end === 'string') {{
+      const startIndex = nearestDateIndex(storedRange.start);
+      const endIndex = nearestDateIndex(storedRange.end);
+      rangeStartInput.value = String(Math.min(startIndex, endIndex));
+      rangeEndInput.value = String(Math.max(startIndex, endIndex));
+    }}
+  }} catch (_) {{
+    // Ignore malformed local preferences and use the full available range.
+  }}
   renderPeriods(validEnding ? storedEnding : '');
   renderItemHierarchy();
   renderAmounts();
   window.addEventListener('resize', () => {{
     resizeDateColumns();
+    positionRangeLabels(Number(rangeStartInput.value), Number(rangeEndInput.value));
   }});
 </script>
 </body></html>"""
@@ -1516,7 +1795,9 @@ def get_balance_sheet_items(stock_code: str) -> list[dict]:
     logger.info(f"get_balance_sheet_items {stock_code}")
     try:
         with storage:
-            return storage.get_balance_sheet_items(stock_code)
+            return _add_missing_balance_sheet_subtotals(
+                storage.get_balance_sheet_items(stock_code)
+            )
     except Exception as exc:
         logger.warning(f"database connect error:{exc}")
         raise HTTPException(
@@ -1560,7 +1841,10 @@ def get_statement_items(statement: str, stock_code: str) -> list[dict]:
         if not storage.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
         try:
-            return storage.get_statement_items(statement, stock_code)
+            items = storage.get_statement_items(statement, stock_code)
+            if statement == "balance_sheet":
+                return _add_missing_balance_sheet_subtotals(items)
+            return items
         except Exception as exc:
             logger.warning("Unable to fetch statement items", exc_info=True)
             raise HTTPException(status_code=503, detail="Unable to fetch statement items") from exc
@@ -1578,13 +1862,12 @@ def source_pdf_path(local_path):
 
 
 @app.get("/balance_sheet_items/{stock_code}/{reporting_date}/{item_id}/source")
-def get_item_source(stock_code: str, reporting_date: str, item_id: int,
-                    report_creation_time: str = Query(min_length=1)):
+def get_item_source(stock_code: str, reporting_date: str, item_id: int):
     with LineItemStorage() as storage:
         if not storage.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
         try:
-            record = storage.get_balance_sheet_source(stock_code, reporting_date, item_id, report_creation_time)
+            record = storage.get_balance_sheet_source(stock_code, reporting_date, item_id)
         except ValueError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         except Exception as error:
@@ -1690,6 +1973,7 @@ def read_root() -> HTMLResponse:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ValuePaper · 上市公司财报助手</title>
+  <link rel="icon" type="image/svg+xml" href="{VALUEPAPER_FAVICON}">
   <meta name="description" content="快速查看上市公司的资产负债表、利润表和现金流量表，发现更值得研究的企业。">
   <style>
     :root {{ color-scheme: light; }}
@@ -1699,8 +1983,8 @@ def read_root() -> HTMLResponse:
     .home-shell {{ max-width: 1180px; margin: 0 auto; padding: 24px 24px 64px; }}
     .topbar {{ display: flex; align-items: center; justify-content: space-between; gap: 20px; }}
     .brand-line {{ display: flex; align-items: center; gap: 12px; }}
-    .brand-icon {{ display: inline-flex; width: 42px; height: 42px; align-items: center; justify-content: center; border-radius: 12px; background: linear-gradient(135deg, #51488e, #8877d0); color: #fff; box-shadow: 0 5px 14px #51488e2b; }}
-    .brand-icon svg {{ width: 24px; height: 24px; }}
+    .brand-icon {{ display: inline-flex; }}
+    .brand-icon svg {{ width: 40px; height: 40px; }}
     .site-logo {{ color: #737c8e; font-size: 1.1rem; font-weight: 700; }}
     .site-logo strong {{ color: #5b51a0; font-size: 1.8rem; letter-spacing: -.04em; }}
     .home-link {{ color: #5d58a7; font-weight: 700; text-decoration: none; }}
@@ -1742,7 +2026,7 @@ def read_root() -> HTMLResponse:
   <main class="home-shell">
     <header class="topbar">
       <div class="brand-line">
-        <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 18V6M5 18h14M8 14l3-4 3 2 4-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="brand-icon" aria-hidden="true">{VALUEPAPER_MARK}</span>
         <div class="site-logo"><strong>ValuePaper</strong> 财报数据助手</div>
       </div>
       <a class="home-link" href="/stocks/300750/balance-sheet">查看示例报告 →</a>

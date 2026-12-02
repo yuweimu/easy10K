@@ -1,6 +1,6 @@
 """Download Sina financial reports serially and record their source metadata.
 
-Usage: python pdf_download.py 600519
+Usage: python sina_download.py 600519
 English-version and H-share announcements are excluded. Pagination is not followed.
 PDF requests are separated by a configurable random delay (default: 1–5 seconds).
 """
@@ -13,12 +13,10 @@ from html.parser import HTMLParser
 from http.client import IncompleteRead
 import json
 import math
-import os
 from pathlib import Path
 import random
 import re
 import sys
-import tempfile
 import time
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
@@ -27,6 +25,21 @@ from urllib.request import Request, urlopen
 from dotenv import load_dotenv
 
 from line_item_storage import LineItemStorage
+from report_download_common import (
+    deprecate_non_statement_report,
+    download_pdf as _download_pdf,
+    extract_local_report_metadata as _extract_local_report_metadata,
+    extract_pdf_creation_time as _extract_pdf_creation_time,
+    is_deprecated_report as _is_deprecated_report,
+    is_non_statement_report as _is_non_statement_report,
+    parse_delay as _parse_delay,
+    pdf_hashes as _pdf_hashes,
+    populate_local_report_metadata,
+    remove_duplicate_pdfs as _remove_duplicate_pdfs,
+    report_filename as _report_filename,
+    save_download_log as _save_download_log,
+    validate_delay_range as _validate_delay_range,
+)
 
 
 # Load project configuration even when launched from another working directory.
@@ -228,95 +241,98 @@ def fetch_report_download_links(stock_code: str, timeout: float = 30) -> dict[st
 
 def download_pdf(download_url: str, destination: Path, timeout: float = 30,
                  referer: str = BASE_URL) -> dict:
-    """Publish atomically after length/header/EOF checks and flushing to disk.
-
-    Exceptions and Ctrl-C remove the temporary file. A forced kill may leave a
-    hidden .part file, but never publishes it under the final PDF filename.
-    """
-    if urlsplit(download_url).scheme not in {"http", "https"}:
-        raise ValueError(f"Unsupported download URL: {download_url}")
-    request = Request(download_url, headers={"User-Agent": "Mozilla/5.0", "Referer": referer})
-    temporary = None
-    try:
-        with urlopen(request, timeout=timeout) as response:
-            with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=f".{destination.name}.",
-                                             suffix=".part", delete=False) as output:
-                temporary = Path(output.name)
-                size = 0
-                header = b""
-                tail = b""
-                while chunk := response.read(1024 * 1024):
-                    output.write(chunk)
-                    size += len(chunk)
-                    tail = (tail + chunk)[-4096:]
-                    if len(header) < 1024:
-                        header += chunk[:1024 - len(header)]
-                expected = response.headers.get("Content-Length")
-                if expected is not None and size != int(expected):
-                    raise ValueError(f"Incomplete download: expected {expected} bytes, received {size}")
-                if b"%PDF-" not in header:
-                    raise ValueError("Response is not a PDF")
-                if not re.search(rb"%%EOF\s*$", tail):
-                    raise ValueError("Incomplete PDF: missing final %%EOF marker")
-                output.flush()
-                os.fsync(output.fileno())
-            info = {"resolved_url": response.geturl(), "size_bytes": size}
-        os.replace(temporary, destination)
-        return info
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    """Use the shared atomic PDF transfer implementation with Sina as referer."""
+    return _download_pdf(download_url, destination, timeout, referer, opener=urlopen)
 
 
 def save_download_log(path: Path, metadata: dict) -> None:
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                         prefix=".downloads-", suffix=".json.tmp", delete=False) as output:
-            temporary = Path(output.name)
-            json.dump(metadata, output, ensure_ascii=False, indent=2)
-            output.write("\n")
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    return _save_download_log(path, metadata)
 
 
 def report_filename(title: str) -> str:
-    """Keep readable titles while removing path separators and unsafe characters."""
-    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", title).strip(" .")
-    if stem.lower().endswith(".pdf"):
-        stem = stem[:-4]
-    # File-name limits are measured in bytes on common filesystems.
-    stem = stem.encode("utf-8")[:180].decode("utf-8", errors="ignore").rstrip(" .") or "report"
-    if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", stem, re.I):
-        stem = "_" + stem
-    return stem + ".pdf"
+    return _report_filename(title)
 
 
 def validate_delay_range(delay_min: float, delay_max: float) -> None:
-    if not math.isfinite(delay_min) or not math.isfinite(delay_max) or not 0 <= delay_min <= delay_max:
-        raise ValueError("delay range must be finite and satisfy 0 <= MIN <= MAX")
+    return _validate_delay_range(delay_min, delay_max)
 
 
 def parse_delay(value: str) -> tuple[float, float]:
-    """Parse the shared --delay MIN,MAX argument before any network requests."""
-    try:
-        low, high = value.split(",")
-        bounds = (float(low), float(high))
-        validate_delay_range(*bounds)
-        return bounds
-    except ValueError as error:
-        raise argparse.ArgumentTypeError("expected MIN,MAX with finite 0 <= MIN <= MAX, e.g. 1,5") from error
+    return _parse_delay(value)
 
 
 def record_download(destination: Path, download_url: str) -> str:
     """Hash the completed PDF and enroll it without changing an existing row."""
-    with destination.open("rb") as pdf:
-        pdf_hash = hashlib.file_digest(pdf, lambda: hashlib.md5(usedforsecurity=False)).hexdigest()
+    pdf_hash, _ = _pdf_hashes(destination)
     with LineItemStorage() as storage:
         storage.store_downloaded_report(pdf_hash, download_url, str(destination.resolve()))
     return pdf_hash
+
+
+def extract_local_report_metadata(local_path: Path) -> tuple[str | None, str | None]:
+    return _extract_local_report_metadata(local_path)
+
+
+def extract_pdf_creation_time(local_path: Path) -> str | None:
+    return _extract_pdf_creation_time(local_path)
+
+
+def is_non_statement_report(local_path: Path) -> bool:
+    return _is_non_statement_report(local_path)
+
+
+def remove_duplicate_pdfs(directory: Path, entries: list[dict]) -> int:
+    return _remove_duplicate_pdfs(directory, entries)
+
+
+def is_deprecated_report(storage: LineItemStorage, pdf_hash: str) -> bool:
+    return _is_deprecated_report(storage, pdf_hash)
+
+
+def register_local_pdf(storage: LineItemStorage, entry: dict, destination: Path,
+                       download_url: str) -> bool:
+    """Hash, validate, and enroll a completed or pre-existing local PDF."""
+    was_existing = entry.get("status") == "SKIPPED"
+    local_stock_code, reporting_date, _, warnings = populate_local_report_metadata(entry, destination)
+    for warning in warnings:
+        print(f"Warning: {destination}: {warning}", flush=True)
+
+    if is_deprecated_report(storage, entry["pdf_hash"]):
+        entry.update(status="DEPRECATED", skip_reason="Already Deprecated")
+        return False
+    if deprecate_non_statement_report(
+        storage, entry, destination, download_url, local_stock_code,
+        reporting_date, entry["pdf_creation_time"],
+    ):
+        entry.update(status="DEPRECATED", skip_reason="No extractable financial statements")
+        return False
+
+    storage.store_downloaded_report(
+        entry["pdf_hash"], download_url, entry["local_path"],
+        stock_code=local_stock_code, reporting_date=reporting_date,
+        pdf_creation_date=entry["pdf_creation_time"],
+        download_report=json.dumps(entry, ensure_ascii=False, sort_keys=True),
+    )
+    if local_stock_code and reporting_date:
+        groups = storage.find_duplicate_date_reports(local_stock_code)
+        conflict = next((group for group in groups if entry["pdf_hash"] in group["pdf_hashes"]), None)
+        if conflict:
+            involved = ", ".join(
+                f"{path or pdf_hash} ({pdf_hash})"
+                for path, pdf_hash in zip(conflict["local_paths"], conflict["pdf_hashes"])
+            )
+            entry.update(status="ERROR", error_stage="DuplicateDate")
+            entry["error"] = (
+                f"Duplicate stock_code/reporting_date {local_stock_code}/"
+                f"{reporting_date}: {involved}"
+            )
+            return False
+    if not local_stock_code or not reporting_date:
+        storage.update_report_digestion_stage(entry["pdf_hash"], "FileErr")
+    entry["status"] = "SKIPPED" if was_existing else "DONE"
+    entry.pop("error", None)
+    entry.pop("error_stage", None)
+    return True
 
 
 def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
@@ -338,7 +354,10 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
     metadata = json.loads(log_path.read_text(encoding="utf-8")) if log_path.exists() else {"stock_code": stock_code, "downloads": []}
     if not isinstance(metadata, dict) or metadata.get("stock_code") != stock_code or not isinstance(metadata.get("downloads"), list):
         raise ValueError(f"Invalid existing download log: {log_path}")
+    metadata["listing_complete"] = False
+    save_download_log(log_path, metadata)
     attempted = False
+    downloaded_count = skipped_count = failed_count = 0
     seen = set()
     owners = {entry["file"].casefold(): entry["download_url"] for entry in metadata["downloads"]
               if "file" in entry and "download_url" in entry}
@@ -348,6 +367,7 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
                 continue
             url = link.get("download_url", "")
             if is_expected_missing_download(link):
+                skipped_count += 1
                 now = datetime.now(timezone.utc).isoformat()
                 metadata["downloads"].append({
                     **link, "category": category, "status": "SKIPPED",
@@ -356,6 +376,7 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
                 save_download_log(log_path, metadata)
                 continue
             if not url or link.get("error"):
+                failed_count += 1
                 now = datetime.now(timezone.utc).isoformat()
                 metadata["downloads"].append({
                     **link, "category": category, "status": "ERROR",
@@ -376,6 +397,7 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
             entry = {**link, "category": category, "file": filename,
                      "started_at": datetime.now(timezone.utc).isoformat()}
             if destination.exists():
+                skipped_count += 1
                 entry["status"] = "SKIPPED"
                 print(f"Skipping existing file: {destination}", file=sys.stderr, flush=True)
             else:
@@ -390,25 +412,127 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
                     entry.update(download_pdf(url, destination, timeout, referer=link["url"]))
                     entry["status"] = "DONE"
                     entry["downloaded_at"] = datetime.now(timezone.utc).isoformat()
+                    downloaded_count += 1
                 except (OSError, ValueError, IncompleteRead) as error:
+                    failed_count += 1
                     entry["status"] = "ERROR"
                     entry["error"] = str(error)
                     print(f"Failed: {url}: {error}", file=sys.stderr, flush=True)
-            # Also register existing files so a database failure can be retried
-            # without downloading the PDF again. Never register a failed download.
+            # Register both reused files and newly downloaded PDFs so a database
+            # failure can be retried without fetching the file again.
             if entry["status"] in {"DONE", "SKIPPED"}:
                 try:
-                    entry["pdf_hash"] = record_download(destination, url)
+                    with LineItemStorage() as storage:
+                        if not storage.database_url:
+                            raise RuntimeError("DATABASE_URL is not configured")
+                        register_local_pdf(storage, entry, destination, url)
+                    if entry.get("status") == "ERROR":
+                        failed_count += 1
+                        print(entry["error"], file=sys.stderr, flush=True)
+                    elif entry.get("status") == "DEPRECATED":
+                        if entry.get("downloaded_at"):
+                            skipped_count += 1
+                        print(f"Skipping Deprecated PDF: {destination}", flush=True)
                 except Exception as error:
                     entry["status"] = "ERROR"
-                    entry["error"] = f"Unable to register downloaded PDF: {error}"
+                    entry["error_stage"] = "enrollment"
+                    entry["error"] = f"Unable to enroll downloaded PDF: {error}"
+                    failed_count += 1
                     print(f"Failed: {destination}: {entry['error']}", file=sys.stderr, flush=True)
             entry["finished_at"] = datetime.now(timezone.utc).isoformat()
             metadata["downloads"].append(entry)
             save_download_log(log_path, metadata)
     if not log_path.exists():
         save_download_log(log_path, metadata)
+    duplicate_count = remove_duplicate_pdfs(directory, metadata["downloads"])
+    metadata["listing_complete"] = failed_count == 0
+    save_download_log(log_path, metadata)
+    print(
+        f"Summary: {downloaded_count} downloaded, {skipped_count} skipped, "
+        f"{failed_count} failed, {duplicate_count} duplicate files removed",
+        flush=True,
+    )
     return metadata
+
+
+def completed_downloads(stock_code: str, output_dir: Path | None = None) -> list[dict] | None:
+    """Return a completed cached listing when every downloaded PDF is present."""
+    directory = (Path(output_dir) if output_dir is not None else DEFAULT_REPORTS_DIR) / stock_code
+    log_path = directory / "downloads.json"
+    if not log_path.is_file():
+        return None
+    metadata = json.loads(log_path.read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict):
+        return None
+    entries = metadata.get("downloads")
+    if (metadata.get("stock_code") != stock_code or metadata.get("listing_complete") is not True
+            or not isinstance(entries, list) or not entries):
+        return None
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("status") not in {"DONE", "SKIPPED", "DEPRECATED"}:
+            return None
+        filename = entry.get("file")
+        if filename is not None and (
+            not isinstance(filename, str) or Path(filename).name != filename
+            or not filename.endswith(".pdf") or not (directory / filename).is_file()
+        ):
+            return None
+    return entries
+
+
+def enroll_local_reports(stock_code: str, output_dir: Path | None = None) -> int:
+    """Enroll/reconcile existing files without contacting Sina."""
+    if not re.fullmatch(r"\d{6}", stock_code):
+        raise ValueError("Stock code must contain exactly six digits")
+    directory = (Path(output_dir) if output_dir is not None else DEFAULT_REPORTS_DIR) / stock_code
+    if not directory.is_dir():
+        print("Summary: 0 enrolled, 0 failed, 0 duplicate files removed", flush=True)
+        return 0
+    log_path = directory / "downloads.json"
+    metadata = json.loads(log_path.read_text(encoding="utf-8")) if log_path.is_file() else {
+        "stock_code": stock_code, "downloads": [],
+    }
+    if (not isinstance(metadata, dict) or metadata.get("stock_code") != stock_code
+            or not isinstance(metadata.get("downloads"), list)):
+        raise ValueError(f"Invalid existing download log: {log_path}")
+    entries = metadata["downloads"]
+    removed = remove_duplicate_pdfs(directory, entries)
+    by_filename = {entry.get("file"): entry for entry in entries if isinstance(entry, dict)}
+    failed_count = enrolled_count = 0
+    with LineItemStorage() as storage:
+        if not storage.database_url:
+            raise RuntimeError("DATABASE_URL is not configured")
+        for destination in sorted(directory.glob("*.pdf"), key=lambda path: path.name.casefold()):
+            entry = by_filename.get(destination.name)
+            if entry is None:
+                local_url = f"local://{stock_code}/{destination.name}"
+                entry = {"title": destination.stem, "download_url": local_url,
+                         "file": destination.name, "category": "local", "local_only": True}
+                entries.append(entry)
+                by_filename[destination.name] = entry
+            if entry.get("status") == "DUPLICATE":
+                continue
+            try:
+                url = entry.get("download_url") or f"local://{stock_code}/{destination.name}"
+                if register_local_pdf(storage, entry, destination, url):
+                    enrolled_count += 1
+                    print(f"Enrolled local PDF: {destination}", flush=True)
+                elif entry.get("status") == "ERROR":
+                    failed_count += 1
+                    print(entry.get("error", f"Unable to enroll {destination}"), file=sys.stderr, flush=True)
+                entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+                save_download_log(log_path, metadata)
+            except Exception as error:
+                failed_count += 1
+                entry.update(status="ERROR", error_stage="enrollment", error=str(error))
+                print(f"Unable to enroll {destination}: {error}", file=sys.stderr, flush=True)
+                save_download_log(log_path, metadata)
+    print(
+        f"Summary: {enrolled_count} enrolled, {failed_count} failed, "
+        f"{removed} duplicate files removed",
+        flush=True,
+    )
+    return int(failed_count > 0)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -419,15 +543,41 @@ def main(argv: list[str] | None = None) -> None:
                         help="Random delay between PDFs in seconds (default: 1,5)")
     parser.add_argument("--output-dir", type=Path, help="PDF root directory (default: project reports/download/)")
     parser.add_argument("--links-only", action="store_true", help="List download URLs without downloading PDFs")
+    parser.add_argument("--fetch", action="store_true", help="Fetch the latest Sina listing and download PDFs")
     args = parser.parse_args(argv)
     try:
+        if not re.fullmatch(r"\d{6}", args.stock_code):
+            raise ValueError("Stock code must contain exactly six digits")
+        if not args.fetch and not args.links_only:
+            parser.exit(enroll_local_reports(args.stock_code, args.output_dir))
+        local_directory = (args.output_dir or DEFAULT_REPORTS_DIR) / args.stock_code
+        local_log = local_directory / "downloads.json"
+        if args.fetch and local_directory.is_dir():
+            logged_files = set()
+            if local_log.is_file():
+                existing_log = json.loads(local_log.read_text(encoding="utf-8"))
+                if (isinstance(existing_log, dict) and existing_log.get("stock_code") == args.stock_code
+                        and isinstance(existing_log.get("downloads"), list)):
+                    logged_files = {entry.get("file") for entry in existing_log["downloads"]
+                                    if isinstance(entry, dict)}
+            if any(path.name not in logged_files for path in local_directory.glob("*.pdf")):
+                if enroll_local_reports(args.stock_code, args.output_dir):
+                    parser.exit(1, "Error: unable to enroll one or more existing local PDFs\n")
+        if args.fetch and not args.links_only:
+            cached = completed_downloads(args.stock_code, args.output_dir)
+            if cached is not None:
+                print(f"All logged reports are downloaded for {args.stock_code}; using completed-download cache.",
+                      file=sys.stderr)
+                print(f"Summary: 0 downloaded, {len(cached)} skipped, 0 failed, 0 duplicate files removed",
+                      flush=True)
+                return
         result = fetch_report_download_links(args.stock_code, args.timeout)
-        if not args.links_only:
+        if args.fetch and not args.links_only:
             result = download_reports(args.stock_code, result, args.output_dir, args.timeout,
                                       delay_min=args.delay[0], delay_max=args.delay[1])
     except (OSError, ValueError, RuntimeError, URLError) as error:
         parser.exit(1, f"Error: {error}\n")
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    # print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

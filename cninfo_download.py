@@ -7,7 +7,7 @@ Wait a random 1–5 seconds before every PDF fetch, including the first.
 
 import argparse
 from datetime import date, datetime, timezone
-from hashlib import file_digest, md5, sha256
+import hashlib
 from http.client import IncompleteRead
 from itertools import chain
 from pathlib import Path
@@ -19,11 +19,19 @@ import re
 import sys
 import time
 
-import pymupdf
-
-from pdf_download import download_pdf, parse_delay, report_filename, save_download_log, validate_delay_range
+from report_download_common import (
+    deprecate_non_statement_report,
+    download_pdf,
+    extract_local_report_metadata,
+    is_deprecated_report,
+    parse_delay,
+    populate_local_report_metadata,
+    remove_duplicate_pdfs,
+    report_filename,
+    save_download_log,
+    validate_delay_range,
+)
 from line_item_storage import LineItemStorage
-from report_metadata import match_filename_reporting_date
 
 
 DEFAULT_REPORTS_DIR = Path(__file__).resolve().parent / "reports" / "cninfo"
@@ -73,85 +81,6 @@ def local_report_filename(title, *, yearless=False):
     if not yearless:
         return filename
     return report_filename(f"{Path(filename).stem}-yearless")
-
-
-def extract_local_report_metadata(local_path):
-    """Extract identifiers from the stock-code directory and report filename."""
-    path = Path(local_path).resolve()
-    stock_code = next((part for part in reversed(path.parts[:-1])
-                       if re.fullmatch(r"\d{6}", part)), None)
-    reporting_date = match_filename_reporting_date(path.stem)
-    if reporting_date is None:
-        match = re.search(r"(?<!\d)(20\d{2})[-_.](0[1-9]|1[0-2])[-_.](0[1-9]|[12]\d|3[01])(?!\d)", path.stem)
-        reporting_date = "-".join(match.groups()) if match else None
-    return stock_code, reporting_date
-
-
-def extract_pdf_creation_time(local_path):
-    try:
-        with pymupdf.open(local_path) as document:
-            return (document.metadata or {}).get("creationDate") or None
-    except (OSError, RuntimeError, ValueError):
-        return None
-
-
-def is_non_statement_report(local_path):
-    """Recognize short report正文/摘要 PDFs containing only analysis tables."""
-    try:
-        with pymupdf.open(local_path) as document:
-            text = "\n".join(page.get_text("text") for page in document)
-    except (OSError, RuntimeError, ValueError):
-        return False
-    compact_lines = [re.sub(r"\s+", "", line) for line in text.splitlines()]
-    has_non_statement_marker = any(
-        "报告正文" in line or "报告摘要" in line for line in compact_lines
-    )
-    if not has_non_statement_marker:
-        return False
-    statement_heading = re.compile(
-        r"^(?:\d+[、.]*)?(?:合并(?:及(?:母公司|公司))?|中期合并|"
-        r"合并年初(?:到|至)报告期末)?(?:资产负债表|利润表|现金流量表)"
-        r"(?:（未经审计）)?$"
-    )
-    has_statement_heading = any(statement_heading.fullmatch(line) for line in compact_lines)
-    return not has_statement_heading
-
-
-def deprecate_non_statement_report(storage, entry, destination, download_url,
-                                   stock_code, reporting_date, pdf_creation_time):
-    """Persist and permanently exclude an analysis-only PDF from extraction."""
-    pdf_hash = entry["pdf_hash"]
-    if is_deprecated_report(storage, pdf_hash):
-        return True
-    if not is_non_statement_report(destination):
-        return False
-    storage.store_downloaded_report(
-        pdf_hash, download_url, entry["local_path"],
-        stock_code=stock_code, reporting_date=reporting_date,
-        pdf_creation_date=pdf_creation_time,
-        download_report=json.dumps(entry, ensure_ascii=False, sort_keys=True),
-    )
-    storage.update_report_digestion_stage(pdf_hash, "Deprecated")
-    return True
-
-
-def is_deprecated_report(storage, pdf_hash):
-    """Return whether a report has already been permanently excluded."""
-    return storage.get_report_digestion_stage(pdf_hash) == "Deprecated"
-
-
-def metadata_warnings(stock_code, reporting_date, pdf_creation_time):
-    warnings = []
-    if not stock_code:
-        warnings.append("stock_code unavailable from local file path")
-    if not reporting_date:
-        warnings.append("reporting_date unavailable from local file name")
-    if not pdf_creation_time:
-        if reporting_date:
-            warnings.append("pdf_creation_time unavailable from PDF metadata; using reporting_date as fallback")
-        else:
-            warnings.append("pdf_creation_time unavailable from PDF metadata")
-    return warnings
 
 
 def post_json(path, payload, timeout=30):
@@ -260,8 +189,13 @@ def completed_downloads(stock_code, output_dir):
     if log.get("listing_complete") is False or not isinstance(entries, dict) or not entries:
         return None
     for entry in entries.values():
-        if not isinstance(entry, dict) or entry.get("status") != "DONE" or not entry.get("pdf_hash"):
+        if not isinstance(entry, dict) or entry.get("status") not in {"DONE", "DUPLICATE"} or not entry.get("pdf_hash"):
             return None
+        if entry.get("status") == "DUPLICATE":
+            canonical = entry.get("duplicate_of")
+            if not isinstance(canonical, str) or not (log_path.parent / canonical).is_file():
+                return None
+            continue
         filename = entry.get("file")
         if (not isinstance(filename, str) or Path(filename).name != filename
                 or any(char in filename for char in ("/", "\\", "\x00"))
@@ -317,7 +251,7 @@ def download_reports(stock_code, reports, output_dir=DEFAULT_REPORTS_DIR, *, del
         if entry is None:
             filename = local_report_filename(title, yearless=report.get("yearless", False))
             if filename.casefold() in owners and owners[filename.casefold()] != url:
-                filename = f"{filename[:-4]}-{sha256(url.encode()).hexdigest()[:12]}.pdf"
+                filename = f"{filename[:-4]}-{hashlib.sha256(url.encode()).hexdigest()[:12]}.pdf"
             owners[filename.casefold()] = url
             entry = entries[url] = {"title": title, "download_url": url, "file": filename, "attempts": 0}
             if report.get("source_title"):
@@ -353,10 +287,19 @@ def download_reports(stock_code, reports, output_dir=DEFAULT_REPORTS_DIR, *, del
                 save_download_log(log_path, log)
                 print(f"Failed: {url}: {error}", file=sys.stderr, flush=True)
                 continue
-        pdf_creation_time = extract_pdf_creation_time(destination)
-        warnings = metadata_warnings(local_stock_code, reporting_date, pdf_creation_time)
-        effective_pdf_creation_time = pdf_creation_time or reporting_date
-        entry["pdf_creation_time"] = effective_pdf_creation_time
+        try:
+            local_stock_code, reporting_date, _, warnings = populate_local_report_metadata(
+                entry, destination,
+            )
+        except OSError as error:
+            failed = True
+            failed_count += 1
+            entry.update(status="ERROR", error_stage="enrollment", error=str(error))
+            entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+            save_download_log(log_path, log)
+            print(f"Unable to enroll {destination}: {error}", file=sys.stderr, flush=True)
+            continue
+        effective_pdf_creation_time = entry["pdf_creation_time"]
         if warnings:
             entry["warnings"] = warnings
             for warning in warnings:
@@ -366,10 +309,6 @@ def download_reports(stock_code, reports, output_dir=DEFAULT_REPORTS_DIR, *, del
         entry["status"] = "DOWNLOADED"
         save_download_log(log_path, log)
         try:
-            with destination.open("rb") as pdf:
-                entry["pdf_hash"] = file_digest(pdf, lambda: md5(usedforsecurity=False)).hexdigest()
-            entry["local_path"] = str(destination.resolve())
-            save_download_log(log_path, log)
             with LineItemStorage() as storage:
                 if not storage.database_url:
                     raise RuntimeError("DATABASE_URL is not configured")
@@ -396,6 +335,30 @@ def download_reports(stock_code, reports, output_dir=DEFAULT_REPORTS_DIR, *, del
                     pdf_creation_date=effective_pdf_creation_time,
                     download_report=json.dumps(entry, ensure_ascii=False, sort_keys=True),
                 )
+                duplicate_groups = (
+                    storage.find_duplicate_date_reports(local_stock_code)
+                    if local_stock_code and reporting_date else []
+                )
+                if not isinstance(duplicate_groups, list):
+                    duplicate_groups = []
+                conflict = next((group for group in duplicate_groups
+                                 if entry["pdf_hash"] in group["pdf_hashes"]), None)
+                if conflict:
+                    failed = True
+                    failed_count += 1
+                    entry.update(status="ERROR", error_stage="DuplicateDate")
+                    involved = ", ".join(
+                        f"{path or pdf_hash} ({pdf_hash})"
+                        for path, pdf_hash in zip(conflict["local_paths"], conflict["pdf_hashes"])
+                    )
+                    entry["error"] = (
+                        f"Duplicate stock_code/reporting_date {local_stock_code}/"
+                        f"{reporting_date}: {involved}"
+                    )
+                    print(entry["error"], file=sys.stderr, flush=True)
+                    entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+                    save_download_log(log_path, log)
+                    continue
                 if not local_stock_code or not reporting_date:
                     storage.update_report_digestion_stage(entry["pdf_hash"], "FileErr")
             entry["status"] = "DONE"
@@ -412,10 +375,12 @@ def download_reports(stock_code, reports, output_dir=DEFAULT_REPORTS_DIR, *, del
         save_download_log(log_path, log)
     log["listing_complete"] = True
     log["listing_since"] = "2016-12-31"
+    duplicate_count = remove_duplicate_pdfs(directory, entries)
     save_download_log(log_path, log)
     print(
         f"Summary: {downloaded_count} downloaded, "
-        f"{skipped_count} skipped, {failed_count} failed",
+        f"{skipped_count} skipped, {failed_count} failed, "
+        f"{duplicate_count} duplicate files removed",
         flush=True,
     )
     return int(failed)
@@ -432,6 +397,8 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
             or not isinstance(log.get("downloads"), dict)):
         raise ValueError(f"Invalid download report log: {log_path}")
 
+    duplicate_count = remove_duplicate_pdfs(directory, log["downloads"])
+    save_download_log(log_path, log)
     failed = False
     enrolled_count = 0
     failed_count = 0
@@ -444,6 +411,8 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                 failed_count += 1
                 print(f"Unable to enroll {url}: invalid download report entry", file=sys.stderr, flush=True)
                 continue
+            if entry.get("status") == "DUPLICATE":
+                continue
             filename = entry.get("file")
             if (not isinstance(filename, str) or Path(filename).name != filename
                     or any(char in filename for char in ("/", "\\", "\x00"))
@@ -453,28 +422,25 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                 print(f"Unable to enroll {url}: invalid PDF filename", file=sys.stderr, flush=True)
                 continue
             destination = directory / filename
-            if not destination.is_file():
-                failed = True
-                failed_count += 1
-                print(f"Unable to enroll {destination}: file not found", file=sys.stderr, flush=True)
+            # A stale log entry may outlive its local PDF; skip it quietly.
+            if (entry.get("status") == "DEPRECATED"
+                    or (isinstance(entry.get("pdf_hash"), str)
+                        and is_deprecated_report(storage, entry["pdf_hash"]))):
+                entry.update(status="DEPRECATED", skip_reason="Already Deprecated")
+                print(f"Skipping Deprecated PDF: {destination}", flush=True)
+                entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+                save_download_log(log_path, log)
                 continue
-            local_stock_code, reporting_date = extract_local_report_metadata(destination)
-            pdf_creation_time = extract_pdf_creation_time(destination)
-            warnings = metadata_warnings(local_stock_code, reporting_date, pdf_creation_time)
-            effective_pdf_creation_time = pdf_creation_time or reporting_date
-            entry.update(
-                stock_code=local_stock_code, reporting_date=reporting_date,
-                pdf_creation_time=effective_pdf_creation_time, local_path=str(destination.resolve()),
-            )
-            if warnings:
-                entry["warnings"] = warnings
-                for warning in warnings:
-                    print(f"Warning: {destination}: {warning}", flush=True)
-            else:
-                entry.pop("warnings", None)
+            if not destination.is_file():
+                continue
             try:
-                with destination.open("rb") as pdf:
-                    entry["pdf_hash"] = file_digest(pdf, lambda: md5(usedforsecurity=False)).hexdigest()
+                local_stock_code, reporting_date, pdf_creation_time, warnings = populate_local_report_metadata(
+                    entry, destination,
+                )
+                effective_pdf_creation_time = entry["pdf_creation_time"]
+                if warnings:
+                    for warning in warnings:
+                        print(f"Warning: {destination}: {warning}", flush=True)
                 if is_deprecated_report(storage, entry["pdf_hash"]):
                     entry.update(status="DEPRECATED", skip_reason="Already Deprecated")
                     print(f"Skipping Deprecated PDF: {destination}", flush=True)
@@ -497,6 +463,21 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                     pdf_creation_date=effective_pdf_creation_time,
                     download_report=json.dumps(entry, ensure_ascii=False, sort_keys=True),
                 )
+                if local_stock_code and reporting_date:
+                    duplicate_groups = storage.find_duplicate_date_reports(local_stock_code)
+                    if not isinstance(duplicate_groups, list):
+                        duplicate_groups = []
+                    conflict = next((group for group in duplicate_groups
+                                     if entry["pdf_hash"] in group["pdf_hashes"]), None)
+                    if conflict:
+                        involved = ", ".join(
+                            f"{path or pdf_hash} ({pdf_hash})"
+                            for path, pdf_hash in zip(conflict["local_paths"], conflict["pdf_hashes"])
+                        )
+                        raise ValueError(
+                            f"Duplicate stock_code/reporting_date {local_stock_code}/"
+                            f"{reporting_date}: {involved}"
+                        )
                 if not local_stock_code or not reporting_date:
                     storage.update_report_digestion_stage(entry["pdf_hash"], "FileErr")
                 entry["status"] = "DONE"
@@ -511,7 +492,11 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                 print(f"Unable to enroll {destination}: {error}", file=sys.stderr, flush=True)
             entry["updated_at"] = datetime.now(timezone.utc).isoformat()
             save_download_log(log_path, log)
-    print(f"Summary: {enrolled_count} enrolled, {failed_count} failed", flush=True)
+    print(
+        f"Summary: {enrolled_count} enrolled, {failed_count} failed, "
+        f"{duplicate_count} duplicate files removed",
+        flush=True,
+    )
     return int(failed)
 
 
@@ -555,16 +540,11 @@ def enroll_unlogged_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                 "local_only": True,
             }
             entries[local_url] = entry
-            local_stock_code, reporting_date = extract_local_report_metadata(destination)
-            pdf_creation_time = extract_pdf_creation_time(destination)
-            entry.update(
-                stock_code=local_stock_code, reporting_date=reporting_date,
-                pdf_creation_time=pdf_creation_time or reporting_date,
-                local_path=str(destination.resolve()), status="DOWNLOADED",
-            )
+            entry["status"] = "DOWNLOADED"
             try:
-                with destination.open("rb") as pdf:
-                    entry["pdf_hash"] = file_digest(pdf, lambda: md5(usedforsecurity=False)).hexdigest()
+                local_stock_code, reporting_date, pdf_creation_time, _ = populate_local_report_metadata(
+                    entry, destination,
+                )
                 if is_deprecated_report(storage, entry["pdf_hash"]):
                     entry.update(status="DEPRECATED", skip_reason="Already Deprecated")
                     print(f"Skipping Deprecated local PDF: {destination}", flush=True)
@@ -575,6 +555,21 @@ def enroll_unlogged_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                         pdf_creation_date=pdf_creation_time or reporting_date,
                         download_report=json.dumps(entry, ensure_ascii=False, sort_keys=True),
                     )
+                    if local_stock_code and reporting_date:
+                        duplicate_groups = storage.find_duplicate_date_reports(local_stock_code)
+                        if not isinstance(duplicate_groups, list):
+                            duplicate_groups = []
+                        conflict = next((group for group in duplicate_groups
+                                         if entry["pdf_hash"] in group["pdf_hashes"]), None)
+                        if conflict:
+                            involved = ", ".join(
+                                f"{path or pdf_hash} ({pdf_hash})"
+                                for path, pdf_hash in zip(conflict["local_paths"], conflict["pdf_hashes"])
+                            )
+                            raise ValueError(
+                                f"Duplicate stock_code/reporting_date {local_stock_code}/"
+                                f"{reporting_date}: {involved}"
+                            )
                     entry["status"] = "DONE"
                     enrolled_count += 1
                     print(f"Enrolling local PDF: {destination}", flush=True)
@@ -588,6 +583,20 @@ def enroll_unlogged_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
     return int(failed_count)
 
 
+def enroll_existing_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
+    """Reconcile the local log and enroll PDFs without contacting CNInfo."""
+    directory = Path(output_dir) / stock_code
+    if not directory.is_dir():
+        print("Summary: 0 enrolled, 0 failed, 0 duplicate files removed", flush=True)
+        return 0
+    log_path = directory / "download_reports.json"
+    failed = enroll_local_reports(stock_code, output_dir) if log_path.is_file() else 0
+    # Reconcile files absent from the download log even if an older logged
+    # entry failed, so one stale/missing PDF cannot hide newly added PDFs.
+    unlogged_failed = enroll_unlogged_local_reports(stock_code, output_dir)
+    return int(bool(failed or unlogged_failed))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stock_code", help="Six-digit stock code, e.g. 300750")
@@ -598,27 +607,23 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_REPORTS_DIR,
                         help="Download root; a stock-code subfolder is created")
     parser.add_argument("--urls-only", action="store_true", help="Print titles and URLs without downloading")
-    parser.add_argument("--refresh", action="store_true", help="Query CNInfo even when the download log is complete")
-    parser.add_argument("--enroll-only", action="store_true",
-                        help="Enroll PDFs from the local download report without network access")
+    parser.add_argument("--fetch", action="store_true", help="Fetch the latest CNInfo listing and download PDFs")
     args = parser.parse_args(argv)
     try:
         if not re.fullmatch(r"\d{6}", args.stock_code):
             raise ValueError("Stock code must contain exactly six digits")
-        if args.enroll_only:
-            return enroll_local_reports(args.stock_code, args.output_dir)
+        if not args.fetch and not args.urls_only:
+            return enroll_existing_local_reports(args.stock_code, args.output_dir)
         if not args.urls_only and enroll_unlogged_local_reports(args.stock_code, args.output_dir):
             return 1
-        cached = None if args.refresh else completed_downloads(args.stock_code, args.output_dir)
-        if cached is not None:
-            if args.urls_only:
-                for report in cached:
-                    print(f"{report['title']}\t{report['download_url']}", flush=True)
-                print(f"Summary: 0 downloaded, {len(cached)} skipped, 0 failed", flush=True)
-            else:
-                print(f"All logged reports are downloaded for {args.stock_code}; skipping CNInfo requests.", file=sys.stderr)
-                print(f"Summary: 0 downloaded, {len(cached)} skipped, 0 failed", flush=True)
-            return 0
+        if args.fetch and not args.urls_only:
+            cached = completed_downloads(args.stock_code, args.output_dir)
+            if cached is not None:
+                print(f"All logged reports are downloaded for {args.stock_code}; using completed-download cache.",
+                      file=sys.stderr)
+                print(f"Summary: 0 downloaded, {len(cached)} skipped, 0 failed, 0 duplicate files removed",
+                      flush=True)
+                return 0
         reports = cninfo_pdf_urls(args.stock_code, args.org_id, column=args.column)
         if args.urls_only:
             count = 0

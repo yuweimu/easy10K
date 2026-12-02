@@ -49,7 +49,7 @@ def print_equation(pdf_hash: str, item_id: int, item_name: str,
 def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                    *, description: str, absolute_tolerance: Decimal,
                    relative_tolerance: Decimal, retry_help: str,
-                   allow_dry_run: bool = True, storage_class=None) -> int:
+                   storage_class=None) -> int:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--hash", dest="pdf_hash", type=pdf_hash_argument,
                         help="Process this hash regardless of stage")
@@ -61,14 +61,14 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                         default=absolute_tolerance)
     parser.add_argument("--relative-tolerance", type=nonnegative_decimal,
                         default=relative_tolerance)
-    if allow_dry_run:
-        parser.add_argument("--dry-run", action="store_true",
-                            help="Validate without writing to the database")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Validate without writing to the database")
     args = parser.parse_args(argv)
     dry_run = getattr(args, "dry_run", False)
     succeeded = failures = 0
 
     from line_item_chart import LineItemChart
+    from exported_markdown import load_exported_markdown, markdown_source
     if storage_class is None:
         from line_item_storage import LineItemStorage as storage_class
 
@@ -87,6 +87,12 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
         chart = LineItemChart()
         for row in rows:
             try:
+                print(f"{row['pdf_hash']}: Markdown source: "
+                      f"{markdown_source(row, external=args.ex)}", flush=True)
+                if not args.ex:
+                    exported = load_exported_markdown(row)
+                    if exported is not None:
+                        row = {**row, statement: exported[statement]}
                 result = check_report(
                     row, chart,
                     absolute_tolerance=args.absolute_tolerance,

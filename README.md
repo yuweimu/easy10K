@@ -57,12 +57,12 @@ python pdf_download_runner.py
 
 [pdf_download_runner.py](./pdf_download_runner.py) reads the first whitespace-separated
 field of each line in [stock_list.txt](./stock_list.txt) as the stock code. It runs
-stocks sequentially using [pdf_download.py](./pdf_download.py), retaining its
+stocks sequentially using [sina_download.py](./sina_download.py), retaining its
 random 1–5 second delay between PDF downloads by default. Use `--delay MIN,MAX`
 to customize the range on either script, for example:
 
 ```bash
-python pdf_download.py 600519 --delay 2,8
+python sina_download.py 600519 --delay 2,8
 python pdf_download_runner.py --delay 2,8
 ```
 
@@ -71,7 +71,14 @@ delay. Successful lines receive a trailing
 `# DOWNLOADED` marker, saved atomically after each completed stock. Blank lines
 and comments are ignored; `# DOWNLOADED` lines are skipped. Existing
 `reports/download/{stock_code}` directories are reused, and already downloaded PDFs are
-skipped individually by the downloader. Duplicate successful entries are also marked.
+skipped individually by the downloader. Running either downloader with a stock code
+only enrolls and audits PDFs already in the local directory, without contacting the
+source. Pass `--fetch` to query the latest listing and download PDFs, for example
+`python sina_download.py 600519 --fetch`. Byte-identical PDFs are deduplicated,
+keeping the oldest copy, and the summary reports how many files were removed.
+The Sina and CNInfo downloaders share transfer validation, atomic log writing, PDF
+metadata and hashing, deprecation checks, and duplicate cleanup through
+[report_download_common.py](./report_download_common.py).
 
 Announcements without a `下载公告` link are expected skips (`NO_DOWNLOAD_LINK`)
 and do not prevent marking a stock as downloaded, even if all its announcements

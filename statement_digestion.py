@@ -11,9 +11,10 @@ from item_ids import (
     ASSET_DISPOSAL_INCOME_ID, ASSET_IMPAIRMENT_LOSS_ID, CREDIT_IMPAIRMENT_ID,
     FAIR_VALUE_CHANGE_ID, INVESTMENT_INCOME_ID, OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, OTHER_COMPREHENSIVE_INCOME_ID,
-    OTHER_COMPREHENSIVE_TOTAL_ID,
+    OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID, OTHER_COMPREHENSIVE_TOTAL_ID,
     NET_PROFIT_OWNERSHIP_CURRENT_ID, OPERATING_COST_ID,
-    COMPREHENSIVE_INCOME_OWNERS_ID, INTEREST_INCOME_ID, FINANCE_INCOME_ID,
+    COMPREHENSIVE_INCOME_OWNERS_ID, COMPREHENSIVE_INCOME_NONCONTROLLING_ID,
+    INTEREST_INCOME_ID, FINANCE_INCOME_ID,
     FINANCE_INCOME_DETAIL_ID, ASSET_DISPOSAL_LOSS_ID,
     OTHER_OPERATING_INCOME_ID,
     EPS_ID, EPS_DILUTED_ID, PER_SHARE_ITEMS_ID,
@@ -25,6 +26,7 @@ from item_ids import (
 from line_item_chart import LineItem, LineItemChart
 from line_item_storage import LineItemStorage
 from statement_parsing import split_cells
+from statement_tolerance import subtotal_tolerance
 
 
 @dataclass
@@ -34,6 +36,7 @@ class ParsedStatement:
     fuzzy_rows: dict[int, dict] = field(default_factory=dict)
     ambiguous_rows: dict[int, int] = field(default_factory=dict)
     shifted_items: set[int] = field(default_factory=set)
+    derived_items: set[int] = field(default_factory=set)
     signs: dict[int, int] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)
     unmapped_rows: list[dict] = field(default_factory=list)
@@ -49,6 +52,8 @@ class Equation:
 
 def normalize_label(text):
     label = clean_cell(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
+    # OCR often confuses the uncommon character 臵 with 置 in 处置.
+    label = label.replace("处臵", "处置")
     label = re.sub(r"^[☆★]+", "", label)
     label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
     # Some PDF table extractors retain the punctuation from a numbered row
@@ -71,10 +76,22 @@ def normalize_label(text):
              .replace("其他综合（亏损）／收益", "其他综合收益"))
     label = re.sub(r"归属于母公司股东的其他综合收益(?:的税后净额)?",
                    "归属母公司所有者的其他综合收益的税后净额", label)
+    synonyms = {
+        "其他": ["其它", "其他的", "其它的"],
+        "支付的": ["所支付的", "而支付的"],
+        "收到的": ["所收到的", "而收回的", "而收到的"],
+        "经营单位": ["营业单位"],
+        "购买子公司": ["取得子公司"],
+        "与投资活动有关的": ["与投资有关的"],
+    }
+    for canonical, variants in synonyms.items():
+        for variant in variants:
+            label = label.replace(variant, canonical)
+
     return label.rstrip("：:")
 
 
-def parse_statement(markdown, chart, statement):
+def parse_statement(markdown, chart, statement, reporting_date=None):
     state = ParsedStatement()
     allowed = lambda item_id: (int(str(OPERATING_REVENUE_ID)[:2])
                                <= int(str(item_id)[:2]) <= int(str(PER_SHARE_ITEMS_ID)[:2])
@@ -119,9 +136,11 @@ def parse_statement(markdown, chart, statement):
 
     aliases = {"归属于母公司所有者的净利润": NET_PROFIT_OWNERSHIP_CURRENT_ID,
                "营业税金及附加": 4217,
+               "财务净收益": 4225,
                "提取保险责任合同准备金净额": 4211,
                "归属于母公司所有者的其他综合收益的税后净额": OTHER_COMPREHENSIVE_INCOME_ID,
                "归属于母公司股东的其他综合收益的税后净额": OTHER_COMPREHENSIVE_INCOME_ID,
+               "归属母公司股东的其他综合收益的税后净额": OTHER_COMPREHENSIVE_INCOME_ID,
                "归属于母公司股东的综合收益总额": COMPREHENSIVE_INCOME_OWNERS_ID,
                "重新计算设定受益计划的变动额": 57010101,
                "应收款项融资信用减值准备": 57010307,
@@ -130,28 +149,46 @@ def parse_statement(markdown, chart, statement):
                "其他综合收益的税后净额小计": OTHER_COMPREHENSIVE_TOTAL_ID,
                "资产处置（损失）/收益": ASSET_DISPOSAL_INCOME_ID,
                "对联营及合营公司投资收益": 4401,
+               "以摊余成本计量的金融资产终止确认产生的收益": 4403,
                "公允价值变动损益": FAIR_VALUE_CHANGE_ID,
                "信用减值转回": CREDIT_IMPAIRMENT_ID,
+               # Reversal of asset impairment is reported in the same
+               # operating-profit adjustment row as asset impairment loss.
+               "资产减值转回": 49,
                "投资活动使用的现金流量净额": INVESTING_CASH_FLOW_ID,
                "筹资活动（使用）/产生的现金流量净额": FINANCING_CASH_FLOW_ID,
                "筹资活动产生/（使用）的现金流量净额": FINANCING_CASH_FLOW_ID,
                "筹资活动产生/(使用)的现金流量净额": FINANCING_CASH_FLOW_ID,
                "筹资活动使用的现金流量净额": FINANCING_CASH_FLOW_ID,
                "筹资活动使用现金流量净额": FINANCING_CASH_FLOW_ID,
+               "收到已到期于金融机构的定期存款": 820109,
+               "存放于金融机构的定期存款": 820209,
+               "存放于金融机构的限制用途资金的净额": 820209,
                "黄金租赁业务收到的现金": 830106,
                "收回投资所收到的现金": 820101,
                "取得投资收益所收到的现金": 820103,
                "处置固定资产、无形资产和其他长期资产收到的现金净额": 820105,
                "处置固定资产、无形资产和其他长期资产而收回的现金净额": 820105,
                "取得子公司及其他经营单位收到的现金净额": 820107,
+               "取得子公司及其他营业单位收到的现金净额": 820107,
                "处置子公司及其他经营单位收到的现金净额": 820107,
                "购买子公司收到的现金净额": 820107,
+               "非同一控制下企业合并收到的现金": 820107,
                "收到的其他与投资有关的现金": 820109,
                "收到的其他与投资活动有关的现金": 820109,
+               # This report concatenates the tail of the preceding
+               # subsidiary-acquisition label with the current cash-receipt
+               # label; the amount belongs to 820109.
+               "购买子公司收到的现金收到其他与投资活动有关的现金": 820109,
                "投资所支付的现金": 820203,
+               "取得子公司及其他经营单位支付的现金": 820207,
+               "取得子公司及其他经营单位支付的现金净额": 820207,
+               "取得子公司及其他营业单位支付的现金净额": 820207,
+               "处置子公司及其他经营单位支付的现金净额": 820207,
                "支付的其他与投资活动有关的现金": 820209,
                "收到的其他与经营活动有关现金": 810125,
                "收到的其他与经营活动有关的现金": 810125,
+               "收到的政府补助": 810135,
                "支付的其他与经营活动有关现金": 810219,
                "支付的其他与经营活动有关的现金": 810219,
                "支付的其它与经营活动有关现金": 810219,
@@ -159,9 +196,11 @@ def parse_statement(markdown, chart, statement):
                "借款所收到的现金": 830103,
                "收到的其他与筹资活动有关的现金": 830105,
                "偿还债务所支付的现金": 830201,
+               "偿付利息支付的现金": 830203,
                "分配股利、利润和偿付利息所支付的现金": 830203,
                "支付的其他与筹资活动有关的现金": 830205,
                "发行债券和短期融资券收到的现金": 830104,
+               "发行债券所收到的现金": 830104,
                "发行可续期债收到的现金": 830104,
                "发行短期融资券收到的现金": 830104,
                "发行可转换债券收到的现金": 830104,
@@ -173,19 +212,36 @@ def parse_statement(markdown, chart, statement):
                "年初现金及现金等价物余额": OPENING_CASH_ID,
                "年末现金及现金等价物余额": CLOSING_CASH_ID,
                "现金及现金等价物净/增加额": NET_CASH_INCREASE_ID,
+               "现金及现金等价物净减少额": NET_CASH_INCREASE_ID,
                "投资损失": INVESTMENT_INCOME_ID, "公允价值变动损失": FAIR_VALUE_CHANGE_ID,
                "资产处置损失": ASSET_DISPOSAL_INCOME_ID}
     amount_column, finance_details, oci_group = 1, False, None
     in_operating_costs = False
+    in_comprehensive_income_section = False
     previous_label = previous_full_name = ""
     pending_label = ""
+    pending_amount_cells = None
     table_width = None
     in_cash_reconciliation = False
     in_cash_reconciliation_totals = False
+    active_financing_receipt_parent = None
+    in_investing_cash_flow_section = False
+    in_financing_cash_flow_section = False
+    third_quarter_report = (
+        statement == "income_statement"
+        and str(reporting_date or "").endswith("-09-30")
+    )
+    bank_income_statement = (
+        statement == "income_statement"
+        and "利息净收入" in clean_cell(markdown)
+        and "手续费及佣金净收入" in clean_cell(markdown)
+    )
+    bank_cash_flow_statement = (
+        statement == "cash_flow_statement"
+        and "客户存款和同业存放款项净增加额" in clean_cell(markdown)
+    )
 
     def statement_amount_column(cells):
-        if statement == "income_statement" and len(cells) == 5:
-            return 3
         return select_amount_column(cells, amount_column)
 
     def statement_amount_text(cells, column, label):
@@ -212,6 +268,62 @@ def parse_statement(markdown, chart, statement):
         return item_id
 
     lines = markdown.splitlines()
+
+    def continues_after_project_header(line_index, label):
+        """Check whether a label fragment resumes after a repeated 项目 header."""
+        header_index = line_index + 1
+        while header_index < len(lines):
+            candidate = lines[header_index]
+            if not candidate.strip().startswith("|"):
+                header_index += 1
+                continue
+            header_cells = split_cells(candidate)
+            if header_cells and normalize_label(header_cells[0]) == "项目":
+                break
+            return False
+        else:
+            return False
+
+        continuation_index = header_index + 1
+        while continuation_index < len(lines):
+            candidate = lines[continuation_index]
+            if not candidate.strip().startswith("|"):
+                continuation_index += 1
+                continue
+            continuation_cells = split_cells(candidate)
+            if not continuation_cells:
+                continuation_index += 1
+                continue
+            if all(re.fullmatch(r":?-{3,}:?", clean_cell(cell))
+                   for cell in continuation_cells if clean_cell(cell)):
+                continuation_index += 1
+                continue
+            continuation = normalize_label(continuation_cells[0])
+            return any(
+                normalize_label(name) == label + continuation
+                for name in names
+            )
+        return False
+
+    def continues_in_next_row(line_index, label):
+        """Check whether a valued label fragment completes on the next row."""
+        for candidate in lines[line_index + 1:]:
+            if not candidate.strip().startswith("|"):
+                continue
+            continuation_cells = split_cells(candidate)
+            if not continuation_cells:
+                continue
+            continuation = normalize_label(continuation_cells[0])
+            if not continuation or continuation in ("项目", "科目"):
+                continue
+            if any(clean_cell(cell) for cell in continuation_cells[1:]):
+                return False
+            combined = label + continuation
+            return any(normalize_label(name) == combined for name in names) or any(
+                normalize_label(alias) == combined for alias in aliases
+            )
+        return False
+
     for index, line in enumerate(lines):
         number = index + 1
         if not line.strip().startswith("|"):
@@ -219,6 +331,35 @@ def parse_statement(markdown, chart, statement):
         cells = split_cells(line)
         if len(cells) < 2:
             continue
+        if (statement in {"income_statement", "cash_flow_statement"} and len(cells) > 1
+                and not any(clean_cell(cell) for cell in cells[1:])):
+            packed_cell = cells[0].strip()
+            if re.match(r"^项目\s*20\d{2}\s*年", packed_cell):
+                # Some PDF-to-Markdown output collapses the header and each
+                # data row into the first cell while leaving the other cells
+                # empty. The first packed value is the current reporting
+                # period; recognize the same layout in income and cash-flow
+                # statements.
+                amount_column = 1
+                table_width = len(cells)
+                continue
+            packed_amount = re.compile(
+                r"(?<!\S)(\(?[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)"
+                r"(?:\.\d+)?\)?|[—–−-])(?=\s|$)"
+            )
+            matches = list(packed_amount.finditer(packed_cell))
+            if matches and not packed_cell[matches[-1].end():].strip():
+                value_matches = matches[-2:]
+                label_part = packed_cell[:value_matches[0].start()].rstrip()
+                if label_part:
+                    packed_values = [match.group(1) for match in value_matches]
+                    cells = [label_part, *packed_values]
+                    amount_column = 1
+        # Some statement Markdown starts at its first data row and has no
+        # repeated ``项目`` header.  September income statements with five
+        # columns still use the year-to-date column (index 3) in that layout.
+        if third_quarter_report and len(cells) == 5:
+            amount_column = 3
         raw = clean_cell(cells[0])
         label = normalize_label(cells[0])
         blank_first_cell_header = (
@@ -227,22 +368,47 @@ def parse_statement(markdown, chart, statement):
             and any(re.search(r"20\d{2}|期末|期初|上年年末", clean_cell(cell))
                     for cell in cells[2:])
         )
-        # A new table may start after a page break. Do not carry a pending
-        # wrapped row label into its header (for example, "...套期储备项目").
+        # A repeated 项目 caption can split a wrapped item name. Skip the
+        # caption while keeping the fragment and its amounts for the next row.
         if label in ("项目", "科目") or blank_first_cell_header:
-            pending_label = ""
-        if pending_label:
-            label = normalize_label(pending_label + label)
-            raw = pending_label + raw
-            pending_label = ""
-        if label in ("项目", "科目") or blank_first_cell_header:
+            if not (pending_label and label == "项目"):
+                pending_label = ""
+                pending_amount_cells = None
             table_width = len(cells)
             has_note_column = re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
             has_blank_note_placeholder = (statement in {"income_statement", "cash_flow_statement"}
                                            and len(cells) == 4
                                            and not clean_cell(cells[1]))
-            amount_column = 2 if has_note_column or has_blank_note_placeholder else 1
+            amount_column = (
+                3 if third_quarter_report and len(cells) == 5 else
+                2 if has_note_column or has_blank_note_placeholder else 1
+            )
             continue
+        # Preserve a pending wrapped label across the Markdown separator row.
+        if not label or re.fullmatch(r"[:\-]+", label):
+            continue
+        if pending_label:
+            if (pending_amount_cells is not None
+                    and not any(clean_cell(cell) for cell in cells[1:])):
+                cells = [cells[0], *pending_amount_cells]
+            label = normalize_label(pending_label + label)
+            raw = pending_label + raw
+            pending_label = ""
+            pending_amount_cells = None
+
+        if statement == "cash_flow_statement":
+            if "投资活动产生的现金流量" in label:
+                in_investing_cash_flow_section = True
+            elif any(section in label for section in (
+                    "经营活动产生的现金流量", "筹资活动产生的现金流量",
+                    "汇率变动对现金及现金等价物的影响")):
+                in_investing_cash_flow_section = False
+            if "筹资活动产生的现金流量" in label:
+                in_financing_cash_flow_section = True
+            elif any(section in label for section in (
+                    "经营活动产生的现金流量", "投资活动产生的现金流量",
+                    "汇率变动对现金及现金等价物的影响")):
+                in_financing_cash_flow_section = False
 
         if table_width is not None and len(cells) != table_width:
             # use strict check temperatorily. Disable it if too strict. 
@@ -251,6 +417,23 @@ def parse_statement(markdown, chart, statement):
             )
             continue
         if not label or re.fullmatch(r"[:\-]+", label):
+            continue
+        if (label not in aliases
+                and not any(normalize_label(name) == label for name in names)
+                and continues_after_project_header(index, label)):
+            pending_label = raw
+            pending_amount_cells = cells[1:]
+            continue
+        # Some Markdown extractors wrap a label after its first fragment but
+        # leave the amount on that first row. Join it to a following empty
+        # continuation row before fuzzy matching, which could otherwise map a
+        # short prefix to a different item (for example 归属于母公司所有).
+        if (label not in aliases
+                and not any(normalize_label(name) == label for name in names)
+                and any(clean_cell(cell) for cell in cells[1:])
+                and continues_in_next_row(index, label)):
+            pending_label = raw
+            pending_amount_cells = cells[1:]
             continue
         if statement == "income_statement" and label == "按所有权属分类":
             continue
@@ -306,11 +489,101 @@ def parse_statement(markdown, chart, statement):
                                           if label.endswith("产生的现金流量")
                                           else find_item(label, fuzzy=label not in aliases))
         item_id = item.item_id if item else aliases.get(label)
+        if (statement == "cash_flow_statement"
+                and in_investing_cash_flow_section
+                and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
+            item_id = 820207
+            fuzzy_match = False
+        if (statement == "cash_flow_statement"
+                and in_financing_cash_flow_section
+                and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
+            item_id = 830203
+            fuzzy_match = False
+        if statement == "cash_flow_statement" and label == "发行债券收到的现金":
+            # Some reports show bond issuance as an included detail under
+            # capital contributions; it is not an additional 8301 receipt.
+            # Standalone bond proceeds remain item 830104.
+            item_id = (83010103 if raw.startswith(("其中：", "其中:"))
+                       and active_financing_receipt_parent == 830101 else 830104)
+            fuzzy_match = False
+        if (statement == "cash_flow_statement"
+                and label == "发行永续债收到的现金"):
+            # Perpetual-bond proceeds can be a detail of capital contributions
+            # (83010103), or a standalone bond issuance (830104).
+            item_id = (83010103 if active_financing_receipt_parent == 830101
+                       else 830104)
+            fuzzy_match = False
+        if bank_cash_flow_statement:
+            # Bank statements distinguish cash inflows/outflows using paired
+            # "净增加/净减少" captions. Several resemble standard labels, so
+            # resolve them by the row's section and direction before using a
+            # fuzzy chart-name match.
+            bank_cash_flow_items = {
+                "向中央银行借款净增加额": 810105,
+                "向中央银行借款净减少额": 810229,
+                "向其他金融机构拆入资金净减少额": 810231,
+                # OCR occasionally confuses 项 with 型 in this bank row.
+                "存放中央银行和同业款型净减少额": 810129,
+                "卖出回购金融资产款净增加额": 810119,
+                "为交易目的而持有的金融资产净减少额": 810133,
+                "卖出回购金融资产款净减少额": 810225,
+                "为交易目的而持有的金融资产净增加额": 810227,
+                "偿还租赁负债支付的现金": 830207,
+            }
+            if label in bank_cash_flow_items:
+                item_id = bank_cash_flow_items[label]
+                fuzzy_match = False
+        if bank_income_statement:
+            # Banks report net interest/fee income and total operating
+            # revenue/expense as nested sections. Resolve identical labels by
+            # their section context rather than the standard industrial chart.
+            bank_items = {
+                "营业收入": 41,
+                "利息净收入": 4103,
+                "利息收入": 410301,
+                "息收入": 410301,
+                "利息支出": 410303,
+                "手续费及佣金净收入": 4107,
+                "手续费及佣金收入": 410701,
+                "手续费及佣金支出": 410703,
+                "投资收益": 4111,
+                "其他收益": 4113,
+                "公允价值变动损益": 4115,
+                "汇兑损益": 4117,
+                "其他业务收入": 4119,
+                "资产处置收益": 4121,
+                "营业支出": 42,
+                "业务及管理费": 4221,
+                "信用减值损失": 4229,
+                "其他业务成本": 4201,
+            }
+            if label in bank_items:
+                item_id = bank_items[label]
+        if item_id == COMPREHENSIVE_INCOME_ID:
+            in_comprehensive_income_section = True
+        elif (in_comprehensive_income_section
+              and label not in {"归属于母公司股东", "归属于少数股东"}
+              and item_id not in {COMPREHENSIVE_INCOME_OWNERS_ID,
+                                  COMPREHENSIVE_INCOME_NONCONTROLLING_ID}):
+            in_comprehensive_income_section = False
+        if in_comprehensive_income_section:
+            if label == "归属于母公司股东":
+                item_id = COMPREHENSIVE_INCOME_OWNERS_ID
+            elif label == "归属于少数股东":
+                item_id = COMPREHENSIVE_INCOME_NONCONTROLLING_ID
+        if (statement == "cash_flow_statement"
+                and label == "子公司发行永续债收到的现金"):
+            # This disclosure is included in 830101 in some reports, rather
+            # than being separate bond proceeds (830104).
+            item_id = None
         if statement == "income_statement":
             if label == "资产减值损失" and in_operating_costs:
                 item_id = ASSET_IMPAIRMENT_LOSS_ID
-            if label == "利息收入" and finance_details:
-                item_id = INTEREST_INCOME_ID
+            if label in ("利息收入", "息收入"):
+                if bank_income_statement:
+                    item_id = 410301
+                else:
+                    item_id = INTEREST_INCOME_ID if finance_details else 4103
             elif label == "其他" and oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
                                                     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
                 item_id = dynamic_other_item(oci_group)
@@ -325,6 +598,13 @@ def parse_statement(markdown, chart, statement):
                 item_id == OPERATING_COST_ID or str(item_id).startswith(str(OPERATING_COST_ID))
             )
         if item_id is None:
+            # Some reports disclose perpetual bonds issued by subsidiaries as
+            # a component of capital contributions received (830101), rather
+            # than as bond proceeds (830104). It is already included in that
+            # parent amount and must not be counted again in the 8301 subtotal.
+            if (statement == "cash_flow_statement"
+                    and label == "子公司发行永续债收到的现金"):
+                continue
             continuation = (previous_full_name.startswith(previous_label + label)
                             and not any(clean_cell(cell) for cell in cells[1:]))
             suffix = len(label) >= 3 and any(len(name) >= 16 and len(name) > len(label) and name.endswith(label) for name in names)
@@ -345,6 +625,11 @@ def parse_statement(markdown, chart, statement):
                 state.unmapped_rows.append({"line": number, "label": label})
             continue
         previous_label, previous_full_name = label, normalize_label(chart._items_by_id[item_id].name)
+        if statement == "cash_flow_statement":
+            if item_id == 830101 or str(item_id).startswith("830101"):
+                active_financing_receipt_parent = 830101
+            elif item_id is not None:
+                active_financing_receipt_parent = None
         column = statement_amount_column(cells)
         if len(cells) <= column:
             state.issues.append(f"Line {number}: missing current amount for {label}")
@@ -359,25 +644,49 @@ def parse_statement(markdown, chart, statement):
                 continue
         if item_id in state.amounts and state.amounts[item_id] is not None:
             if amount is not None and amount != state.amounts[item_id]:
+                dividend_payment_pattern = r"分配.{0,16}股利.{0,12}支付的现金"
+                if (item_id == 830203
+                        and in_financing_cash_flow_section
+                        and label != state.labels.get(item_id)
+                        and (re.search(dividend_payment_pattern, label)
+                             or re.search(dividend_payment_pattern,
+                                          state.labels.get(item_id, "")))):
+                    # Some reports split the 830203 total across the
+                    # standard aggregate row and a separately captioned
+                    # shareholder-dividend payment row.
+                    state.amounts[item_id] += amount
+                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    continue
                 # Reports may show the same investing cash-flow line under
                 # two labels, with one presentation explicitly zero. Keep
                 # the reported non-zero amount instead of treating zero as
                 # a conflicting duplicate.
-                if item_id == 820107 and amount == 0:
+                if item_id in (820107, 820207) and amount == 0:
                     continue
-                if item_id == 820107 and state.amounts[item_id] == 0:
+                if item_id in (820107, 820207) and state.amounts[item_id] == 0:
+                    state.amounts[item_id], state.labels[item_id] = amount, label
+                    continue
+                if item_id == 57010105 and amount == 0:
+                    # This OCI component can appear twice in a report, with
+                    # one row serving as a zero placeholder. Keep its value.
+                    continue
+                if item_id == 57010105 and state.amounts[item_id] == 0:
                     state.amounts[item_id], state.labels[item_id] = amount, label
                     continue
                 aggregate_rows = {
                     820107: {
                         "取得子公司及其他经营单位收到的现金净额",
+                        "取得子公司及其他营业单位收到的现金净额",
                         "处置子公司及其他经营单位收到的现金净额",
+                        "处置子公司及其他营业单位收到的现金净额",
                         "购买子公司收到的现金净额",
                     },
                     830104: {
                         "发行债券收到的现金",
+                        "发行债券所收到的现金",
                         "发行债券和短期融资券收到的现金",
                         "发行可续期债收到的现金",
+                        "发行永续债收到的现金",
                         "发行短期融资券收到的现金",
                         "发行可转换债券收到的现金",
                     },
@@ -386,9 +695,21 @@ def parse_statement(markdown, chart, statement):
                         "偿还超短期融资券支付的现金",
                         "偿还债券和超短期融资券支付的现金",
                     },
+                    820209: {
+                        "存放于金融机构的定期存款",
+                        "存放于金融机构的限制用途资金的净额",
+                        "支付其他与投资活动有关的现金",
+                    },
+                    820109: {
+                        "收到已到期于金融机构的定期存款",
+                        "收到其他与投资活动有关的现金",
+                    },
                 }
-                if (label in aggregate_rows.get(item_id, set())
-                        and state.labels.get(item_id) in aggregate_rows.get(item_id, set())):
+                allowed_aggregate_labels = aggregate_rows.get(item_id, set())
+                previous_aggregate_labels = set(state.labels.get(item_id, "").split("、"))
+                if (label in allowed_aggregate_labels
+                        and previous_aggregate_labels
+                        and previous_aggregate_labels <= allowed_aggregate_labels):
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
                     continue
@@ -419,7 +740,7 @@ def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance):
     amount = values.get(equation.target) or Decimal(0)
     total = sum(((values.get(item_id) or Decimal(0)) * sign for item_id, sign in equation.terms), Decimal(0))
     missing = [item_id for item_id in equation.required_terms if item_id not in values]
-    tolerance = max(absolute_tolerance, relative_tolerance * max(abs(amount), abs(total)))
+    tolerance = subtotal_tolerance(amount, total, absolute_tolerance, relative_tolerance)
     return {"check": equation.name, "item_id": equation.target,
             "children": [item_id for item_id, _ in equation.terms],
             "coefficients": {str(item_id): sign for item_id, sign in equation.terms},
@@ -495,20 +816,50 @@ def validate_fuzzy_matches(state, validation_context, equation_builder,
 
 def check_statement(row, chart, statement, required_ids, equation_builder, *,
                     absolute_tolerance=Decimal("0.01"), relative_tolerance=Decimal("0.0001"),
-                    required_numeric_ids=()):
+                    required_numeric_ids=(), required_item_exceptions=(),
+                    source_equation_exceptions=()):
     result = {"pdf_hash": row["pdf_hash"], "statement": statement, "passed": False, "issues": [],
               "checks": [], "unmapped_rows": [], "items": [],
               "tolerance": {"absolute_statement_units": str(absolute_tolerance), "relative": str(relative_tolerance)},
               "_stock_code": row.get("stock_code")}
-    markdown, multiplier = check_report_metadata({**row, "balance_sheet": row.get(statement)}, result)
+    metadata_row = {**row, "balance_sheet": row.get(statement)}
+    if statement != "balance_sheet":
+        metadata_row["fallback_balance_sheet"] = (
+            row.get("fallback_balance_sheet") or row.get("balance_sheet")
+        )
+    markdown, multiplier = check_report_metadata(metadata_row, result)
     result["issues"] = [issue.replace("balance_sheet", statement) for issue in result["issues"]]
     if row.get("stock_code") and not re.fullmatch(r"\d{6}", str(row["stock_code"])):
         result["issues"].append("Invalid stock_code")
-    state = parse_statement(markdown, chart, statement)
+    state = parse_statement(markdown, chart, statement, row.get("reporting_date"))
     result["issues"].extend(state.issues)
+    if (statement == "income_statement"
+            and OPERATING_REVENUE_ID in state.amounts
+            and state.amounts[OPERATING_REVENUE_ID] in (None, Decimal(0))):
+        revenue_children = [
+            item_id for item_id in state.amounts
+            if str(item_id).startswith(str(OPERATING_REVENUE_ID))
+            and len(str(item_id)) == len(str(OPERATING_REVENUE_ID)) + 2
+        ]
+        if revenue_children:
+            state.amounts[OPERATING_REVENUE_ID] = sum(
+                (state.amounts[item_id] or Decimal(0) for item_id in revenue_children),
+                Decimal(0),
+            )
+            state.derived_items.add(OPERATING_REVENUE_ID)
     fuzzy_matches = validate_fuzzy_matches(
         state, result, equation_builder, absolute_tolerance, relative_tolerance)
     equations = equation_builder(state, result)
+    excluded_equations = set(source_equation_exceptions)
+    if excluded_equations:
+        equations = [equation for equation in equations
+                     if (equation.name, equation.target) not in excluded_equations]
+        result["checks"].append({"check": "source_report_equation_exception",
+                                 "pdf_hash": row["pdf_hash"],
+                                 "excluded_equations": [
+                                     {"check": name, "item_id": item_id}
+                                     for name, item_id in sorted(excluded_equations)],
+                                 "passed": True})
     if fuzzy_matches:
         result["fuzzy_matches"] = fuzzy_matches
     result["unmapped_rows"] = state.unmapped_rows
@@ -516,8 +867,11 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
         result["issues"].append(f"Unmapped {statement} rows: {len(state.unmapped_rows)}")
     if not any(amount is not None for amount in state.amounts.values()):
         result["issues"].append("No numeric statement amounts")
-    missing = [item_id for item_id in required_ids if item_id not in state.amounts
-               or item_id in required_numeric_ids and state.amounts[item_id] is None]
+    stock_code = str(row.get("stock_code"))
+    missing = [item_id for item_id in required_ids
+               if (stock_code, item_id) not in required_item_exceptions
+               and (item_id not in state.amounts
+                    or item_id in required_numeric_ids and state.amounts[item_id] is None)]
     result["checks"].append({"check": "required_items", "checked": len(required_ids),
                              "passed": not missing, "failed_item_ids": missing})
     if missing:

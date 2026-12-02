@@ -65,15 +65,11 @@ class LineItemChart:
                     ) from None
                 existing = self.items.get(name)
                 if existing is not None:
-                    if existing.english_name != english_name:
-                        raise ValueError(
-                            f"Duplicate line-item name at {source_path}:"
-                            f"{line_number}: {name!r}"
-                        )
                     if item_id > 0 and item_id not in self._items_by_id:
                         self._items_by_id[item_id] = LineItem(name, item_id, english_name)
-                    # Keep the later definition as the canonical name lookup;
-                    # callers that need the legacy ID can select it by context.
+                    # The same Chinese label can identify different items in
+                    # different statement contexts. Preserve both IDs; callers
+                    # with context can select from _items_by_id explicitly.
                     self.items[name] = self._items_by_id.get(item_id, existing)
                     self.item_ids[name] = item_id
                     continue

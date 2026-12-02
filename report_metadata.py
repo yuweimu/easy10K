@@ -27,7 +27,10 @@ def match_stock_code(line: str) -> str | None:
 
 def is_balance_sheet_title(line: str) -> bool:
     title = re.sub(r"[ #_\*0-9,、]", "", line)
-    return "合并资产负债表" in title and len(title) < len("合并资产负债表") + 3
+    return (
+        "合并资产负债表" in title
+        and len(title) < len("合并资产负债表") + 3
+    ) or "合并及银行资产负债表" in title
 
 
 def match_dates(line: str) -> list[str]:
@@ -37,10 +40,24 @@ def match_dates(line: str) -> list[str]:
     ]
 
 
+def match_reporting_dates(line: str) -> list[str]:
+    """Return only quarter-end dates that can represent statement periods.
+
+    Dates such as an annual report's signature date are not reporting dates.
+    """
+    return [date for date in match_dates(line) if date.endswith((
+        "-03-31", "-06-30", "-09-30", "-12-31",
+    ))]
+
+
 def match_filename_reporting_date(text: str) -> str | None:
     """Read a report period from title text, allowing whitespace and Markdown bold."""
+    # Local report filenames often separate the year and period with an
+    # underscore, e.g. ``600436_2020年_第三季度报告``. Preserve underscores
+    # before the year (which separate it from the stock code), but allow one
+    # between the year and period.
     compact = re.sub(r"[\s*]+", "", text)
-    match = re.search(r"(?<!\d)(20\d{2})年?(年度|年|第一季度|一季度|一季|第三季度|三季度|三季|半年度|半年)(?:财务)?(?:报告|报)", compact)
+    match = re.search(r"(?<!\d)(20\d{2})年?[_-]*(年度|年|第一季度|一季度|一季|第三季度|三季度|三季|半年度|半年)(?:财务)?(?:报告|报)", compact)
     if not match:
         return None
     suffix = {
@@ -50,11 +67,16 @@ def match_filename_reporting_date(text: str) -> str | None:
     return f"{match.group(1)}-{suffix[match.group(2)]}"
 
 def match_title_reporting_date(text: str) -> str | None:
-    """Read a report period from title text, allowing whitespace and Markdown bold."""
+    """Read the main cover title's report period, allowing headers before it."""
     compact = re.sub(r"[\s*]+", "", text)
-    match = re.search(r"(?<!\d)(20\d{2})年(年度|第一季度|第三季度|半年度)报告", compact)
-    if not match:
+    matches = list(re.finditer(
+        r"(?<!\d)(20\d{2})年(年度|第一季度|第三季度|半年度)报告", compact
+    ))
+    if not matches:
         return None
+    # PDF text often starts with a running header that contains an obsolete
+    # reporting period, followed by the actual report title on the cover.
+    match = matches[-1]
     suffix = {
         "年度": "12-31", "第一季度": "03-31", "第三季度": "09-30", "半年度": "06-30",
     }
@@ -74,7 +96,7 @@ def extract_report_identifiers(text: str) -> tuple[str, str]:
         if not in_balance_sheet:
             in_balance_sheet = is_balance_sheet_title(line)
         elif not reporting_date:
-            dates = match_dates(line)
+            dates = match_reporting_dates(line)
             if dates and dates.count(dates[0]) >= 1:
                 reporting_date = dates[0]
         if stock_code and reporting_date:

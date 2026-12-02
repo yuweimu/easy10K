@@ -142,7 +142,7 @@ def locate_source(record, item_id, path, cache_dir):
     top, bottom = max(0, bbox[1] - 0.08), min(1, bbox[3] + 0.08)
     return {"pdf_hash": record["pdf_hash"], "page_number": row["page_number"], "bbox": bbox,
             "excerpt_top": top, "excerpt_bottom": bottom, "amount_unit": unit,
-            "statement_amount": str(target), "report_creation_time": record["report_creation_time"]}
+            "statement_amount": str(target), "pdf_creation_date": record["pdf_creation_date"]}
 
 
 def warm_statement_previews(result):
