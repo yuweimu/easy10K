@@ -54,6 +54,10 @@ STATEMENTS = {
     "中期合并现金流量表": "cash_flow_statement",
 }
 STATEMENT_FIELDS = tuple(dict.fromkeys(STATEMENTS.values()))
+AMOUNT_UNIT_PATTERN = re.compile(
+    r"(?<!编制)(?:金额)?单位(?:[：:]?\s*(?:均为|为))?\s*"
+    r"[：:]?\s*(?:人民币\s*)?(百万元|亿元|万元|千元|元)"
+)
 
 # This report's balance-sheet table date detector picks up the audit/sign-off
 # date (2017-03-16) instead of the reporting period (2016-12-31).
@@ -71,6 +75,9 @@ STATEMENT_LOOKAHEAD_LINES = 64
 BALANCE_SHEET_TITLE_ANCHORS = {
     "货币资金", "结算备付金", "拆出资金", "交易性金融资产",
     "衍生金融资产", "应收票据", "应收账款", "存放同业款项",
+    # 2018 financial statements combine these standard balance-sheet rows.
+    "以公允价值计量且其变动计入当期损益的金融资产",
+    "应收票据及应收账款",
 }
 PERIOD_END = r"截至20\d{2}年\d{1,2}月\d{1,2}日止(?:\d{1,2}|[一二三四五六七八九十两]{1,3})个月期间"
 QUARTER_PERIOD = r"20\d{2}年第?[一二三四1-4]季度"
@@ -90,7 +97,7 @@ HEADING = re.compile(
     r"(?:资产负债表|(?:年初[到至]报告期末)?利润表|"
     r"(?:年初[到至]报告期末)?现金流量表|所有者权益变动表|股东权益变动表)|"
     r"资产负债表|利润表|现金流量表))"
-    r"(?:[（(]未经审计[）)])?(?:[（(]续[）)])?$"
+    r"(?:[（(]资产[）)])?(?:[（(]未经审计[）)])?(?:[（(]续[）)])?$"
 )
 
 
@@ -502,11 +509,7 @@ class Statement:
         # PDF text extraction can concatenate the caption and the whole table
         # into one line. Keep only caption values, never that complete line.
         captions = match_reporting_dates(self.text)
-        captions.extend(re.findall(
-            r"(?<!编制)(?:金额)?单位(?:[：:]?\s*(?:均为|为))?\s*"
-            r"[：:]?\s*(?:人民币\s*)?(?:百万元|亿元|万元|千元|元)",
-            self.text,
-        ))
+        captions.extend(match.group(0) for match in AMOUNT_UNIT_PATTERN.finditer(self.text))
         caption = "\n".join(dict.fromkeys(captions))
         parts = [f"# {self.title}", caption if self.rows else self.text.strip()]
         if self.rows:
@@ -764,6 +767,47 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             relaxed_data = [(table, table.extract()) for table in relaxed_tables.tables]
             table_data = _recover_blank_table_rows(
                 STATEMENTS[active.title], table_data, relaxed_data)
+        # Some older reports split the balance sheet into separate asset and
+        # liability/equity pages, with only vertical rules between columns. The
+        # strict line detector sees each page as two giant rows; recover actual
+        # data rows from text positions while keeping the strict table's header.
+        if (STATEMENTS[active.title] == "balance_sheet"
+                and sum(len(rows) for _, rows in table_data) <= 4):
+            item_names = {
+                re.sub(r"\s+", "", name)
+                for name in _statement_item_names("balance_sheet")
+            }
+            text_tables = page.find_tables(clip=table_clip, strategy="text")
+            candidates = []
+            for candidate in text_tables.tables:
+                extracted = candidate.extract()
+                item_rows = []
+                for source_row, cells in zip(candidate.rows, extracted):
+                    if not (top <= source_row.bbox[1] < bottom):
+                        continue
+                    label = re.sub(r"\s+", "", (cells[0] or "")) if cells else ""
+                    is_header = any("附注" in cell for cell in cells[1:]) or any(
+                        re.search(r"20\d{2}年", cell) for cell in cells[1:]
+                    )
+                    if label and label in item_names and not is_header:
+                        item_rows.append((source_row, cells))
+                if len(item_rows) >= 10:
+                    candidates.append((candidate, item_rows))
+            if candidates:
+                text_table, item_rows = max(candidates, key=lambda entry: len(entry[1]))
+                header_row = next(
+                    ((table.rows[0], rows[0]) for table, rows in table_data
+                     if rows and table.rows),
+                    None,
+                )
+                recovered_rows = ([header_row] if header_row else []) + item_rows
+                table_data = [(
+                    SimpleNamespace(
+                        rows=[row for row, _ in recovered_rows],
+                        bbox=text_table.bbox,
+                    ),
+                    [cells for _, cells in recovered_rows],
+                )]
     marker = {
         "cash_flow_statement": r"[期年]末现金及现金等价物余额",
         "income_statement": "稀释每股收益",
@@ -880,6 +924,19 @@ def extract_report(pdf_path: str | Path) -> ReportExtraction:
                 active = _start_statement(result, active, title)
                 top = bbox[3]
             active = _collect_statement_region(page, page_number, lines, active, result, top, page.rect.height)
+    # Some reports omit the currency unit from the income statement or cash
+    # flow statement even though it is stated on the balance sheet. Inherit
+    # it only when that statement has no unit of its own.
+    balance_sheet = result.balance_sheet
+    balance_sheet_unit = (
+        AMOUNT_UNIT_PATTERN.search(balance_sheet.text)
+        if balance_sheet is not None else None
+    )
+    if balance_sheet_unit:
+        for statement_name in ("income_statement", "cash_flow_statement"):
+            statement = getattr(result, statement_name)
+            if statement is not None and not AMOUNT_UNIT_PATTERN.search(statement.text):
+                statement.text += "\n" + balance_sheet_unit.group(0)
     _reconcile_income_tax_benefit(result.income_statement)
     result.balance_sheet_reporting_date = (
         result.balance_sheet_table_reporting_date or result.balance_sheet_reporting_date

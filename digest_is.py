@@ -146,6 +146,14 @@ SOURCE_EQUATION_EXCEPTIONS = {
         ("children_sum", OPERATING_COST_ID),
         ("operating_profit", OPERATING_PROFIT_ID),
     },
+    # This source reports zero consolidated OCI while attributing 14,066,443.87
+    # to the parent, which also makes the printed comprehensive-income
+    # ownership rows differ from their total by the same amount. Preserve the
+    # source values and skip only these two ownership subtotals.
+    "815389a6e925523a3fb5b7c13af0b99b": {
+        ("children_sum", OTHER_COMPREHENSIVE_TOTAL_ID),
+        ("children_sum", COMPREHENSIVE_INCOME_ID),
+    },
 }
 
 
@@ -276,11 +284,12 @@ def accounting_equations(state, result):
             if parent == INVESTMENT_INCOME_ID and 4401 in children:
                 continue
             # Some reports provide a nonzero OCI subtotal while all of its
-            # ownership-level child rows are blank or zero. In that layout,
-            # zero placeholders do not represent the reported subtotal, so
-            # leave the OCI reconciliation unchecked for item 57 and its
-            # controlling-owner subtotal (5701).
-            if (parent in (OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID)
+            # component rows are blank or zero. In that layout, zero
+            # placeholders do not represent the reported subtotal, so leave
+            # the affected OCI reconciliation unchecked.
+            if (parent in (OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID,
+                           OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
+                           OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID)
                     and all((values.get(item_id) or Decimal(0)) == 0 for item_id in children)):
                 continue
             if parent == OPERATING_REVENUE_ID and derive_zero_revenue:
@@ -448,7 +457,9 @@ def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
                  relative_tolerance=Decimal("0.00001")):
     return check_statement(row, chart, "income_statement", REQUIRED_IDS, accounting_equations,
                            absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
-                           required_numeric_ids=REQUIRED_IDS)
+                           required_numeric_ids=REQUIRED_IDS,
+                           source_equation_exceptions=SOURCE_EQUATION_EXCEPTIONS.get(
+                               row["pdf_hash"], ()))
 
 
 def main(argv=None):

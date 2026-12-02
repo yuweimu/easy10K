@@ -47,6 +47,7 @@
 		110139|发放贷款及垫款（1年内）|Non-current Assets Due within One Year
 		110139|发放贷款和垫款（1年内）|Non-current Assets Due within One Year
 		110150|其他流动资产|Other Current Assets
+		110153|代理业务资产|Agency Assets
 	1101|流动资产合计|Total Current Assets
 
 	1102|非流动资产|Non-current Assets
@@ -103,6 +104,7 @@
 		210126|吸收存款|Customer Deposits
 		210125|代理买卖证券款|Funds from Brokerage Services
 		210127|代理承销证券款|Funds from Underwriting Services
+		210129|代理业务负债|Agency Liabilities
 		210131|应付职工薪酬|Employee Benefits Payable
 		210133|应交税费|Taxes Payable
 		210135|其他应付款|Other Payables

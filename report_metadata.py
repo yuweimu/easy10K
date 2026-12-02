@@ -67,11 +67,16 @@ def match_filename_reporting_date(text: str) -> str | None:
     return f"{match.group(1)}-{suffix[match.group(2)]}"
 
 def match_title_reporting_date(text: str) -> str | None:
-    """Read a report period from title text, allowing whitespace and Markdown bold."""
+    """Read the main cover title's report period, allowing headers before it."""
     compact = re.sub(r"[\s*]+", "", text)
-    match = re.search(r"(?<!\d)(20\d{2})年(年度|第一季度|第三季度|半年度)报告", compact)
-    if not match:
+    matches = list(re.finditer(
+        r"(?<!\d)(20\d{2})年(年度|第一季度|第三季度|半年度)报告", compact
+    ))
+    if not matches:
         return None
+    # PDF text often starts with a running header that contains an obsolete
+    # reporting period, followed by the actual report title on the cover.
+    match = matches[-1]
     suffix = {
         "年度": "12-31", "第一季度": "03-31", "第三季度": "09-30", "半年度": "06-30",
     }

@@ -529,6 +529,8 @@ class LineItemStorage:
         if statement not in STATEMENT_DIGESTION:
             raise ValueError("Unsupported statement")
         fields = ("pdf_hash", statement, "stock_code", "reporting_date", "pdf_creation_date")
+        if statement != "balance_sheet":
+            fields += ("fallback_balance_sheet",)
         stages = EX_STATEMENT_DIGESTION if ex else STATEMENT_DIGESTION
         stage = stages[statement][2] if retry else stages[statement][0]
         conditions = ["pdf_hash = %s" if pdf_hash is not None else "digestion_stage = %s"]
@@ -536,8 +538,13 @@ class LineItemStorage:
         if stock_code:
             conditions.append("stock_code = %s")
             parameters.append(stock_code)
+        balance_sheet_column = "balance_sheet_ex" if ex else "balance_sheet"
+        fallback_column = (
+            f", {balance_sheet_column} AS fallback_balance_sheet"
+            if statement != "balance_sheet" else ""
+        )
         with self._connect().cursor() as cursor:
-            cursor.execute("SELECT pdf_hash, " + (f"{statement}_ex AS {statement}" if ex else statement) + ", stock_code, reporting_date, pdf_creation_date FROM report_digestion WHERE "
+            cursor.execute("SELECT pdf_hash, " + (f"{statement}_ex AS {statement}" if ex else statement) + ", stock_code, reporting_date, pdf_creation_date" + fallback_column + " FROM report_digestion WHERE "
                            + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 

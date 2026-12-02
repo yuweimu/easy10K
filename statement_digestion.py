@@ -816,12 +816,18 @@ def validate_fuzzy_matches(state, validation_context, equation_builder,
 
 def check_statement(row, chart, statement, required_ids, equation_builder, *,
                     absolute_tolerance=Decimal("0.01"), relative_tolerance=Decimal("0.0001"),
-                    required_numeric_ids=(), required_item_exceptions=()):
+                    required_numeric_ids=(), required_item_exceptions=(),
+                    source_equation_exceptions=()):
     result = {"pdf_hash": row["pdf_hash"], "statement": statement, "passed": False, "issues": [],
               "checks": [], "unmapped_rows": [], "items": [],
               "tolerance": {"absolute_statement_units": str(absolute_tolerance), "relative": str(relative_tolerance)},
               "_stock_code": row.get("stock_code")}
-    markdown, multiplier = check_report_metadata({**row, "balance_sheet": row.get(statement)}, result)
+    metadata_row = {**row, "balance_sheet": row.get(statement)}
+    if statement != "balance_sheet":
+        metadata_row["fallback_balance_sheet"] = (
+            row.get("fallback_balance_sheet") or row.get("balance_sheet")
+        )
+    markdown, multiplier = check_report_metadata(metadata_row, result)
     result["issues"] = [issue.replace("balance_sheet", statement) for issue in result["issues"]]
     if row.get("stock_code") and not re.fullmatch(r"\d{6}", str(row["stock_code"])):
         result["issues"].append("Invalid stock_code")
@@ -844,6 +850,16 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
     fuzzy_matches = validate_fuzzy_matches(
         state, result, equation_builder, absolute_tolerance, relative_tolerance)
     equations = equation_builder(state, result)
+    excluded_equations = set(source_equation_exceptions)
+    if excluded_equations:
+        equations = [equation for equation in equations
+                     if (equation.name, equation.target) not in excluded_equations]
+        result["checks"].append({"check": "source_report_equation_exception",
+                                 "pdf_hash": row["pdf_hash"],
+                                 "excluded_equations": [
+                                     {"check": name, "item_id": item_id}
+                                     for name, item_id in sorted(excluded_equations)],
+                                 "passed": True})
     if fuzzy_matches:
         result["fuzzy_matches"] = fuzzy_matches
     result["unmapped_rows"] = state.unmapped_rows

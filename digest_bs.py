@@ -44,6 +44,13 @@ OPTIONAL_FINANCIAL_INSTITUTION_ROWS = {
     "同业及其他金融机构存放款项", "吸收存款",
 }
 OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {110242}}
+# This source balance sheet does not report parent-attributable equity.
+SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
+    "4d52afa4c44497c6451ae48f4634bd87": {EQUITY_TOTAL_ID},
+    "ac940a3433e0ef6771589f08d7acf1cd": {EQUITY_TOTAL_ID},
+    "90f61a3ae89442dad31f151b1e216306": {EQUITY_TOTAL_ID},
+    "44159b9acd7458d94fed3aa18bc59196": {EQUITY_TOTAL_ID},
+}
 # The source report prints fixed assets high enough that its non-current-asset
 # detail exceeds the reported subtotal, while the total-assets equation still
 # reconciles. Preserve the source amounts and exempt only this subtotal check.
@@ -126,10 +133,20 @@ def check_report_metadata(row: dict, result: dict) -> tuple[str, int | None]:
         except ValueError:
             issues.append("Invalid reporting_date")
     compact = clean_cell(markdown)
-    units = set(re.findall(
-        r"(?:金额)?单位(?:[：:]?(?:均为|为))?[：:（(]?(?:人民币)?(百万元|亿元|万元|千元|元)",
-        compact,
-    ))
+    unit_pattern = (
+        r"(?:金额)?单位(?:[：:]?(?:均为|为))?[：:（(]?(?:人民币)?"
+        r"(百万元|亿元|万元|千元|元)"
+    )
+    units = set(re.findall(unit_pattern, compact))
+    # Income and cash-flow statements sometimes omit their unit even though
+    # the balance sheet gives it. Reuse that unit only when this statement
+    # has no unit caption of its own.
+    if not units and row.get("fallback_balance_sheet"):
+        fallback_units = set(re.findall(
+            unit_pattern, clean_cell(row["fallback_balance_sheet"])
+        ))
+        if len(fallback_units) == 1:
+            units = fallback_units
     multiplier = UNITS[next(iter(units))] if len(units) == 1 else None
     result["amount_unit"] = next(iter(units)) if len(units) == 1 else None
     if multiplier is None:
@@ -472,7 +489,8 @@ def resolve_shifted_amounts(state: ParsedBalanceSheet, absolute_tolerance: Decim
 
 
 def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], result: dict,
-                         stock_code: str | None = None) -> None:
+                         stock_code: str | None = None,
+                         source_exceptions=()) -> None:
     """Summarize the required nonzero checks and record any failures."""
     issues, checks = result["issues"], result["checks"]
     failed_required_ids = []
@@ -484,7 +502,12 @@ def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], res
                              if item_id not in {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID,
                                                 CURRENT_LIABILITIES_ID, OTHER_RECEIVABLES_ID})
     optional_ids = OPTIONAL_REQUIRED_ITEMS_BY_STOCK.get(str(stock_code), set())
+    optional_ids = optional_ids | set(source_exceptions)
     required_ids = tuple(item_id for item_id in required_ids if item_id not in optional_ids)
+    if source_exceptions:
+        checks.append({"check": "source_report_required_item_exception",
+                       "pdf_hash": result["pdf_hash"],
+                       "excluded_item_ids": sorted(source_exceptions), "passed": True})
     for item_id in required_ids:
         amount = parsed[item_id][1] if item_id in parsed else None
         if amount is None or amount == 0:
@@ -576,7 +599,9 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
         result["column_adjustments"] = adjustments
     if state.unmapped_rows:
         result["issues"].append(f"Unmapped balance-sheet rows: {len(state.unmapped_rows)}")
-    check_required_items(state.items, result, row.get("stock_code"))
+    check_required_items(
+        state.items, result, row.get("stock_code"),
+        SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()))
     check_parent_totals(row, state.items, result, absolute_tolerance, relative_tolerance)
     result["items"] = build_line_items(state.items, multiplier)
     result.pop("_bank_layout", None)
