@@ -27,7 +27,10 @@ def match_stock_code(line: str) -> str | None:
 
 def is_balance_sheet_title(line: str) -> bool:
     title = re.sub(r"[ #_\*0-9,、]", "", line)
-    return "合并资产负债表" in title and len(title) < len("合并资产负债表") + 3
+    return (
+        "合并资产负债表" in title
+        and len(title) < len("合并资产负债表") + 3
+    ) or "合并及银行资产负债表" in title
 
 
 def match_dates(line: str) -> list[str]:
@@ -39,8 +42,12 @@ def match_dates(line: str) -> list[str]:
 
 def match_filename_reporting_date(text: str) -> str | None:
     """Read a report period from title text, allowing whitespace and Markdown bold."""
+    # Local report filenames often separate the year and period with an
+    # underscore, e.g. ``600436_2020年_第三季度报告``. Preserve underscores
+    # before the year (which separate it from the stock code), but allow one
+    # between the year and period.
     compact = re.sub(r"[\s*]+", "", text)
-    match = re.search(r"(?<!\d)(20\d{2})年?(年度|年|第一季度|一季度|一季|第三季度|三季度|三季|半年度|半年)(?:财务)?(?:报告|报)", compact)
+    match = re.search(r"(?<!\d)(20\d{2})年?[_-]*(年度|年|第一季度|一季度|一季|第三季度|三季度|三季|半年度|半年)(?:财务)?(?:报告|报)", compact)
     if not match:
         return None
     suffix = {

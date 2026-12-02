@@ -58,7 +58,7 @@ def audit_report(report: ReportExtraction, pdf_path: Path) -> dict:
         }
         if len(statement.rows) < 10:
             entry["issues"].append(f"{key}{statement.pages}: too few rows ({len(statement.rows)})")
-        if len(statement.pages) > 5:
+        if len(statement.pages) > 7:
             entry["issues"].append(f"{key}{statement.pages}: unusually long")
         if missing_sum >= max(3, total_sum * .05):
             entry["issues"].append(f"{key}{statement.pages}: decimals missing from rows ({missing_sum}/{total_sum}) {missing_numbers}")

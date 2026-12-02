@@ -752,6 +752,48 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     return rows, notes, checks
 
 
+def _add_missing_balance_sheet_subtotals(items: list[dict]) -> list[dict]:
+    """Calculate missing current/non-current asset subtotals for display."""
+    items_by_date: dict[str, dict[int, dict]] = {}
+    for item in items:
+        items_by_date.setdefault(str(item["reporting_date"]), {})[int(item["item_id"])] = item
+
+    calculated = list(items)
+    for reporting_date, period_items in items_by_date.items():
+        for parent_id in (1101, 1102, 2101, 2102):
+            if parent_id in period_items:
+                continue
+            child_ids = [
+                item_id for item_id in period_items
+                if str(item_id).startswith(str(parent_id))
+                and len(str(item_id)) == len(str(parent_id)) + 2
+            ]
+            # 110110 is a legacy aggregate for notes and accounts receivable;
+            # do not count its component rows again when both forms exist.
+            if parent_id == 1101 and 110110 in child_ids:
+                child_ids = [item_id for item_id in child_ids if item_id not in {110111, 110113}]
+            if parent_id == 2101 and 210108 in child_ids and 210107 in child_ids:
+                child_ids.remove(210108)
+            amounts = []
+            for item_id in child_ids:
+                amount = period_items[item_id].get("amount")
+                if amount is None or str(amount).strip() == "":
+                    continue
+                try:
+                    amounts.append(Decimal(str(amount)))
+                except (InvalidOperation, TypeError, ValueError):
+                    continue
+            if not amounts:
+                continue
+            calculated.append({
+                **period_items[child_ids[0]],
+                "item_id": parent_id,
+                "amount": sum(amounts, Decimal(0)),
+                "reporting_date": reporting_date,
+            })
+    return calculated
+
+
 @app.get("/stocks/{stock_code}/{statement_slug}", response_class=HTMLResponse)
 def get_public_statement_page(
     stock_code: str,
@@ -776,7 +818,12 @@ def get_public_statement_page(
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
         try:
             sources = ("balance_sheet", "income_statement", "cash_flow_statement") if is_ratio else (statement,)
-            items = [row for source in sources for row in storage.get_statement_items(source, stock_code)]
+            items = []
+            for source in sources:
+                source_items = storage.get_statement_items(source, stock_code)
+                if source == "balance_sheet":
+                    source_items = _add_missing_balance_sheet_subtotals(source_items)
+                items.extend(source_items)
             directory = {entry["stock_code"]: entry for source in sources for entry in storage.get_statement_stock_codes(source)}
             available_stocks = list(directory.values())
             stock = next(
@@ -1729,7 +1776,9 @@ def get_balance_sheet_items(stock_code: str) -> list[dict]:
     logger.info(f"get_balance_sheet_items {stock_code}")
     try:
         with storage:
-            return storage.get_balance_sheet_items(stock_code)
+            return _add_missing_balance_sheet_subtotals(
+                storage.get_balance_sheet_items(stock_code)
+            )
     except Exception as exc:
         logger.warning(f"database connect error:{exc}")
         raise HTTPException(
@@ -1773,7 +1822,10 @@ def get_statement_items(statement: str, stock_code: str) -> list[dict]:
         if not storage.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
         try:
-            return storage.get_statement_items(statement, stock_code)
+            items = storage.get_statement_items(statement, stock_code)
+            if statement == "balance_sheet":
+                return _add_missing_balance_sheet_subtotals(items)
+            return items
         except Exception as exc:
             logger.warning("Unable to fetch statement items", exc_info=True)
             raise HTTPException(status_code=503, detail="Unable to fetch statement items") from exc

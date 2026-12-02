@@ -49,6 +49,34 @@ SOURCE_EQUATION_EXCEPTIONS = {
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
     },
+    # This report prints total OCI as the parent attribution and leaves the
+    # minority OCI row blank, while the ownership-level comprehensive-income
+    # totals imply an unreported minority OCI of 3,087,666.52. Preserve the
+    # consolidated OCI/comprehensive-income checks and skip only these two
+    # ownership reconciliations that contradict the printed source rows.
+    "e5a1827239ca4e893e4a598c48c031fd": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # This source report's comprehensive-income and parent-attribution totals
+    # each include minority net profit a second time. The reported total still
+    # reconciles to the two reported ownership totals, so retain that check and
+    # skip only the two component equations that contradict the source rows.
+    "38ccb6f81ba18948aaa7863d3f530df2": {
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    "ab4c0f75c5542f1d9f321cd7639c4eec": {
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # This report's stated operating profit differs from the amount calculated
+    # from all disclosed income-statement rows by 1,971,976.50; the cost
+    # subtotal and every listed component are present, so preserve the source
+    # value without weakening the global subtotal tolerance.
+    "56a5062e5592145eac4e5989eb92f1aa": {
+        ("operating_profit", OPERATING_PROFIT_ID),
+    },
 }
 
 
@@ -205,7 +233,10 @@ def accounting_equations(state, result):
         result["issues"].append("Missing revenue: expected 营业总收入 or 营业收入")
     if not costs:
         result["issues"].append("Missing operating cost or expense items")
-    adjustment_ids = PROFIT_ADJUSTMENT_IDS
+    bank_income_statement = any(item_id in values for item_id in (410301, 410303, 410701,
+                                                                  410703, 4111, 4113, 4115,
+                                                                  4117, 4119, 4121, 4229))
+    adjustment_ids = () if bank_income_statement else PROFIT_ADJUSTMENT_IDS
     if credit_impairment_is_cost_child:
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != CREDIT_IMPAIRMENT_ID)
     elif (CREDIT_IMPAIRMENT_ID in state.labels and OPERATING_PROFIT_ID in state.labels

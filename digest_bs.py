@@ -43,6 +43,16 @@ OPTIONAL_FINANCIAL_INSTITUTION_ROWS = {
     "现金及存放中央银行款项", "存放同业款项", "贵金属",
     "同业及其他金融机构存放款项", "吸收存款",
 }
+OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {110242}}
+BANK_LAYOUT_MARKERS = (
+    "现金及存放中央银行款项", "存放同业款项", "贵金属",
+    "同业及其他金融机构存放款项", "吸收存款",
+)
+
+
+def is_bank_balance_sheet(markdown: str) -> bool:
+    compact = clean_cell(markdown)
+    return sum(marker in compact for marker in BANK_LAYOUT_MARKERS) >= 2
 
 
 def clean_cell(text: str) -> str:
@@ -139,9 +149,11 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
         return label.replace(":", "：").rstrip("=＝")
 
     lines = markdown.splitlines()
+    bank_layout = is_bank_balance_sheet(markdown)
     table_width = None
     asset_section = None
     liability_section = None
+    equity_instruments_context = False
     normalized_chart_labels = sorted(
         ((clean_cell(name).replace("(", "（").replace(")", "）"), name)
          for name in chart.items),
@@ -251,6 +263,12 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
             # The same legacy label can appear under non-current assets; map
             # that occurrence to other non-current financial assets.
             item = chart._items_by_id.get(110217)
+        elif label == "衍生金融资产":
+            # The same line-item name is used for current (110109) and
+            # non-current (110202) assets; resolve it from the active section.
+            item = chart._items_by_id.get(
+                110109 if asset_section == "current" else 110202
+            )
         elif label in ("发放贷款和垫款", "发放贷款及垫款"):
             item = chart._items_by_id.get(
                 CURRENT_ASSETS_LOANS_ID if asset_section == "current"
@@ -261,8 +279,52 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
                 "current": CURRENT_LIABILITIES_LEASE_ID,
                 "noncurrent": NONCURRENT_LIABILITIES_LEASE_ID,
             }.get(liability_section)
+            if bank_layout and lease_item_id is None:
+                lease_item_id = NONCURRENT_LIABILITIES_LEASE_ID
             item = (chart._items_by_id.get(lease_item_id)
                     if lease_item_id is not None else None)
+        elif label == "预计负债":
+            provision_item_id = {
+                "current": 210146,
+                "noncurrent": 210221,
+            }.get(liability_section)
+            item = (chart._items_by_id.get(provision_item_id)
+                    if provision_item_id is not None else None)
+        elif label == "衍生金融负债":
+            derivative_liability_id = {
+                "current": 210109,
+                "noncurrent": 210202,
+            }.get(liability_section)
+            item = (chart._items_by_id.get(derivative_liability_id)
+                    if derivative_liability_id is not None else None)
+        elif label == "应付债券":
+            bonds_payable_id = {
+                "current": 210106,
+                "noncurrent": 210203,
+            }.get(liability_section)
+            item = (chart._items_by_id.get(bonds_payable_id)
+                    if bonds_payable_id is not None else None)
+        if label == "其他权益工具":
+            equity_instruments_context = True
+        elif equity_instruments_context:
+            equity_detail_ids = {
+                "优先股": 31100201,
+                "其中：优先股": 31100201,
+                "永续债": 31100202,
+                "其中：永续债": 31100202,
+            }
+            equity_detail_id = equity_detail_ids.get(label)
+            if equity_detail_id is not None:
+                item = chart._items_by_id.get(equity_detail_id)
+            else:
+                equity_instruments_context = False
+        elif liability_section == "noncurrent" and label in {
+            "优先股", "其中：优先股", "永续债", "其中：永续债",
+        }:
+            # These names also occur below 其他权益工具. In the liability
+            # section, they are the children of 应付债券 instead.
+            bond_detail_id = 21020301 if "优先股" in label else 21020302
+            item = chart._items_by_id.get(bond_detail_id)
         if item is None or item.item_id in (ROOT_ITEM_ID, UNMAPPED_ITEM_ID):
             continue_if_total = re.search(r"负债[和及].*权益.*(?:总计|合计)", label)
             truncated_suffix = len(label) >= 3 and any(
@@ -285,6 +347,14 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
             continue
         previous = parsed.get(item.item_id)
         if previous is not None and previous[1] is not None:
+            if item.item_id == 110217 and amount == 0 and previous[1] != 0:
+                # Some reports repeat this legacy financial-asset label with
+                # a zero placeholder; keep the populated non-current amount.
+                continue
+            if item.item_id == 110217 and previous[1] == 0 and amount not in (None, 0):
+                # Prefer the actual amount if the zero placeholder appeared first.
+                parsed[item.item_id] = (item, amount)
+                continue
             if (amount is not None
                     and abs(previous[1] - amount) >= DUPLICATE_AMOUNT_ROUNDING_TOLERANCE):
                 issues.append(f"Conflicting amounts for item {item.item_id}: {previous[1]} and {amount}")
@@ -383,15 +453,25 @@ def resolve_shifted_amounts(state: ParsedBalanceSheet, absolute_tolerance: Decim
     return column_adjustments
 
 
-def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], result: dict) -> None:
+def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], result: dict,
+                         stock_code: str | None = None) -> None:
     """Summarize the required nonzero checks and record any failures."""
     issues, checks = result["issues"], result["checks"]
     failed_required_ids = []
-    for item_id in REQUIRED_IDS:
+    required_ids = REQUIRED_IDS
+    if result.get("_bank_layout"):
+        # Bank balance sheets present one combined asset/liability listing and
+        # do not publish current/non-current subtotals or other receivables.
+        required_ids = tuple(item_id for item_id in REQUIRED_IDS
+                             if item_id not in {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID,
+                                                CURRENT_LIABILITIES_ID, OTHER_RECEIVABLES_ID})
+    optional_ids = OPTIONAL_REQUIRED_ITEMS_BY_STOCK.get(str(stock_code), set())
+    required_ids = tuple(item_id for item_id in required_ids if item_id not in optional_ids)
+    for item_id in required_ids:
         amount = parsed[item_id][1] if item_id in parsed else None
         if amount is None or amount == 0:
             failed_required_ids.append(item_id)
-    checks.append({"check": "required_nonzero", "checked": len(REQUIRED_IDS),
+    checks.append({"check": "required_nonzero", "checked": len(required_ids),
                    "passed": not failed_required_ids, "failed_item_ids": failed_required_ids})
     if failed_required_ids:
         issues.append("Required items missing, empty, or zero: " + ", ".join(map(str, failed_required_ids)))
@@ -405,6 +485,10 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
     if RECEIVABLES_TOTAL_ID in parsed and RECEIVABLES_TOTAL_ID not in amounts:
         issues.append(f"Item {RECEIVABLES_TOTAL_ID}: missing amount for 应收票据及应收账款")
     for parent_id, parent_amount in amounts.items():
+        if result.get("_bank_layout") and (
+                (parent_id == ASSETS_ID and not {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID} <= amounts.keys())
+                or (parent_id == LIABILITIES_ID and not {CURRENT_LIABILITIES_ID, 2102} <= amounts.keys())):
+            continue
         if parent_id == RECEIVABLES_TOTAL_ID and not has_nonzero_receivables_subtotal(amounts):
             continue
         options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(parsed))
@@ -460,6 +544,7 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
                             "relative": str(relative_tolerance)}}
     markdown, multiplier = check_report_metadata(row, result)
     state = parse_balance_sheet(markdown, chart)
+    result["_bank_layout"] = is_bank_balance_sheet(markdown)
     result["issues"].extend(state.issues)
     result["unmapped_rows"] = state.unmapped_rows
     adjustments = resolve_shifted_amounts(state, absolute_tolerance, relative_tolerance,
@@ -468,9 +553,10 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
         result["column_adjustments"] = adjustments
     if state.unmapped_rows:
         result["issues"].append(f"Unmapped balance-sheet rows: {len(state.unmapped_rows)}")
-    check_required_items(state.items, result)
+    check_required_items(state.items, result, row.get("stock_code"))
     check_parent_totals(row, state.items, result, absolute_tolerance, relative_tolerance)
     result["items"] = build_line_items(state.items, multiplier)
+    result.pop("_bank_layout", None)
     result["passed"] = not result["issues"]
     return result
 

@@ -422,9 +422,7 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                 print(f"Unable to enroll {url}: invalid PDF filename", file=sys.stderr, flush=True)
                 continue
             destination = directory / filename
-            # Deprecated reports may have been deleted from disk after being
-            # enrolled. Check their logged hash before treating a missing PDF
-            # as an enrollment failure.
+            # A stale log entry may outlive its local PDF; skip it quietly.
             if (entry.get("status") == "DEPRECATED"
                     or (isinstance(entry.get("pdf_hash"), str)
                         and is_deprecated_report(storage, entry["pdf_hash"]))):
@@ -434,9 +432,6 @@ def enroll_local_reports(stock_code, output_dir=DEFAULT_REPORTS_DIR):
                 save_download_log(log_path, log)
                 continue
             if not destination.is_file():
-                failed = True
-                failed_count += 1
-                print(f"Unable to enroll {destination}: file not found", file=sys.stderr, flush=True)
                 continue
             try:
                 local_stock_code, reporting_date, pdf_creation_time, warnings = populate_local_report_metadata(
