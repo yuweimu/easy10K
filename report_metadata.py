@@ -40,6 +40,16 @@ def match_dates(line: str) -> list[str]:
     ]
 
 
+def match_reporting_dates(line: str) -> list[str]:
+    """Return only quarter-end dates that can represent statement periods.
+
+    Dates such as an annual report's signature date are not reporting dates.
+    """
+    return [date for date in match_dates(line) if date.endswith((
+        "-03-31", "-06-30", "-09-30", "-12-31",
+    ))]
+
+
 def match_filename_reporting_date(text: str) -> str | None:
     """Read a report period from title text, allowing whitespace and Markdown bold."""
     # Local report filenames often separate the year and period with an
@@ -81,7 +91,7 @@ def extract_report_identifiers(text: str) -> tuple[str, str]:
         if not in_balance_sheet:
             in_balance_sheet = is_balance_sheet_title(line)
         elif not reporting_date:
-            dates = match_dates(line)
+            dates = match_reporting_dates(line)
             if dates and dates.count(dates[0]) >= 1:
                 reporting_date = dates[0]
         if stock_code and reporting_date:

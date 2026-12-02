@@ -20,7 +20,9 @@ from types import SimpleNamespace
 
 import pymupdf
 
-from report_metadata import match_dates, match_stock_code, match_title_reporting_date
+from report_metadata import (
+    match_dates, match_reporting_dates, match_stock_code, match_title_reporting_date,
+)
 from line_item_chart import LineItemChart
 from line_item_storage import LineItemStorage
 from exported_markdown import has_exported_markdown, markdown_source
@@ -113,12 +115,15 @@ def _statement_item_names(title: str) -> list[str]:
         prefixes = range(81, 88)
     else:
         return []
-    # Iterate by ID rather than canonical name: the chart can contain the
-    # same label under multiple parents (for example current and non-current
-    # lease liabilities). Extraction retains the section rows so digestion can
-    # resolve the matching ID from context.
-    return [item.name for item in LineItemChart()._items_by_id.values()
-            if int(str(item.item_id)[:2]) in prefixes]
+    chart = LineItemChart()
+    # Keep every item ID's canonical name for labels shared across contexts,
+    # and also include aliases that share an ID. Extraction retains section
+    # rows so digestion can resolve context-dependent names later.
+    names = [item.name for item in chart._items_by_id.values()
+             if int(str(item.item_id)[:2]) in prefixes]
+    names.extend(name for name, item in chart.items.items()
+                 if int(str(item.item_id)[:2]) in prefixes)
+    return list(dict.fromkeys(names))
 
 
 def normalize_item_name(label):
@@ -190,14 +195,28 @@ def _combine_split_item_names(
 
 
 def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[list[str]]:
-    """Merge label-only continuation rows into known statement item rows."""
-    names = {normalize_label(name) for name in _statement_item_names(statement)}
+    """Merge nonnumeric label fragments when they form a chart item."""
+    item_names = _statement_item_names(statement)
+    compact_label = lambda value: re.sub(r"\s+", "", normalize_label(value))
+    names = {compact_label(name) for name in item_names}
+    canonical_names = {}
+    for name in item_names:
+        canonical_names.setdefault(compact_label(name), name)
+    numeric_value = re.compile(
+        r"(?<![\w.])[-+−]?\(?\d[\d,]*(?:\.\d+)?\)?(?![\w.])"
+    )
 
-    def is_known_item(label: str) -> bool:
-        normalized = normalize_label(label)
+    def can_be_item_name(label: str) -> bool:
+        normalized = compact_label(label)
         return (normalized in names
+                or any(name.startswith(normalized) for name in names)
                 or statement == "balance_sheet"
                 and re.fullmatch(r"负债.{0,6}权益.{0,8}总计", normalized) is not None)
+
+    def is_nonnumeric_row(row: list[str]) -> bool:
+        if not row or not row[0]:
+            return False
+        return not any(numeric_value.search(cell or "") for cell in row[1:])
 
     combined = []
     index = 0
@@ -205,15 +224,25 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[li
         current = list(rows[index])
         if current and current[0]:
             label = current[0]
-            for end in range(index + 1, min(index + 4, len(rows))):
+            normalized = compact_label(label)
+            if normalized in canonical_names:
+                label = current[0] = canonical_names[normalized]
+            end = index + 1
+            # Wrapped labels can split into fragments longer than a few
+            # characters (e.g. ``4.现金流量套期`` + ``损益的有效部分``).
+            # Only join a nonnumeric following row when both the existing and
+            # combined labels remain prefixes of known chart items.
+            while (end < len(rows) and can_be_item_name(label)
+                   and is_nonnumeric_row(rows[end])):
                 continuation = rows[end]
-                if not continuation or any(cell for cell in continuation[1:]):
+                merged_label = label + continuation[0]
+                if not can_be_item_name(merged_label):
                     break
-                label += continuation[0]
-                if is_known_item(label):
-                    current[0] = label
-                    index = end
-                    break
+                normalized = compact_label(merged_label)
+                label = canonical_names.get(normalized, merged_label)
+                current[0] = label
+                index = end
+                end += 1
         combined.append(current)
         index += 1
     return combined
@@ -472,7 +501,7 @@ class Statement:
         self.text = re.sub(r"\s+", "", self.text)
         # PDF text extraction can concatenate the caption and the whole table
         # into one line. Keep only caption values, never that complete line.
-        captions = match_dates(self.text)
+        captions = match_reporting_dates(self.text)
         captions.extend(re.findall(
             r"(?<!编制)(?:金额)?单位(?:[：:]?\s*(?:均为|为))?\s*"
             r"[：:]?\s*(?:人民币\s*)?(?:百万元|亿元|万元|千元|元)",
@@ -501,6 +530,7 @@ class ReportExtraction:
     cash_flow_statement: Statement | None = None
     title_reporting_date: str = ""
     balance_sheet_reporting_date: str = ""
+    balance_sheet_table_reporting_date: str = ""
     reporting_dates_match: bool | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -629,10 +659,6 @@ def _find_page_boundaries(document, page_number: int, lines, result: ReportExtra
             boundaries.append((bbox, title))
             current_statement = STATEMENTS.get(title)
             statement_end_seen = False
-            if STATEMENTS.get(title) == "balance_sheet" and not result.balance_sheet_reporting_date:
-                dates = match_dates(text)
-                if dates:
-                    result.balance_sheet_reporting_date = dates[0]
     return boundaries, next_page_lines
 
 
@@ -648,6 +674,22 @@ def _statement_ending(marker: str | None, lines, top: float, bottom: float, tabl
                 if ending is None or row.bbox[1] <= ending <= row.bbox[3]:
                     ending = row.bbox[3]
     return ending
+
+
+def _balance_sheet_caption_date(table_data) -> str | None:
+    """Return the current-period date from a balance-sheet table header row."""
+    for _, rows in table_data:
+        for cells in rows[:8]:
+            if not cells:
+                continue
+            first_cell = re.sub(r"\s+", "", cells[0] or "")
+            if "项目" not in first_cell and "报表项目" not in first_cell:
+                continue
+            for cell in cells:
+                dates = match_reporting_dates(cell or "")
+                if dates:
+                    return dates[0]
+    return None
 
 
 def _recover_blank_table_rows(statement: str, strict_data, relaxed_data):
@@ -746,9 +788,12 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         active.pages.append(page_number)
     active.text += text + "\n"
     if STATEMENTS[active.title] == "balance_sheet" and not result.balance_sheet_reporting_date:
-        dates = match_dates(text)
+        dates = match_reporting_dates(text)
         if dates:
             result.balance_sheet_reporting_date = dates[0]
+    if (STATEMENTS[active.title] == "balance_sheet"
+            and not result.balance_sheet_table_reporting_date):
+        result.balance_sheet_table_reporting_date = _balance_sheet_caption_date(region_table_data) or ""
     for table, extracted in table_data:
         for source_row, cells in zip(table.rows, extracted):
             if (top <= source_row.bbox[1] < bottom
@@ -805,6 +850,7 @@ def _start_statement(result: ReportExtraction, active: Statement | None, title: 
         setattr(result, name, statement)
         if name == "balance_sheet":
             result.balance_sheet_reporting_date = ""
+            result.balance_sheet_table_reporting_date = ""
         return statement
     return None
 
@@ -835,6 +881,9 @@ def extract_report(pdf_path: str | Path) -> ReportExtraction:
                 top = bbox[3]
             active = _collect_statement_region(page, page_number, lines, active, result, top, page.rect.height)
     _reconcile_income_tax_benefit(result.income_statement)
+    result.balance_sheet_reporting_date = (
+        result.balance_sheet_table_reporting_date or result.balance_sheet_reporting_date
+    )
     result.reporting_date = result.balance_sheet_reporting_date or result.title_reporting_date
     if result.balance_sheet_reporting_date and result.title_reporting_date:
         result.reporting_dates_match = result.balance_sheet_reporting_date == result.title_reporting_date

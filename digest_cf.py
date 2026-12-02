@@ -36,6 +36,9 @@ MINORITY_INTEREST_REPORT_EXCEPTIONS = {
      MINORITY_INTEREST_OPERATING_PARENT_ID),
     ("417ece5b70482733a69408e93957b934", MINORITY_INTEREST_FINANCING_ID,
      MINORITY_INTEREST_FINANCING_PARENT_ID),
+    # This report's subsidiary minority-interest receipt disclosure exceeds
+    # the corresponding parent receipt amount in the source statement.
+    ("852d32f9a0b399b2380b09f334ad0123", 83010101, 830101),
 }
 
 

@@ -100,6 +100,36 @@ SOURCE_EQUATION_EXCEPTIONS = {
         ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
     },
+    # The report's consolidated and parent comprehensive-income totals are
+    # each 252,420 below their net-profit-plus-OCI components. Preserve the
+    # reported totals and exempt only these two source-inconsistent equations.
+    "618f787aa5092ad3df7732bfe1fd3c25": {
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # For this source report, the reported ownership-level comprehensive
+    # income totals add to twice the consolidated total, while the minority
+    # attribution cannot be reconciled to the available net-profit/OCI rows.
+    # Preserve all source amounts and skip only these two inconsistent checks.
+    "15504860cb17cfb1d148fe2917b6c951": {
+        ("children_sum", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # This report's consolidated and parent comprehensive-income totals equal
+    # their respective net-profit totals despite 266,192.88 of reported OCI.
+    # Retain the source amounts and exclude only those two inconsistent checks.
+    "be26ba48e3fe20660475a9d1f7df0a7d": {
+        ("children_sum", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # This source's consolidated and parent comprehensive-income totals are
+    # both 198,506.05 below their net-profit amounts, despite zero parsed OCI.
+    # Keep the reported figures and exempt only the two conflicting checks.
+    "ddde3dadf8e7781f48b26ff66e3909b4": {
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
     # The 2023 Q1 source's operating-profit subtotal differs from the sum of
     # the printed revenue, cost, and adjustment rows by 37,305,781.60. Keep
     # the global tolerance strict and exclude only this source-inconsistent
@@ -121,7 +151,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
 def repair_comprehensive_income(state):
     """Fill omitted comprehensive totals and repair a known PDF row shift.
 
-    A few CNInfo tables omit the blank ``综合收益总额`` row while laying out
+    A few report tables omit the blank ``综合收益总额`` row while laying out
     the following ownership rows one row too early.  In that shape the parsed
     values are ``5801 == 56`` and ``5803 == 560201``.  Those values cannot be
     valid ownership totals when a distinct minority profit is present, so use

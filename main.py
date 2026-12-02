@@ -956,33 +956,35 @@ def get_public_statement_page(
         </nav>
       </div>
 
-        <form class="stock-search" id="stock-search" role="search">
-          <input id="stock-search-code" name="stock_code" type="search" autocomplete="off" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" placeholder="{'股票代码' if language == 'zh' else 'Stock code'}" aria-label="{'搜索股票代码' if language == 'zh' else 'Search stock code'}" aria-controls="stock-search-suggestions" aria-expanded="false" required>
-          <button type="submit" aria-label="{'搜索' if language == 'zh' else 'Search'}" title="{'搜索' if language == 'zh' else 'Search'}">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          </button>
-          <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" hidden>{stock_search_options}</div>
-        </form>
   </div></header>
   <main>
     <header class="report-heading">
       <div><div class="company">{escape(stock_name)} <span class="ticker">{escape(stock_code)}</span></div>
         <h1>{escape(stock_name)} <span class="heading-stock-code">({escape(stock_code)})</span> {escape(localized_title)}</h1>
       </div>
-      <div class="coverage" style="--range-max: {max(0, len(dates) - 1)}">
-        <div class="coverage-heading"><span>{'报告期范围' if language == 'zh' else 'Reporting range'}</span><strong class="range-output">{escape(dates[-1])} – {escape(dates[0])}</strong></div>
-        <div class="range-slider" role="group" aria-label="{'选择报告期范围' if language == 'zh' else 'Select reporting date range'}">
-          <div class="range-track"><span></span></div>
-          <input class="range-input range-start" type="range" min="0" max="{max(0, len(dates) - 1)}" value="0" aria-label="{'开始报告期' if language == 'zh' else 'Start reporting date'}">
-          <input class="range-input range-end" type="range" min="0" max="{max(0, len(dates) - 1)}" value="{max(0, len(dates) - 1)}" aria-label="{'结束报告期' if language == 'zh' else 'End reporting date'}">
-        </div>
-        <div class="range-endpoints"><span>{escape(dates[-1])}</span><span>{escape(dates[0])}</span></div>
-      </div>
+      <form class="stock-search report-stock-search" id="stock-search" role="search">
+        <input id="stock-search-code" name="stock_code" type="search" autocomplete="off" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" placeholder="{'股票代码' if language == 'zh' else 'Stock code'}" aria-label="{'搜索股票代码' if language == 'zh' else 'Search stock code'}" aria-controls="stock-search-suggestions" aria-expanded="false" required>
+        <button type="submit" aria-label="{'搜索' if language == 'zh' else 'Search'}" title="{'搜索' if language == 'zh' else 'Search'}">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" hidden>{stock_search_options}</div>
+      </form>
     </header>
   <div class="statement-navigation">
     <nav class="statement-tabs" aria-label="{escape(statement_tabs_label)}">{statement_tab_links}</nav>
     <div class="filter-row">
-      <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
+      <div class="period-range-controls">
+        <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
+        <div class="coverage" style="--range-max: {max(0, len(dates) - 1)}">
+          <div class="range-slider" role="group" aria-label="{'选择报告期范围' if language == 'zh' else 'Select reporting date range'}">
+            <div class="range-track"><span></span></div>
+            <input class="range-input range-start" type="range" min="0" max="{max(0, len(dates) - 1)}" value="0" aria-label="{'开始报告期' if language == 'zh' else 'Start reporting date'}">
+            <input class="range-input range-end" type="range" min="0" max="{max(0, len(dates) - 1)}" value="{max(0, len(dates) - 1)}" aria-label="{'结束报告期' if language == 'zh' else 'End reporting date'}">
+            <span class="range-selected-label range-start-label"></span>
+            <span class="range-selected-label range-end-label"></span>
+          </div>
+        </div>
+      </div>
       <div class="report-tools" {'hidden' if is_ratio else ''}>
         <label class="amount-unit-control" for="amount-unit"><span>{escape(amount_unit_label)}</span>
           <select id="amount-unit">{amount_unit_options}</select>
@@ -1018,7 +1020,8 @@ def get_public_statement_page(
   const periodButtons = document.querySelectorAll('.period-filters button');
   const rangeStartInput = document.querySelector('.range-start');
   const rangeEndInput = document.querySelector('.range-end');
-  const rangeOutput = document.querySelector('.range-output');
+  const rangeStartLabel = document.querySelector('.range-start-label');
+  const rangeEndLabel = document.querySelector('.range-end-label');
   const rangeTrack = document.querySelector('.range-track span');
   let activePeriodEnding = '';
   const itemRows = document.querySelectorAll('[data-item-id]');
@@ -1116,6 +1119,15 @@ def get_public_statement_page(
       column.style.width = `${{dateColumnWidth}}px`;
     }});
   }}
+  function positionRangeLabels(startIndex, endIndex) {{
+    const lastIndex = Math.max(1, datesAscending.length - 1);
+    const sliderWidth = rangeStartLabel.parentElement.clientWidth;
+    const position = (index) => `${{8 + index / lastIndex * Math.max(0, sliderWidth - 16)}}px`;
+    rangeStartLabel.style.left = position(startIndex);
+    rangeEndLabel.style.left = position(endIndex);
+    rangeStartLabel.style.transform = startIndex === 0 ? 'translateX(0)' : startIndex === datesAscending.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
+    rangeEndLabel.style.transform = endIndex === 0 ? 'translateX(0)' : endIndex === datesAscending.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
+  }}
   function renderPeriods(ending, movedHandle = null) {{
     activePeriodEnding = ending;
     let startIndex = Number(rangeStartInput.value);
@@ -1148,8 +1160,10 @@ def get_public_statement_page(
     }}
     const rangeStart = datesAscending[startIndex];
     const rangeEnd = datesAscending[endIndex];
-    rangeOutput.textContent = `${{rangeStart}} – ${{rangeEnd}}`;
     const lastIndex = Math.max(1, datesAscending.length - 1);
+    rangeStartLabel.textContent = rangeStart;
+    rangeEndLabel.textContent = rangeEnd;
+    positionRangeLabels(startIndex, endIndex);
     rangeTrack.style.left = `${{startIndex / lastIndex * 100}}%`;
     rangeTrack.style.right = `${{(datesAscending.length - 1 - endIndex) / lastIndex * 100}}%`;
     document.querySelectorAll('[data-reporting-date]').forEach((cell) => {{
@@ -1168,6 +1182,10 @@ def get_public_statement_page(
   }}
   function renderItemHierarchy() {{
     itemRows.forEach((row) => {{
+      if (row.classList.contains('ratio-row')) {{
+        row.hidden = false;
+        return;
+      }}
       const visibleAmountCells = Array.from(row.querySelectorAll('td.amount-column'))
         .filter((cell) => !cell.hidden);
       const allVisibleAmountsEmpty = visibleAmountCells.length > 0
@@ -1734,6 +1752,7 @@ def get_public_statement_page(
   renderAmounts();
   window.addEventListener('resize', () => {{
     resizeDateColumns();
+    positionRangeLabels(Number(rangeStartInput.value), Number(rangeEndInput.value));
   }});
 </script>
 </body></html>"""
