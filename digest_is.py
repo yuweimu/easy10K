@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from item_ids import (
     ASSET_DISPOSAL_INCOME_ID, ASSET_DISPOSAL_LOSS_ID, ASSET_IMPAIRMENT_LOSS_ID,
+    ASSET_IMPAIRMENT_TOTAL_ID,
     COMPREHENSIVE_INCOME_ID, COMPREHENSIVE_INCOME_NONCONTROLLING_ID,
     COMPREHENSIVE_INCOME_OWNERS_ID, CREDIT_IMPAIRMENT_ID, EXCHANGE_GAIN_LOSS_ID,
     FAIR_VALUE_CHANGE_ID, FINANCE_INCOME_DETAIL_ID, FINANCE_INCOME_ID,
@@ -350,6 +351,37 @@ def accounting_equations(state, result):
             (item_id, credit_coefficient if item_id == CREDIT_IMPAIRMENT_ID else coefficient)
             for item_id, coefficient in adjustments
         ]
+    impairment_ids = (ASSET_IMPAIRMENT_TOTAL_ID, ASSET_IMPAIRMENT_LOSS_ID)
+    for impairment_id in impairment_ids:
+        terms = [(revenue, 1), *costs, *adjustments]
+        if (OPERATING_PROFIT_ID not in values
+                or values.get(OPERATING_PROFIT_ID) is None
+                or values.get(impairment_id) is None):
+            continue
+        existing_coefficient = next(
+            (coefficient for item_id, coefficient in terms if item_id == impairment_id),
+            None,
+        )
+        if existing_coefficient != -1:
+            continue
+        base = sum(
+            (values.get(item_id, Decimal(0)) or Decimal(0)) * coefficient
+            for item_id, coefficient in terms if item_id != impairment_id
+        )
+        impairment_amount = values[impairment_id]
+        reported_profit = values[OPERATING_PROFIT_ID]
+        tolerance = max(Decimal("0.00001"), abs(reported_profit) * Decimal("0.00001"))
+        default_difference = abs(reported_profit - (base - impairment_amount))
+        alternate_difference = abs(reported_profit - (base + impairment_amount))
+        if default_difference > tolerance and alternate_difference <= tolerance:
+            costs = [
+                (item_id, 1 if item_id == impairment_id else coefficient)
+                for item_id, coefficient in costs
+            ]
+            adjustments = [
+                (item_id, 1 if item_id == impairment_id else coefficient)
+                for item_id, coefficient in adjustments
+            ]
     add("operating_profit", OPERATING_PROFIT_ID, [(revenue, 1), *costs, *adjustments], [revenue])
     non_operating_expense_coefficient = -1
     if (values.get(NON_OPERATING_EXPENSE_ID) is not None
