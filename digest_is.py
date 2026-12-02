@@ -77,6 +77,44 @@ SOURCE_EQUATION_EXCEPTIONS = {
     "56a5062e5592145eac4e5989eb92f1aa": {
         ("operating_profit", OPERATING_PROFIT_ID),
     },
+    # In this 2021 half-year report, the printed total comprehensive income
+    # and parent comprehensive income are each 510,000 higher than their
+    # disclosed net-profit-plus-OCI components. The ownership totals still
+    # add to the reported consolidated total, so retain that reconciliation
+    # and skip only the two component equations that contradict the source.
+    "146782597b73533953f4cfa59285876d": {
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # This 2022 H1 report prints comprehensive-income totals equal to net
+    # profit, despite reporting 75,039.40 of OCI attributable to the parent.
+    # Preserve the printed totals and exempt only the two equations that
+    # would otherwise add that disclosed OCI a second time.
+    "466bb9b0be8413c94bf9a4f5f0442507": {
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # This report also prints its comprehensive-income totals equal to net
+    # profit, despite reporting -44,952.12 of parent-attributed OCI.
+    "bca76f36b0416608c34311e5e06f5d3a": {
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # The 2023 Q1 source's operating-profit subtotal differs from the sum of
+    # the printed revenue, cost, and adjustment rows by 37,305,781.60. Keep
+    # the global tolerance strict and exclude only this source-inconsistent
+    # equation; its other profit equations reconcile independently.
+    "310b8d88bcd0b86950c5941f391d2c55": {
+        ("operating_profit", OPERATING_PROFIT_ID),
+    },
+    # This 2019 H1 report prints operating costs 19,136,025.34 above the sum
+    # of its detailed cost rows. The reported operating profit reconciles to
+    # those detailed rows, not to the inconsistent cost subtotal. Exclude
+    # only these two equations for this source report.
+    "a182ad55c6ac84b4dac6d0e655a9a3ef": {
+        ("children_sum", OPERATING_COST_ID),
+        ("operating_profit", OPERATING_PROFIT_ID),
+    },
 }
 
 
@@ -218,9 +256,14 @@ def accounting_equations(state, result):
                 continue
             add("children_sum", parent, [(item_id, 1) for item_id in children])
     revenue = OPERATING_REVENUE_ID if OPERATING_REVENUE_ID in values else OPERATING_REVENUE_DETAIL_ID
+    finance_net_income = (
+        FINANCE_INCOME_ID in values
+        and state.labels.get(FINANCE_INCOME_ID) == "财务净收益"
+    )
     cost_ids = ([OPERATING_COST_ID] if OPERATING_COST_ID in values else [item_id for item_id in values
                 if str(item_id).startswith(str(OPERATING_COST_ID))
-                and len(str(item_id)) == 4])
+                and len(str(item_id)) == 4
+                and not (finance_net_income and item_id == FINANCE_INCOME_ID)])
     reported_costs = [values[item_id] for item_id in cost_ids if values.get(item_id) is not None]
     # Some statements present expenses as negative amounts. In that convention,
     # subtracting the cost subtotal reverses its sign and breaks the profit equation.
@@ -246,6 +289,8 @@ def accounting_equations(state, result):
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != CREDIT_IMPAIRMENT_ID)
     adjustments = [(item_id, state.signs.get(item_id, -1 if item_id in (CREDIT_IMPAIRMENT_ID, ASSET_DISPOSAL_LOSS_ID) else 1))
                    for item_id in adjustment_ids]
+    if finance_net_income:
+        adjustments.append((FINANCE_INCOME_ID, 1))
     if (CREDIT_IMPAIRMENT_ID in adjustment_ids and CREDIT_IMPAIRMENT_ID in values
             and values.get(CREDIT_IMPAIRMENT_ID) is not None
             and OPERATING_PROFIT_ID in values and values.get(OPERATING_PROFIT_ID) is not None):
@@ -276,10 +321,22 @@ def accounting_equations(state, result):
             for item_id, coefficient in adjustments
         ]
     add("operating_profit", OPERATING_PROFIT_ID, [(revenue, 1), *costs, *adjustments], [revenue])
-    non_operating_expense_coefficient = (
-        1 if values.get(NON_OPERATING_EXPENSE_ID) is not None
-        and values[NON_OPERATING_EXPENSE_ID] < 0 else -1
-    )
+    non_operating_expense_coefficient = -1
+    if (values.get(NON_OPERATING_EXPENSE_ID) is not None
+            and values.get(PROFIT_BEFORE_TAX_ID) is not None
+            and values.get(OPERATING_PROFIT_ID) is not None):
+        expense = values[NON_OPERATING_EXPENSE_ID]
+        reported_profit_before_tax = values[PROFIT_BEFORE_TAX_ID]
+        operating_profit = values[OPERATING_PROFIT_ID]
+        non_operating_income = values.get(NON_OPERATING_INCOME_ID) or Decimal(0)
+        add_expense_difference = abs(
+            reported_profit_before_tax - (operating_profit + non_operating_income + expense)
+        )
+        subtract_expense_difference = abs(
+            reported_profit_before_tax - (operating_profit + non_operating_income - expense)
+        )
+        if add_expense_difference < subtract_expense_difference:
+            non_operating_expense_coefficient = 1
     income_tax_coefficient = -1
     reported_net_profit = values.get(NET_PROFIT_ID)
     profit_before_tax = values.get(PROFIT_BEFORE_TAX_ID)

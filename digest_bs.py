@@ -63,6 +63,18 @@ def clean_cell(text: str) -> str:
 def parse_amount(text: str) -> Decimal | None:
     value = clean_cell(text)
     value = re.sub(r"(?:<sup>\d+</sup>)+$", "", value, flags=re.I)
+    # OCR occasionally drops one or more thousands separators inside a
+    # grouped integer (for example, 3,747736847.46). If the digits following
+    # the first separator form complete three-digit groups, restore them.
+    malformed_grouped_integer = re.fullmatch(
+        r"([+-]?\d{1,3}),([0-9]{6,})(\.\d+)?", value
+    )
+    if malformed_grouped_integer:
+        leading, trailing, fractional = malformed_grouped_integer.groups()
+        if len(trailing) % 3 == 0:
+            value = leading + "," + ",".join(
+                trailing[index:index + 3] for index in range(0, len(trailing), 3)
+            ) + (fractional or "")
     # OCR can misread the thousands separator after a grouped amount as a
     # decimal point (for example, 24,553.431.07 -> 24,553,431.07).
     malformed_grouped_decimal = re.fullmatch(
