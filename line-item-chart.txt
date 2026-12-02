@@ -306,6 +306,7 @@
 		810129|存放中央银行和同业款项净减少额|Net Decrease in Deposits with the Central Bank and Other Banks
 		810131|拆出资金净减少额|Net Decrease in Funds Lent
 		810133|为交易目的而持有的金融资产净减少额|Net Decrease in Financial Assets Held for Trading
+		810135|收到的政府补助|Government Subsidies Received
 	8102|经营活动现金流出小计|Total Cash Outflows from Operating Activities
 		810201|购买商品、接受劳务支付的现金|Cash Paid for Goods and Services
 		810203|客户贷款及垫款净增加额|Net Increase in Loans and Advances to Customers
@@ -323,6 +324,7 @@
 		810225|卖出回购金融资产款净减少额|Net Decrease in Financial Assets Sold under Repurchase Agreements
 		810227|为交易目的而持有的金融资产净增加额|Net Increase in Financial Assets Held for Trading
 		810229|向中央银行借款净减少额|Net Decrease in Borrowings from the Central Bank
+		810231|向其他金融机构拆入资金净减少额|Net Decrease in Borrowings from Other Financial Institutions
 
 82|投资活动产生的现金流量净额|Net Cash from Investing Activities
 	8201|投资活动现金流入小计|Total Cash Inflows from Investing Activities

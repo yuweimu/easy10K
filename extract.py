@@ -144,6 +144,13 @@ def _combine_split_item_names(
     empty_amount = re.compile(r"^[-—–]+$")
     other_block = re.compile(r"^[一二三四五六七八九十\d、.．()（）\[\]【】\-－—–\s]+$")
     repeated_page_header = re.compile(r"(?:报告(?:全文)?|股份有限公司|集团有限公司)$")
+    amount_suffix = re.compile(
+        r"\s+[-+−]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)"
+        r"(?:\s+[-+−]?(?:\d[\d,]*(?:\.\d+)?|\.\d+))*\s*$"
+    )
+
+    def label_part(block: str) -> str:
+        return amount_suffix.sub("", block).strip()
 
     def is_separator(block: str) -> bool:
         compact = re.sub(r"\s+", "", block)
@@ -155,20 +162,26 @@ def _combine_split_item_names(
     index = 0
     while index < len(blocks):
         current = blocks[index].strip()
-        candidate = normalize_item_name(current)
-        if candidate and any(name.startswith(candidate) for name in names):
+        candidate = re.sub(r"\s+", "", normalize_item_name(label_part(current)))
+        if (candidate and candidate not in names
+                and any(name.startswith(candidate) for name in names)):
+            current = label_part(current)
             last_consumed = index
             for end in range(index + 1, min(index + 9, len(blocks))):
                 fragment = blocks[end].strip()
                 if is_separator(fragment):
                     continue
-                joined = current + fragment
-                normalized = normalize_item_name(joined)
-                if not any(name.startswith(normalized) for name in names):
+                joined = current + label_part(fragment)
+                normalized = re.sub(r"\s+", "", normalize_item_name(joined))
+                completed_name = next(
+                    (name for name in names if normalized.startswith(name)), None
+                )
+                if (completed_name is None
+                        and not any(name.startswith(normalized) for name in names)):
                     break
                 current = joined
                 last_consumed = end
-                if normalized in names:
+                if completed_name is not None or normalized in names:
                     break
             index = last_consumed
         combined.append(current)
@@ -254,6 +267,11 @@ def _has_ordered_statement_rows(blocks: list[str] | tuple[str, ...], title: str)
 
         if matching_names:
             row_order = max(name_order[name] for name in matching_names)
+            if "资产负债表" in title:
+                anchor = next((name for name in BALANCE_SHEET_TITLE_ANCHORS
+                               if item_block.startswith(name)), None)
+                if anchor:
+                    balance_sheet_anchor_items.add(anchor)
             if row_order < previous_order:
                 # Some financial institutions present an optional chart item
                 # earlier than its usual position. Keep the matches already
@@ -262,11 +280,6 @@ def _has_ordered_statement_rows(blocks: list[str] | tuple[str, ...], title: str)
                 previous_order = row_order
                 continue
             item_count += 1
-            if "资产负债表" in title:
-                anchor = next((name for name in BALANCE_SHEET_TITLE_ANCHORS
-                               if item_block.startswith(name)), None)
-                if anchor:
-                    balance_sheet_anchor_items.add(anchor)
             non_item_count = 0
             previous_order = row_order
             if (item_count >= minimum_item_count

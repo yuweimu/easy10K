@@ -136,9 +136,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
 
     aliases = {"归属于母公司所有者的净利润": NET_PROFIT_OWNERSHIP_CURRENT_ID,
                "营业税金及附加": 4217,
+               "财务净收益": 4225,
                "提取保险责任合同准备金净额": 4211,
                "归属于母公司所有者的其他综合收益的税后净额": OTHER_COMPREHENSIVE_INCOME_ID,
                "归属于母公司股东的其他综合收益的税后净额": OTHER_COMPREHENSIVE_INCOME_ID,
+               "归属母公司股东的其他综合收益的税后净额": OTHER_COMPREHENSIVE_INCOME_ID,
                "归属于母公司股东的综合收益总额": COMPREHENSIVE_INCOME_OWNERS_ID,
                "重新计算设定受益计划的变动额": 57010101,
                "应收款项融资信用减值准备": 57010307,
@@ -171,6 +173,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                "取得子公司及其他营业单位收到的现金净额": 820107,
                "处置子公司及其他经营单位收到的现金净额": 820107,
                "购买子公司收到的现金净额": 820107,
+               "非同一控制下企业合并收到的现金": 820107,
                "收到的其他与投资有关的现金": 820109,
                "收到的其他与投资活动有关的现金": 820109,
                # This report concatenates the tail of the preceding
@@ -185,6 +188,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                "支付的其他与投资活动有关的现金": 820209,
                "收到的其他与经营活动有关现金": 810125,
                "收到的其他与经营活动有关的现金": 810125,
+               "收到的政府补助": 810135,
                "支付的其他与经营活动有关现金": 810219,
                "支付的其他与经营活动有关的现金": 810219,
                "支付的其它与经营活动有关现金": 810219,
@@ -192,6 +196,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                "借款所收到的现金": 830103,
                "收到的其他与筹资活动有关的现金": 830105,
                "偿还债务所支付的现金": 830201,
+               "偿付利息支付的现金": 830203,
                "分配股利、利润和偿付利息所支付的现金": 830203,
                "支付的其他与筹资活动有关的现金": 830205,
                "发行债券和短期融资券收到的现金": 830104,
@@ -207,6 +212,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                "年初现金及现金等价物余额": OPENING_CASH_ID,
                "年末现金及现金等价物余额": CLOSING_CASH_ID,
                "现金及现金等价物净/增加额": NET_CASH_INCREASE_ID,
+               "现金及现金等价物净减少额": NET_CASH_INCREASE_ID,
                "投资损失": INVESTMENT_INCOME_ID, "公允价值变动损失": FAIR_VALUE_CHANGE_ID,
                "资产处置损失": ASSET_DISPOSAL_INCOME_ID}
     amount_column, finance_details, oci_group = 1, False, None
@@ -219,6 +225,8 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
     in_cash_reconciliation = False
     in_cash_reconciliation_totals = False
     active_financing_receipt_parent = None
+    in_investing_cash_flow_section = False
+    in_financing_cash_flow_section = False
     third_quarter_report = (
         statement == "income_statement"
         and str(reporting_date or "").endswith("-09-30")
@@ -388,6 +396,20 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
             pending_label = ""
             pending_amount_cells = None
 
+        if statement == "cash_flow_statement":
+            if "投资活动产生的现金流量" in label:
+                in_investing_cash_flow_section = True
+            elif any(section in label for section in (
+                    "经营活动产生的现金流量", "筹资活动产生的现金流量",
+                    "汇率变动对现金及现金等价物的影响")):
+                in_investing_cash_flow_section = False
+            if "筹资活动产生的现金流量" in label:
+                in_financing_cash_flow_section = True
+            elif any(section in label for section in (
+                    "经营活动产生的现金流量", "投资活动产生的现金流量",
+                    "汇率变动对现金及现金等价物的影响")):
+                in_financing_cash_flow_section = False
+
         if table_width is not None and len(cells) != table_width:
             # use strict check temperatorily. Disable it if too strict. 
             state.issues.append(
@@ -467,6 +489,16 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                                           if label.endswith("产生的现金流量")
                                           else find_item(label, fuzzy=label not in aliases))
         item_id = item.item_id if item else aliases.get(label)
+        if (statement == "cash_flow_statement"
+                and in_investing_cash_flow_section
+                and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
+            item_id = 820207
+            fuzzy_match = False
+        if (statement == "cash_flow_statement"
+                and in_financing_cash_flow_section
+                and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
+            item_id = 830203
+            fuzzy_match = False
         if statement == "cash_flow_statement" and label == "发行债券收到的现金":
             # Some reports show bond issuance as an included detail under
             # capital contributions; it is not an additional 8301 receipt.
@@ -489,6 +521,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
             bank_cash_flow_items = {
                 "向中央银行借款净增加额": 810105,
                 "向中央银行借款净减少额": 810229,
+                "向其他金融机构拆入资金净减少额": 810231,
+                # OCR occasionally confuses 项 with 型 in this bank row.
+                "存放中央银行和同业款型净减少额": 810129,
                 "卖出回购金融资产款净增加额": 810119,
                 "为交易目的而持有的金融资产净减少额": 810133,
                 "卖出回购金融资产款净减少额": 810225,
@@ -609,13 +644,26 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                 continue
         if item_id in state.amounts and state.amounts[item_id] is not None:
             if amount is not None and amount != state.amounts[item_id]:
+                dividend_payment_pattern = r"分配.{0,16}股利.{0,12}支付的现金"
+                if (item_id == 830203
+                        and in_financing_cash_flow_section
+                        and label != state.labels.get(item_id)
+                        and (re.search(dividend_payment_pattern, label)
+                             or re.search(dividend_payment_pattern,
+                                          state.labels.get(item_id, "")))):
+                    # Some reports split the 830203 total across the
+                    # standard aggregate row and a separately captioned
+                    # shareholder-dividend payment row.
+                    state.amounts[item_id] += amount
+                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    continue
                 # Reports may show the same investing cash-flow line under
                 # two labels, with one presentation explicitly zero. Keep
                 # the reported non-zero amount instead of treating zero as
                 # a conflicting duplicate.
-                if item_id == 820107 and amount == 0:
+                if item_id in (820107, 820207) and amount == 0:
                     continue
-                if item_id == 820107 and state.amounts[item_id] == 0:
+                if item_id in (820107, 820207) and state.amounts[item_id] == 0:
                     state.amounts[item_id], state.labels[item_id] = amount, label
                     continue
                 if item_id == 57010105 and amount == 0:
