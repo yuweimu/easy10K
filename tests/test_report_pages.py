@@ -134,13 +134,13 @@ class ReportPageTests(unittest.TestCase):
         html = response.body.decode()
         self.assertEqual(response.status_code, 200)
         self.assertIn("ValuePaper", html)
-        self.assertIn("读懂企业", html)
+        self.assertIn("企业财报研究台", html)
         self.assertIn('id="home-stock-search-form"', html)
         self.assertIn("资产负债表", html)
         self.assertIn("利润表", html)
         self.assertIn("现金流量表", html)
         self.assertIn("宁德时代", html)
-        self.assertIn('href="/stocks/300750/balance-sheet"', html)
+        self.assertIn('<option value="ratio-analysis">财务比率分析</option>', html)
         self.assertIn('id="home-stock-suggestions"', html)
 
     def render_report(self, content: str) -> str:

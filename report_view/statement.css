@@ -42,6 +42,16 @@ a { color: var(--accent); }
 .stock-suggestion { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; border: 0; border-radius: 6px; padding: 10px; background: transparent; color: var(--ink); white-space: nowrap; font-size: .8125rem; }
 .stock-suggestion:hover, .stock-suggestion:focus { background: #eaf1ff; }
 main { padding-bottom: 40px; }
+.stock-navigation { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 16px; margin-top: 20px; }
+.stock-neighbor { position: relative; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 32px; font-size: .8125rem; font-weight: 500; text-decoration: none; }
+.stock-neighbor::after { content: ''; position: absolute; right: 0; bottom: 4px; left: 0; height: 1px; background: currentColor; opacity: 0; transition: opacity 150ms ease; }
+.stock-neighbor:hover::after, .stock-neighbor:focus-visible::after { opacity: 1; }
+.stock-neighbor-prev { grid-column: 1; justify-self: start; }
+.stock-neighbor-next { grid-column: 2; justify-self: end; }
+.stock-neighbor-arrow { flex-shrink: 0; }
+.stock-neighbor-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stock-neighbor-code { flex-shrink: 0; font: inherit; font-variant-numeric: tabular-nums; }
+.stock-navigation + .report-heading { padding-top: 16px; }
 .report-heading { display: flex; align-items: center; justify-content: space-between; gap: 32px; padding: 32px 0 26px; }
 .report-heading > div { min-width: 0; }
 .report-stock-search { flex: 0 0 280px; height: 44px; margin-left: auto; overflow: visible; border: 1px solid #cbd5e3; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px #12243f04; transition: border-color 150ms ease, box-shadow 150ms ease; }
@@ -174,6 +184,8 @@ thead th:first-child { z-index: 3; text-align: left; }
 }
 @media (max-width: 720px) {
   .masthead-inner, main { width: calc(100% - 32px); }
+  .stock-navigation { gap: 12px; margin-top: 16px; }
+  .stock-neighbor { gap: 5px; font-size: .75rem; }
   .masthead-inner { flex-wrap: wrap; gap: 6px 12px; }
   .brand-icon { width: 30px; }
   .site-logo strong { font-size: 1.35rem; }
