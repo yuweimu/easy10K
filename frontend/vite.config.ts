@@ -38,10 +38,14 @@ export default defineConfig({
         target: "http://127.0.0.1:8000",
         changeOrigin: true,
       },
+      "/home-trends": {
+        target: "http://127.0.0.1:8000",
+        changeOrigin: true,
+      },
       "/": {
         target: "http://127.0.0.1:8000",
         changeOrigin: true,
-        bypass: (request) => request.url === "/" ? undefined : request.url,
+        bypass: (request) => request.url?.split("?")[0] === "/" ? undefined : request.url,
       },
     },
   },

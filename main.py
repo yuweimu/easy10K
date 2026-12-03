@@ -2,6 +2,7 @@
 import logging
 import json
 import re
+from random import choice
 from html import escape
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -9,7 +10,7 @@ from typing import Literal
 from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 from item_ids import (
     EPS_DILUTED_ID,
@@ -979,7 +980,7 @@ def get_public_statement_page(
         <div class="site-logo" aria-label="ValuePaper 上市公司财报助手"><strong>ValuePaper</strong><span>{"财报数据助手" if language == "zh" else "Financial statements"}</span></div>
       </div>
       <div class="page-tools">
-        <a class="home-link" href="/" aria-label="{escape(home_label)}">⌂ {escape(home_label)}</a>
+        <a class="home-link" href="/?lang={language}" aria-label="{escape(home_label)}">⌂ {escape(home_label)}</a>
         <nav class="language-switcher" aria-label="{escape(language_label)}">
             <div class="language-toggle">
             <a class="{'active' if language == 'en' else ''}" href="{page_url}?lang=en" lang="en" aria-current="{'page' if language == 'en' else 'false'}">EN</a>
@@ -1987,6 +1988,10 @@ RECOMMENDED_STOCK_LISTS = (
         "formula": "自由现金流率 =（经营现金流净额 − 长期资产购建支出）÷ 营业收入 × 100%",
         "details": "长期资产购建支出指购建固定资产、无形资产和其他长期资产支付的现金，沿用报表中的金额符号。三个输入均须完整，营业收入须大于零，按比率从高到低选取。",
         "metric": "free_cash_flow_ratio_pct",
+        "title_en": "High free cash flow", "category_en": "Cash generation",
+        "selection_en": "Top 10 in 2025 + top 5 in 2024, combined without duplicates",
+        "formula_en": "Free cash flow margin = (operating cash flow − long-term asset purchases) ÷ revenue × 100%",
+        "details_en": "Long-term asset purchases are cash paid for property, plant, equipment, intangible assets and other long-term assets, using the stored sign. All three inputs must be available and revenue must be positive. Select the highest margins.",
     },
     {
         "file": "high-net-margin-companies", "title": "高净利率", "category": "盈利能力",
@@ -1994,6 +1999,10 @@ RECOMMENDED_STOCK_LISTS = (
         "formula": "净利率 = 净利润 ÷ 营业收入 × 100%",
         "details": "采用合并利润表中的净利润和营业收入。两个输入均须完整，营业收入须大于零，按净利率从高到低选取。",
         "metric": "net_margin_ratio_pct",
+        "title_en": "High net margin", "category_en": "Profitability",
+        "selection_en": "Top 10 in 2025 + top 5 in 2024, combined without duplicates",
+        "formula_en": "Net margin = net profit ÷ revenue × 100%",
+        "details_en": "Use net profit and revenue from consolidated income statements. Both inputs must be available and revenue must be positive. Select the highest net margins.",
     },
     {
         "file": "high-earnings-growth-companies", "title": "高利润增长", "category": "利润成长",
@@ -2001,6 +2010,10 @@ RECOMMENDED_STOCK_LISTS = (
         "formula": "平均增速 =（2024 年净利润同比增速 + 2025 年净利润同比增速）÷ 2",
         "details": "同比增速 =（当年净利润 − 上年净利润）÷ 上年净利润 × 100%。要求三年数据完整，且每年净利润严格大于 100,000,000 元，按两年增速的算术平均值从高到低选取。",
         "metric": "average_earnings_growth_pct",
+        "title_en": "High earnings growth", "category_en": "Earnings growth",
+        "selection_en": "Top 10 by average growth; annual net profit above CNY 100 million in each of 2023–2025",
+        "formula_en": "Average growth = (2024 net profit growth + 2025 net profit growth) ÷ 2",
+        "details_en": "YoY growth = (current-year net profit − prior-year net profit) ÷ prior-year net profit × 100%. All three years must be available, with net profit strictly above CNY 100,000,000 in each year. Rank the arithmetic mean of the two growth rates, highest first.",
     },
     {
         "file": "high-revenue-growth-companies", "title": "高营收增长", "category": "营收成长",
@@ -2008,6 +2021,10 @@ RECOMMENDED_STOCK_LISTS = (
         "formula": "平均增速 =（2024 年营收同比增速 + 2025 年营收同比增速）÷ 2",
         "details": "同比增速 =（当年营业收入 − 上年营业收入）÷ 上年营业收入 × 100%。要求三年数据完整，且每年营业收入严格大于 100,000,000 元，按两年增速的算术平均值从高到低选取。",
         "metric": "average_revenue_growth_pct",
+        "title_en": "High revenue growth", "category_en": "Revenue growth",
+        "selection_en": "Top 10 by average growth; annual revenue above CNY 100 million in each of 2023–2025",
+        "formula_en": "Average growth = (2024 revenue growth + 2025 revenue growth) ÷ 2",
+        "details_en": "YoY growth = (current-year revenue − prior-year revenue) ÷ prior-year revenue × 100%. All three years must be available, with revenue strictly above CNY 100,000,000 in each year. Rank the arithmetic mean of the two growth rates, highest first.",
     },
     {
         "file": "high-roe-companies", "title": "高净资产收益率", "category": "资本回报",
@@ -2015,6 +2032,10 @@ RECOMMENDED_STOCK_LISTS = (
         "formula": "ROE = 归母净利润 ÷ 平均归母权益 × 100%",
         "details": "平均归母权益 =（上年末归母权益 + 当年末归母权益）÷ 2。2024 年使用 2023、2024 年末权益，2025 年使用 2024、2025 年末权益。要求输入完整且平均权益大于零，按 ROE 从高到低选取。",
         "metric": "roe_pct",
+        "title_en": "High return on equity", "category_en": "Return on equity",
+        "selection_en": "Top 10 in 2025 + top 5 in 2024, combined without duplicates",
+        "formula_en": "ROE = profit attributable to owners ÷ average equity attributable to owners × 100%",
+        "details_en": "Average equity = (prior year-end equity + current year-end equity) ÷ 2, using equity attributable to owners. The 2024 ratio uses 2023/2024 equity; 2025 uses 2024/2025 equity. All inputs must be available and average equity must be positive. Select the highest ROE.",
     },
     {
         "file": "low-debt-companies", "title": "低资产负债率", "category": "财务稳健",
@@ -2022,6 +2043,10 @@ RECOMMENDED_STOCK_LISTS = (
         "formula": "资产负债率 = 负债合计 ÷ 资产总计 × 100%",
         "details": "采用合并资产负债表中的负债合计和资产总计。两个输入均须完整，资产总计须大于零，按资产负债率从低到高选取。",
         "metric": "debt_ratio_pct",
+        "title_en": "Low debt ratio", "category_en": "Financial strength",
+        "selection_en": "Lowest 10 in 2025 + lowest 5 in 2024, combined without duplicates",
+        "formula_en": "Debt ratio = total liabilities ÷ total assets × 100%",
+        "details_en": "Use total liabilities and total assets from consolidated balance sheets. Both inputs must be available and total assets must be positive. Select the lowest liabilities-to-assets ratios.",
     },
 )
 
@@ -2102,21 +2127,46 @@ def _load_home_trend_stocks() -> list[dict]:
     ]
 
 
-def _render_recommended_stocks() -> str:
+def _home_trend_payload(stocks: list[dict], exclude: str | None = None) -> dict:
+    """Send only one randomly selected company from the local snapshot."""
+    candidates = [stock for stock in stocks if stock["stock_code"] != exclude]
+    return {
+        "company": choice(candidates) if candidates else None,
+        "can_switch": len(stocks) > 1,
+    }
+
+
+@app.get("/home-trends/random")
+def get_random_home_trend(
+    exclude: str | None = Query(default=None, pattern=r"^\d{6}$"),
+) -> JSONResponse:
+    """Return another company's annual trends without querying the database."""
+    if not isinstance(exclude, str):
+        exclude = None
+    payload = _home_trend_payload(_load_home_trend_stocks(), exclude)
+    if payload["company"] is None:
+        raise HTTPException(status_code=404, detail="No other annual trend snapshot is available")
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+def _render_recommended_stocks(language: str = "zh") -> str:
     """Render saved stock codes, names, and metrics without database lookups."""
     blocks = []
     for screen in RECOMMENDED_STOCK_LISTS:
+        copy = {field: screen[field + "_en"] if language == "en" else screen[field]
+                for field in ("title", "category", "selection", "formula", "details")}
         try:
             records = _read_recommended_stocks(PROJECT_DIR / "top-list" / f'{screen["file"]}.txt')
-            empty_message = "暂无已保存的筛选结果"
+            empty_message = "No saved results available" if language == "en" else "暂无已保存的筛选结果"
         except (OSError, ValueError):
             logger.warning("Unable to read recommendation list %s", screen["file"], exc_info=True)
             records = []
-            empty_message = "推荐名单暂时无法加载"
+            empty_message = "This list is temporarily unavailable" if language == "en" else "推荐名单暂时无法加载"
         is_growth = screen["metric"].startswith("average_")
         metric_columns = (
-            (("平均增速", screen["metric"]),) if is_growth else
-            (("2025 年", f'{screen["metric"]}_2025'), ("2024 年", f'{screen["metric"]}_2024'))
+            ((("Avg. growth" if language == "en" else "平均增速"), screen["metric"]),) if is_growth else
+            ((("2025" if language == "en" else "2025 年"), f'{screen["metric"]}_2025'),
+             (("2024" if language == "en" else "2024 年"), f'{screen["metric"]}_2024'))
         )
         metric_heading = "".join(f"<span>{label}</span>" for label, _ in metric_columns)
         links = []
@@ -2129,7 +2179,7 @@ def _render_recommended_stocks() -> str:
                 for _, column in metric_columns
             )
             links.append(
-                f'<a class="recommended-stock" href="/stocks/{code}/ratio-analysis?lang=zh">'
+                f'<a class="recommended-stock" href="/stocks/{code}/ratio-analysis?lang={language}">'
                 f'<span class="recommended-stock-name"><strong>{escape(name)}</strong><small>{code}</small></span>'
                 f'<span class="recommendation-metrics">{metrics}</span></a>'
             )
@@ -2137,35 +2187,58 @@ def _render_recommended_stocks() -> str:
         blocks.append(
             f'<article class="recommendation-card{" recommendation-growth" if is_growth else ""}" '
             f'aria-labelledby="{screen["file"]}-title">'
-            f'<div class="recommendation-category">{screen["category"]}<span>{len(records)} 家企业</span></div>'
-            f'<h3 id="{screen["file"]}-title">{screen["title"]}</h3>'
-            f'<p class="recommendation-selection">{screen["selection"]}</p>'
-            '<div class="recommendation-list-heading"><span>企业 / 代码</span>'
+            f'<div class="recommendation-category">{copy["category"]}<span>{len(records)} {"companies" if language == "en" else "家企业"}</span></div>'
+            f'<h3 id="{screen["file"]}-title">{copy["title"]}</h3>'
+            f'<p class="recommendation-selection">{copy["selection"]}</p>'
+            f'<div class="recommendation-list-heading"><span>{"Company / code" if language == "en" else "企业 / 代码"}</span>'
             f'<span class="recommendation-metrics">{metric_heading}</span></div>'
             f'<div class="recommendation-stock-list">{stock_links}</div>'
-            '<details class="recommendation-method"><summary>查看计算口径</summary>'
-            f'<p>{screen["formula"]}</p><p>{screen["details"]}</p></details></article>'
+            f'<details class="recommendation-method"><summary>{"Calculation details" if language == "en" else "查看计算口径"}</summary>'
+            f'<p>{copy["formula"]}</p><p>{copy["details"]}</p></details></article>'
         )
     return "".join(blocks)
 
 
 @app.get("/", response_class=HTMLResponse)
-def read_root() -> HTMLResponse:
+def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang")) -> HTMLResponse:
     """Render the public home page entirely from local snapshot files."""
+    if language not in ("zh", "en"):
+        language = "zh"
+
+    def t(zh: str, en: str) -> str:
+        return en if language == "en" else zh
+
     stock_directory = _load_home_stock_directory()
     stock_directory_json = json.dumps(stock_directory, ensure_ascii=False).replace("<", "\\u003c")
-    recommendation_blocks = _render_recommended_stocks()
+    recommendation_blocks = _render_recommended_stocks(language)
     trend_stocks = _load_home_trend_stocks()
-    home_trend_stocks_json = json.dumps(trend_stocks, ensure_ascii=False).replace("<", "\\u003c")
+    home_trend_stocks_json = json.dumps(_home_trend_payload(trend_stocks), ensure_ascii=False).replace("<", "\\u003c")
+    coverage = t(
+        f'可检索 <b>{len(stock_directory):,}</b> 家企业 · 年度趋势样本 <b>{len(trend_stocks):,}</b> 家',
+        f'<b>{len(stock_directory):,}</b> searchable companies · <b>{len(trend_stocks):,}</b> companies with annual trends',
+    )
+    calculation_notes = t(
+        "营业收入、净利润及经营现金流均取自合并年度报表。自由现金流 = 经营活动现金流量净额 − 购建固定资产、无形资产和其他长期资产支付的现金，支出沿用报表中的金额符号。同比 =（本年金额 − 上年金额）÷ 上年金额 × 100%；上年金额为零或缺少连续年度数据时不计算同比。金额截取两位小数，缺失值以「—」表示。",
+        "Revenue, net profit and operating cash flow come from consolidated annual statements. Free cash flow = net operating cash flow − cash paid for property, plant, equipment, intangible assets and other long-term assets, using the stored sign. YoY growth = (current year − prior year) ÷ prior year × 100%. Growth is unavailable if the prior-year amount is zero or consecutive annual data is missing. Amounts are truncated to two decimals; a dash indicates missing data.",
+    )
+    annual_table_headers = "".join(
+        f'<th scope="col">{t(zh, en)}</th>' for zh, en in (
+            ("年度", "Year"), ("营业收入", "Revenue"), ("净利润", "Net profit"),
+            ("经营现金流", "Operating cash flow"), ("长期资产购建支出", "Long-term asset purchases"),
+            ("自由现金流", "Free cash flow"),
+        )
+    )
 
     return HTMLResponse(f"""<!doctype html>
-<html lang="zh-CN">
+<html lang="{t('zh-CN', 'en')}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ValuePaper · 上市公司财报助手</title>
+  <title>ValuePaper · {t('上市公司财报助手', 'Financial Statement Research')}</title>
   <link rel="icon" type="image/svg+xml" href="{VALUEPAPER_FAVICON}">
-  <meta name="description" content="快速查看上市公司的资产负债表、利润表和现金流量表，发现更值得研究的企业。">
+  <meta name="description" content="{t('快速查看上市公司的资产负债表、利润表和现金流量表，发现更值得研究的企业。', 'Explore company financial statements, annual trends and financial screens with transparent calculations.')}">
+  <link rel="alternate" hreflang="en" href="/?lang=en">
+  <link rel="alternate" hreflang="zh-CN" href="/?lang=zh">
   <style>
     {HOME_TREND_STYLES}
     {HOME_STYLES}
@@ -2173,83 +2246,89 @@ def read_root() -> HTMLResponse:
 </head>
 <body>
   <header class="mast"><div class="mast-inner">
-    <a class="identity" href="/" aria-label="ValuePaper 首页">{VALUEPAPER_MARK}<strong>ValuePaper</strong></a>
-    <span class="mast-description">财报研究</span>
-    <nav aria-label="页内导航"><a href="#home-trends">年度趋势</a><a href="#screens">财务筛选</a></nav>
+    <a class="identity" href="/?lang={language}" aria-label="{t('ValuePaper 首页', 'ValuePaper home')}">{VALUEPAPER_MARK}<strong>ValuePaper</strong></a>
+    <span class="mast-description">{t('财报研究', 'Financial research')}</span>
+    <nav class="home-section-nav" aria-label="{t('页内导航', 'Page navigation')}"><a href="#home-trends">{t('年度趋势', 'Annual trends')}</a><a href="#screens">{t('财务筛选', 'Financial screens')}</a></nav>
+    <nav class="home-language-switcher" aria-label="{t('语言', 'Language')}">
+      <a href="/?lang=en" lang="en" class="{'active' if language == 'en' else ''}" aria-current="{'page' if language == 'en' else 'false'}">EN</a>
+      <a href="/?lang=zh" lang="zh-CN" class="{'active' if language == 'zh' else ''}" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>
+    </nav>
   </div></header>
   <main class="home-shell">
     <section class="lookup" aria-labelledby="desk-title">
-      <div><h1 id="desk-title">企业财报研究台</h1>
-        <p>可检索 <b>{len(stock_directory):,}</b> 家企业 · 年度趋势样本 <b>{len(trend_stocks):,}</b> 家</p>
+      <div><h1 id="desk-title">{t('企业财报研究台', 'Company financial research')}</h1>
+        <p>{coverage}</p>
       </div>
       <form class="home-search" id="home-stock-search-form">
-        <select id="report-destination" aria-label="打开报表">
-          <option value="balance-sheet">资产负债表</option><option value="income-statement">利润表</option>
-          <option value="cash-flow-statement">现金流量表</option><option value="ratio-analysis">财务比率分析</option>
+        <select id="report-destination" aria-label="{t('打开报表', 'Choose a statement')}">
+          <option value="balance-sheet">{t('资产负债表', 'Balance sheet')}</option><option value="income-statement">{t('利润表', 'Income statement')}</option>
+          <option value="cash-flow-statement">{t('现金流量表', 'Cash flow statement')}</option><option value="ratio-analysis">{t('财务比率分析', 'Financial ratios')}</option>
         </select>
-        <div class="query"><input id="home-stock-search" type="search" autocomplete="off" placeholder="股票代码或公司名称" aria-label="搜索股票代码或名称" aria-controls="home-stock-suggestions" aria-expanded="false" required>
+        <div class="query"><input id="home-stock-search" type="search" autocomplete="off" placeholder="{t('股票代码或公司名称', 'Stock code or company name')}" aria-label="{t('搜索股票代码或名称', 'Search by stock code or company name')}" aria-controls="home-stock-suggestions" aria-expanded="false" required>
         <div class="home-suggestions" id="home-stock-suggestions" hidden></div></div>
-        <button type="submit">查阅 <span aria-hidden="true">→</span></button>
+        <button type="submit">{t('查阅', 'Open')} <span aria-hidden="true">→</span></button>
       </form>
     </section>
     <div class="research-grid">
-    <section class="home-trends" id="home-trends" aria-label="企业年度财务趋势">
+    <section class="home-trends" id="home-trends" data-random-url="/home-trends/random" aria-label="{t('企业年度财务趋势', 'Annual company financial trends')}">
       <div class="home-trend-heading">
         <div>
-          <p class="home-trend-eyebrow">企业年度趋势</p>
-          <h2 aria-live="polite" aria-atomic="true"><a id="home-trend-stock">年度财务趋势</a><span class="home-trend-code" id="home-trend-code"></span></h2>
-          <p class="home-trend-period" id="home-trend-period">最近十期年报</p>
+          <p class="home-trend-eyebrow">{t('企业年度趋势', 'Annual company trends')}</p>
+          <h2 aria-live="polite" aria-atomic="true"><a id="home-trend-stock">{t('年度财务趋势', 'Annual financial trends')}</a><span class="home-trend-code" id="home-trend-code"></span></h2>
+          <p class="home-trend-period" id="home-trend-period">{t('最近十期年报', 'Latest ten annual reports')}</p>
         </div>
-        <button class="home-trend-shuffle" id="home-trend-shuffle" type="button" aria-label="换一家企业查看年度财务趋势" disabled>
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.7-1L20 9M4 15l2.2 3A7 7 0 0 0 17.9 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>切换企业
+        <button class="home-trend-shuffle" id="home-trend-shuffle" type="button" aria-label="{t('换一家企业查看年度财务趋势', 'Show annual trends for another company')}" disabled>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.7-1L20 9M4 15l2.2 3A7 7 0 0 0 17.9 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-shuffle-label>{t('切换企业', 'Another company')}</span>
         </button>
       </div>
+      <p class="home-trend-status" id="home-trend-status" role="status" aria-live="polite" hidden></p>
       <div class="home-trend-grid" hidden>
         <article class="home-trend-card" data-trend-card="revenue">
-          <a class="home-trend-card-heading"><span>营业收入</span><span aria-hidden="true">↗</span></a>
+          <a class="home-trend-card-heading"><span>{t('营业收入', 'Revenue')}</span><span aria-hidden="true">↗</span></a>
           <p class="home-trend-latest-label" data-latest-label></p>
           <div class="home-trend-latest-value" data-latest-value>—</div>
           <p class="home-trend-change" data-trend-change></p>
-          <div class="home-trend-legend"><span><i style="--series-color: #6854ad"></i>营业收入</span></div>
-          <svg class="home-trend-chart" role="img" aria-label="营业收入年度趋势"></svg>
+          <div class="home-trend-legend"><span><i style="--series-color: #6854ad"></i>{t('营业收入', 'Revenue')}</span></div>
+          <svg class="home-trend-chart" role="img" aria-label="{t('营业收入年度趋势', 'Annual revenue trend')}"></svg>
         </article>
         <article class="home-trend-card" data-trend-card="net_profit">
-          <a class="home-trend-card-heading"><span>净利润</span><span aria-hidden="true">↗</span></a>
+          <a class="home-trend-card-heading"><span>{t('净利润', 'Net profit')}</span><span aria-hidden="true">↗</span></a>
           <p class="home-trend-latest-label" data-latest-label></p>
           <div class="home-trend-latest-value" data-latest-value>—</div>
           <p class="home-trend-change" data-trend-change></p>
-          <div class="home-trend-legend"><span><i style="--series-color: #326fa3"></i>净利润</span></div>
-          <svg class="home-trend-chart" role="img" aria-label="净利润年度趋势"></svg>
+          <div class="home-trend-legend"><span><i style="--series-color: #326fa3"></i>{t('净利润', 'Net profit')}</span></div>
+          <svg class="home-trend-chart" role="img" aria-label="{t('净利润年度趋势', 'Annual net profit trend')}"></svg>
         </article>
         <article class="home-trend-card" data-trend-card="free_cash_flow">
-          <a class="home-trend-card-heading"><span>经营与自由现金流</span><span aria-hidden="true">↗</span></a>
+          <a class="home-trend-card-heading"><span>{t('经营与自由现金流', 'Operating & free cash flow')}</span><span aria-hidden="true">↗</span></a>
           <p class="home-trend-latest-label" data-latest-label></p>
           <div class="home-trend-latest-value" data-latest-value>—</div>
           <p class="home-trend-change" data-trend-change></p>
-          <div class="home-trend-legend"><span><i style="--series-color: #8ca8c4"></i>经营现金流</span><span><i style="--series-color: #197b66"></i>自由现金流</span></div>
-          <svg class="home-trend-chart" role="img" aria-label="经营与自由现金流年度趋势"></svg>
+          <div class="home-trend-legend"><span><i style="--series-color: #8ca8c4"></i>{t('经营现金流', 'Operating cash flow')}</span><span><i style="--series-color: #197b66"></i>{t('自由现金流', 'Free cash flow')}</span></div>
+          <svg class="home-trend-chart" role="img" aria-label="{t('经营与自由现金流年度趋势', 'Annual operating and free cash flow trends')}"></svg>
         </article>
       </div>
-      <p class="home-trend-empty">暂时没有可展示的年度趋势数据。</p>
+      <p class="home-trend-empty">{t('暂时没有可展示的年度趋势数据。', 'Annual trend data is currently unavailable.')}</p>
       <details class="home-trend-data" hidden>
-        <summary>年度数据与计算口径</summary>
-        <p>营业收入、净利润及经营现金流均取自合并年度报表。自由现金流 = 经营活动现金流量净额 − 购建固定资产、无形资产和其他长期资产支付的现金，支出沿用报表中的金额符号。同比 =（本年金额 − 上年金额）÷ 上年金额 × 100%；上年金额为零或缺少连续年度数据时不计算同比。金额截取两位小数，缺失值以「—」表示。</p>
+        <summary>{t('年度数据与计算口径', 'Annual data and calculations')}</summary>
+        <p>{calculation_notes}</p>
         <div class="home-trend-table-wrap">
-          <table><caption>年度数据 · 单位：元</caption><thead><tr><th scope="col">年度</th><th scope="col">营业收入</th><th scope="col">净利润</th><th scope="col">经营现金流</th><th scope="col">长期资产购建支出</th><th scope="col">自由现金流</th></tr></thead><tbody></tbody></table>
+          <table><caption>{t('年度数据 · 单位：元', 'Annual data · CNY')}</caption><thead><tr>{annual_table_headers}</tr></thead><tbody></tbody></table>
         </div>
       </details>
       <script id="home-trend-data" type="application/json">{home_trend_stocks_json}</script>
-      <noscript><p>启用 JavaScript 后可查看年度趋势图并切换企业。</p></noscript>
+      <noscript><p>{t('启用 JavaScript 后可查看年度趋势图并切换企业。', 'Enable JavaScript to view annual charts and switch companies.')}</p></noscript>
     </section>
 
     <section id="screens" aria-labelledby="recommended-stocks-title">
-      <div class="screen-heading"><h2 id="recommended-stocks-title">财务筛选</h2></div>
+      <div class="screen-heading"><h2 id="recommended-stocks-title">{t('财务筛选', 'Financial screens')}</h2></div>
       <div class="recommendation-grid">{recommendation_blocks}</div>
-      <p class="recommendation-note">根据 2024–2025 年报筛选，按已保存名单排序。「—」表示缺少数据。</p>
+      <p class="recommendation-note">{t('根据 2024–2025 年报筛选，按已保存名单排序。「—」表示缺少数据。', 'Selected from 2024–2025 annual reports, preserving the saved list order. A dash indicates missing data.')}</p>
     </section>
     </div>
   </main>
   <script>
+    const homeLanguage = '{language}';
     const stockDirectory = {stock_directory_json};
     const searchForm = document.getElementById('home-stock-search-form');
     const searchInput = document.getElementById('home-stock-search');
@@ -2284,8 +2363,8 @@ def read_root() -> HTMLResponse:
       event.preventDefault();
       const query = searchInput.value.trim();
       const code = Object.keys(stockDirectory).find((candidate) => candidate === query || stockDirectory[candidate].toLowerCase() === query.toLowerCase());
-      if (code) window.location.href = `/stocks/${{encodeURIComponent(code)}}/${{document.getElementById('report-destination').value}}`;
-      else {{ searchInput.setCustomValidity('请输入有效的股票代码或名称'); searchInput.reportValidity(); }}
+      if (code) window.location.href = `/stocks/${{encodeURIComponent(code)}}/${{document.getElementById('report-destination').value}}?lang=${{homeLanguage}}`;
+      else {{ searchInput.setCustomValidity('{t("请输入有效的股票代码或名称", "Enter a valid stock code or company name")}'); searchInput.reportValidity(); }}
     }});
   </script>
   <script>{HOME_TREND_SCRIPT}</script>

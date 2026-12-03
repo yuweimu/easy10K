@@ -16,6 +16,9 @@ a { color: inherit; }
 .mast nav { margin-left: auto; gap: 20px; }
 .mast nav a { text-decoration: none; font-size: .85rem; }
 .mast nav a:hover { text-decoration: underline; }
+.mast nav.home-language-switcher { margin-left: 0; gap: 2px; flex-shrink: 0; padding: 2px; border: 1px solid #536578; border-radius: 5px; }
+.home-language-switcher a { padding: 3px 7px; border-radius: 3px; white-space: nowrap; }
+.home-language-switcher a.active { color: #132841; background: #edf2f8; font-weight: 700; }
 .home-shell { padding-bottom: 35px; }
 .lookup { justify-content: space-between; gap: 18px; padding: 24px 0 20px; border-bottom: 1px solid #adbdcb; }
 h1 { font: 650 clamp(1.65rem, 3vw, 2.45rem)/1.2 Georgia, 'Songti SC', serif; margin: 0; }
@@ -66,6 +69,9 @@ h1 { font: 650 clamp(1.65rem, 3vw, 2.45rem)/1.2 Georgia, 'Songti SC', serif; mar
   .home-search { width: 55%; }
 }
 @media (max-width: 560px) {
+  .mast-inner { flex-wrap: wrap; row-gap: 8px; padding-block: 10px; }
+  .mast nav.home-section-nav { order: 3; width: 100%; margin-left: 0; }
+  .mast nav.home-language-switcher { order: 2; margin-left: auto; }
   .mast-description { display: none; }
   .mast nav { gap: 10px; }
   .lookup { align-items: stretch; flex-direction: column; gap: 12px; padding: 15px 0; }

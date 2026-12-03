@@ -7,6 +7,7 @@
 .home-trend-heading h2 a:hover { color: #51478b; text-decoration: underline; text-underline-offset: 5px; }
 .home-trend-code { color: #515c70; font-size: .95rem; font-weight: 550; font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .home-trend-period { margin: 7px 0 0; color: #515c70; font-size: .8rem; }
+.home-trend-status { margin: 0 0 12px; color: #a33645; font-size: .8rem; }
 .home-trend-shuffle { display: inline-flex; align-items: center; flex-shrink: 0; gap: 8px; min-height: 42px; padding: 10px 16px; border: 1px solid #c8c4e3; border-radius: 10px; background: #fff; color: #51478b; font: inherit; font-size: .87rem; font-weight: 700; cursor: pointer; }
 .home-trend-shuffle svg { width: 17px; height: 17px; }
 .home-trend-shuffle:hover { border-color: #6860ad; background: #eeecf9; }

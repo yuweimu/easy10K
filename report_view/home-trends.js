@@ -1,21 +1,27 @@
 (() => {
   const root = document.getElementById('home-trends');
   if (!root) return;
-  const companies = JSON.parse(document.getElementById('home-trend-data').textContent);
+  const language = document.documentElement.lang === 'en' ? 'en' : 'zh';
+  const t = (zh, en) => language === 'en' ? en : zh;
+  const initial = JSON.parse(document.getElementById('home-trend-data').textContent);
   const shuffle = document.getElementById('home-trend-shuffle');
+  const shuffleLabel = shuffle.querySelector('[data-shuffle-label]');
+  const status = document.getElementById('home-trend-status');
   const grid = root.querySelector('.home-trend-grid');
   const dataSection = root.querySelector('.home-trend-data');
   const empty = root.querySelector('.home-trend-empty');
   const cards = [
-    { key: 'revenue', growth: 'revenue_growth_pct', title: '营业收入', statement: 'income-statement',
-      series: [{ key: 'revenue', label: '营业收入', color: '#6854ad' }] },
-    { key: 'net_profit', growth: 'net_profit_growth_pct', title: '净利润', statement: 'income-statement',
-      series: [{ key: 'net_profit', label: '净利润', color: '#326fa3' }] },
-    { key: 'free_cash_flow', growth: 'free_cash_flow_growth_pct', title: '自由现金流', statement: 'cash-flow-statement',
-      series: [{ key: 'operating_cash_flow', label: '经营现金流', color: '#8ca8c4' },
-               { key: 'free_cash_flow', label: '自由现金流', color: '#197b66' }] },
+    { key: 'revenue', growth: 'revenue_growth_pct', title: t('营业收入', 'Revenue'), statement: 'income-statement',
+      series: [{ key: 'revenue', label: t('营业收入', 'Revenue'), color: '#6854ad' }] },
+    { key: 'net_profit', growth: 'net_profit_growth_pct', title: t('净利润', 'Net profit'), statement: 'income-statement',
+      series: [{ key: 'net_profit', label: t('净利润', 'Net profit'), color: '#326fa3' }] },
+    { key: 'free_cash_flow', growth: 'free_cash_flow_growth_pct', title: t('自由现金流', 'Free cash flow'), statement: 'cash-flow-statement',
+      series: [{ key: 'operating_cash_flow', label: t('经营现金流', 'Operating cash flow'), color: '#8ca8c4' },
+               { key: 'free_cash_flow', label: t('自由现金流', 'Free cash flow'), color: '#197b66' }] },
   ];
-  let currentIndex = -1;
+  let currentCompany = null;
+  let canSwitch = initial.can_switch === true;
+  let loading = false;
 
   function numeric(raw) {
     if (raw === null || raw === undefined || raw === '') return null;
@@ -37,6 +43,12 @@
 
   function unitFor(reports, series) {
     const maximum = Math.max(0, ...reports.flatMap(report => series.map(item => Math.abs(numeric(report[item.key]) || 0))));
+    if (language === 'en') {
+      return maximum >= 1000000000 ? { label: 'CNY bn', power: 9, divisor: 1000000000 }
+        : maximum >= 1000000 ? { label: 'CNY m', power: 6, divisor: 1000000 }
+        : maximum >= 1000 ? { label: 'CNY k', power: 3, divisor: 1000 }
+        : { label: 'CNY', power: 0, divisor: 1 };
+    }
     return maximum >= 100000000 ? { label: '亿元', power: 8, divisor: 100000000 }
       : maximum >= 10000 ? { label: '万元', power: 4, divisor: 10000 }
       : { label: '元', power: 0, divisor: 1 };
@@ -64,7 +76,8 @@
     const plotWidth = width - left - right;
     const plotHeight = height - top - bottom;
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('aria-label', `${company.stock_name}，${config.title}年度趋势，单位${unit.label}`);
+    svg.setAttribute('aria-label', t(`${company.stock_name}，${config.title}年度趋势，单位${unit.label}`,
+      `${company.stock_name}, ${config.title} annual trend, ${unit.label}`));
     svg.replaceChildren();
 
     const values = reports.flatMap(report => config.series.map(series => numeric(report[series.key])))
@@ -104,7 +117,9 @@
             'text-anchor': 'middle', fill: '#596579', 'font-size': 11 }, '—'));
           return;
         }
-        const label = `${report.reporting_date.slice(0, 4)} 年${series.label}：${formatAmount(raw)} 元`;
+        const year = report.reporting_date.slice(0, 4);
+        const label = t(`${year} 年${series.label}：${formatAmount(raw)} 元`,
+          `${year} ${series.label}: CNY ${formatAmount(raw)}`);
         const bar = svgNode('rect', { x, y: Math.min(y(0), y(value / unit.divisor)), width: barWidth,
           height: Math.max(1, Math.abs(y(value / unit.divisor) - y(0))), rx: 3, fill: series.color,
           tabindex: 0, role: 'img', 'aria-label': label, 'data-bar': '' });
@@ -117,7 +132,8 @@
   function renderDataTable(company) {
     const body = root.querySelector('tbody');
     body.replaceChildren();
-    root.querySelector('caption').textContent = `${company.stock_name}（${company.stock_code}）年度数据 · 单位：元`;
+    root.querySelector('caption').textContent = t(`${company.stock_name}（${company.stock_code}）年度数据 · 单位：元`,
+      `${company.stock_name} (${company.stock_code}) · Annual data · CNY`);
     company.reports.forEach(report => {
       const row = document.createElement('tr');
       const year = document.createElement('th');
@@ -134,55 +150,92 @@
   }
 
   function redrawCharts() {
-    if (currentIndex < 0) return;
-    const company = companies[currentIndex];
+    if (!currentCompany) return;
+    const company = currentCompany;
     cards.forEach(config => {
       const card = root.querySelector(`[data-trend-card="${config.key}"]`);
       drawChart(card.querySelector('svg'), company, config, unitFor(company.reports, config.series));
     });
   }
 
-  function showCompany(index) {
-    currentIndex = index;
-    const company = companies[index];
+  function showCompany(company) {
+    currentCompany = company;
     const latest = company.reports.at(-1);
     const firstYear = company.reports[0].reporting_date.slice(0, 4);
     const latestYear = latest.reporting_date.slice(0, 4);
     const stockLink = document.getElementById('home-trend-stock');
     stockLink.textContent = company.stock_name;
-    stockLink.href = `/stocks/${company.stock_code}/ratio-analysis?lang=zh`;
+    stockLink.href = `/stocks/${company.stock_code}/ratio-analysis?lang=${language}`;
     document.getElementById('home-trend-code').textContent = company.stock_code;
-    document.getElementById('home-trend-period').textContent = `${firstYear}–${latestYear} · 最近 ${company.reports.length} 期年报`;
+    document.getElementById('home-trend-period').textContent = t(
+      `${firstYear}–${latestYear} · 最近 ${company.reports.length} 期年报`,
+      `${firstYear}–${latestYear} · Latest ${company.reports.length} annual report${company.reports.length === 1 ? '' : 's'}`);
     grid.hidden = false;
     dataSection.hidden = false;
     empty.hidden = true;
+    status.hidden = true;
 
     cards.forEach(config => {
       const card = root.querySelector(`[data-trend-card="${config.key}"]`);
       const unit = unitFor(company.reports, config.series);
-      card.querySelector('a').href = `/stocks/${company.stock_code}/${config.statement}?lang=zh`;
-      card.querySelector('[data-latest-label]').textContent = `${latestYear} 年${config.key === 'free_cash_flow' ? '自由现金流' : ''}`;
+      card.querySelector('a').href = `/stocks/${company.stock_code}/${config.statement}?lang=${language}`;
+      card.querySelector('[data-latest-label]').textContent = t(
+        `${latestYear} 年${config.key === 'free_cash_flow' ? '自由现金流' : ''}`,
+        `${latestYear}${config.key === 'free_cash_flow' ? ' · Free cash flow' : ''}`);
       const amount = card.querySelector('[data-latest-value]');
       const unitLabel = document.createElement('small');
       unitLabel.textContent = unit.label;
       amount.replaceChildren(document.createTextNode(formatAmount(latest[config.key], unit.power)), unitLabel);
       const growth = numeric(latest[config.growth]);
       const change = card.querySelector('[data-trend-change]');
-      change.textContent = growth === null ? '同比暂无数据'
-        : `同比 ${growth > 0 ? '+' : ''}${formatAmount(latest[config.growth])}%`;
+      change.textContent = growth === null ? t('同比暂无数据', 'YoY unavailable')
+        : `${t('同比', 'YoY')} ${growth > 0 ? '+' : ''}${formatAmount(latest[config.growth])}%`;
       change.dataset.direction = growth > 0 ? 'positive' : growth < 0 ? 'negative' : 'neutral';
       drawChart(card.querySelector('svg'), company, config, unit);
     });
     renderDataTable(company);
   }
 
-  shuffle.disabled = companies.length < 2;
-  shuffle.addEventListener('click', () => {
-    if (companies.length < 2) return;
-    showCompany((currentIndex + 1 + Math.floor(Math.random() * (companies.length - 1))) % companies.length);
-  });
-  if (companies.length) {
-    showCompany(Math.floor(Math.random() * companies.length));
+  async function loadAnotherCompany() {
+    if (loading || !canSwitch) return;
+    loading = true;
+    shuffle.disabled = true;
+    shuffleLabel.textContent = t('加载中…', 'Loading…');
+    root.setAttribute('aria-busy', 'true');
+    status.hidden = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const url = new URL(root.dataset.randomUrl, window.location.origin);
+      if (currentCompany) url.searchParams.set('exclude', currentCompany.stock_code);
+      const response = await fetch(url, {
+        headers: { Accept: 'application/json' }, cache: 'no-store', signal: controller.signal,
+      });
+      if (!response.ok) throw new Error('Trend snapshot request failed');
+      const payload = await response.json();
+      const company = payload.company;
+      if (!company || !/^\d{6}$/.test(company.stock_code) || !Array.isArray(company.reports)
+          || !company.reports.length || company.stock_code === currentCompany?.stock_code) {
+        throw new Error('Invalid trend snapshot response');
+      }
+      canSwitch = payload.can_switch === true;
+      showCompany(company);
+    } catch {
+      status.textContent = t('暂时无法切换企业，请重试。', 'Unable to switch companies. Please try again.');
+      status.hidden = false;
+    } finally {
+      clearTimeout(timeout);
+      loading = false;
+      shuffle.disabled = !canSwitch;
+      shuffleLabel.textContent = t('切换企业', 'Another company');
+      root.removeAttribute('aria-busy');
+    }
+  }
+
+  shuffle.disabled = !canSwitch;
+  shuffle.addEventListener('click', loadAnotherCompany);
+  if (initial.company) {
+    showCompany(initial.company);
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(redrawCharts).observe(grid);
     else window.addEventListener('resize', redrawCharts);
   }
