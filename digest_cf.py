@@ -57,10 +57,22 @@ def accounting_equations(state, result):
         # net cash flow is exactly explained by the reported outflow subtotal.
         if (parent == FINANCING_CASH_FLOW_ID and inflow not in values
                 and parent in values and outflow in values):
-            outflow_amount = values[outflow]
+            # Present but blank cash-flow cells count as zero in the
+            # equations; apply the same convention before comparing signs.
+            outflow_amount = values[outflow] or Decimal(0)
+            net_amount = values[parent] or Decimal(0)
             outflow_coefficient = 1 if outflow_amount < 0 else -1
-            if values[parent] == outflow_amount * outflow_coefficient:
+            if net_amount == outflow_amount * outflow_coefficient:
                 values[inflow] = Decimal(0)
+        # The outflow section may likewise be omitted when there were no
+        # financing payments. Require an exact reconciliation and no reported
+        # nonzero outflow detail before supplying the missing zero subtotal.
+        if (parent == FINANCING_CASH_FLOW_ID and outflow not in values
+                and parent in values and inflow in values
+                and (values[parent] or Decimal(0)) == (values[inflow] or Decimal(0))
+                and not any(amount for item_id, amount in values.items()
+                            if str(item_id).startswith(str(outflow)))):
+            values[outflow] = Decimal(0)
         # A report may omit a net-flow subtotal when both corresponding
         # detail totals are explicitly zero; the net subtotal is then zero.
         if (parent not in values and values.get(inflow) == 0 and values.get(outflow) == 0):

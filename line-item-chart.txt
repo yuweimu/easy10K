@@ -21,6 +21,7 @@
 		110113|应收账款|Accounts Receivable
 		110115|应收款项融资|Receivables Financing
 		110117|预付款项|Prepayments
+		110119|应收保理款|Factoring Receivables
 
 		110121|应收保费|Premiums Receivable
 		110123|应收分保账款|Reinsurance Accounts Receivable
@@ -80,6 +81,7 @@
 		110242|无形资产|Intangible Assets
 		110253|开发支出|Development Costs
 		110257|商誉|Goodwill
+		110257|商誉（注1）|Goodwill
 		110259|长期待摊费用|Long-term Deferred Expenses
 		110261|递延所得税资产|Deferred Tax Assets
 		110266|其他非流动资产|Other Non-current Assets
@@ -299,13 +301,16 @@
 
 59|每股收益|Earnings per Share
 	5901|基本每股收益|Basic Earnings per Share
+	5901|基本每股收益注|Basic Earnings per Share
 	5903|稀释每股收益|Diluted Earnings per Share
+	5903|稀释每股收益注|Diluted Earnings per Share
 
 
 81|经营活动产生的现金流量净额|Net Cash from Operating Activities
 	8101|经营活动现金流入小计|Total Cash Inflows from Operating Activities
 		810101|销售商品、提供劳务收到的现金|Cash Received from Sales of Goods and Rendering of Services
 		810103|客户存款和同业存放款项净增加额|Net Increase in Customer Deposits and Deposits from Other Banks
+		810103|客户存款和同业及其他金融机构款项净增加额|Net Increase in Customer Deposits and Deposits from Other Banks and Financial Institutions
 		810105|向中央银行借款净增加额|Net Increase in Borrowings from the Central Bank
 		810107|向其他金融机构拆入资金净增加额|Net Increase in Borrowings from Other Financial Institutions
 		810109|收到原保险合同保费取得的现金|Cash Received from Premiums on Direct Insurance Contracts
@@ -318,7 +323,11 @@
 		810123|收到的税费返还|Tax Refunds Received
 		810125|收到其他与经营活动有关的现金|Other Cash Received Relating to Operating Activities
 		810127|客户贷款及垫款净减少额|Net Decrease in Loans and Advances to Customers
+		810127|客户贷款净减少额|Net Decrease in Loans to Customers
 		810129|存放中央银行和同业款项净减少额|Net Decrease in Deposits with the Central Bank and Other Banks
+		810129|存放中央银行款项净减少额|Net Decrease in Deposits with the Central Bank
+		810129|存放中央银行和同业款项减少额|Decrease in Deposits with the Central Bank and Other Banks
+		810129|存放中央银行和同业及其他金融机构款项净减少额|Net Decrease in Deposits with the Central Bank, Other Banks and Financial Institutions
 		810131|拆出资金净减少额|Net Decrease in Funds Lent
 		810133|为交易目的而持有的金融资产净减少额|Net Decrease in Financial Assets Held for Trading
 		810135|收到的政府补助|Government Subsidies Received
@@ -326,6 +335,7 @@
 		810201|购买商品、接受劳务支付的现金|Cash Paid for Goods and Services
 		810203|客户贷款及垫款净增加额|Net Increase in Loans and Advances to Customers
 		810205|存放中央银行和同业款项净增加额|Net Increase in Deposits with the Central Bank and Other Banks
+		810205|存放中央银行和同业款项增加额|Increase in Deposits with the Central Bank and Other Banks
 		810207|支付原保险合同赔付款项的现金|Cash Paid for Claims on Direct Insurance Contracts
 		810209|拆出资金净增加额|Net Increase in Funds Lent
 		810211|支付利息、手续费及佣金的现金|Cash Paid for Interest, Fees and Commissions
@@ -335,6 +345,8 @@
 		810217|支付的各项税费|Cash Paid for Taxes and Levies
 		810219|支付其他与经营活动有关的现金|Other Cash Paid Relating to Operating Activities
 		810221|客户存款和同业存放款项净减少额|Net Decrease in Customer Deposits and Interbank Deposits
+		810221|客户存款和同业及其他金融机构存放款项净减少额|Net Decrease in Customer Deposits and Deposits from Other Banks and Financial Institutions
+		810221|吸收存款和同业款项净减少额|Net Decrease in Customer Deposits and Interbank Deposits
 		810223|返售业务资金净增加额|Net Increase in Funds from Resale Transactions
 		810225|卖出回购金融资产款净减少额|Net Decrease in Financial Assets Sold under Repurchase Agreements
 		810227|为交易目的而持有的金融资产净增加额|Net Increase in Financial Assets Held for Trading
@@ -367,6 +379,7 @@
 			83010101|子公司吸收少数股东投资收到的现金|Cash Received by Subsidiaries from Capital Contributions by Non-controlling Shareholders
 			83010101|其中：子公司吸收少数股东投资收到的现金|Cash Received by Subsidiaries from Capital Contributions by Non-controlling Shareholders
 		830103|取得借款收到的现金|Cash Received from Borrowings
+		830104|取得借款及发行债券收到的现金|Cash Received from Borrowings and Issuance of Bonds
 		830104|发行债券收到的现金|Cash Received from Issuance of Bonds
 		830104|发行永续债收到的现金|Cash Received from Issuance of Perpetual Bonds
 		830105|收到其他与筹资活动有关的现金|Other Cash Received Relating to Financing Activities

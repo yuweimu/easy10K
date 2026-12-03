@@ -239,6 +239,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
     table_width = None
     in_cash_reconciliation = False
     in_cash_reconciliation_totals = False
+    in_operating_cash_outflows = False
     in_investing_cash_flow_section = False
     in_financing_cash_flow_section = False
     third_quarter_report = (
@@ -503,6 +504,16 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                                           if label.endswith("产生的现金流量")
                                           else find_item(label, fuzzy=label not in aliases))
         item_id = item.item_id if item else aliases.get(label)
+        if statement == "cash_flow_statement":
+            if item_id == 8101:
+                in_operating_cash_outflows = True
+            elif (item_id in (81, 8102) or in_investing_cash_flow_section
+                  or in_financing_cash_flow_section):
+                in_operating_cash_outflows = False
+            if in_operating_cash_outflows and item_id == 810103:
+                # Some reports retain a net-increase deposit caption in the
+                # outflow section. Preserve its signed amount in that subtotal.
+                item_id = 810221
         if (statement == "cash_flow_statement"
                 and in_investing_cash_flow_section
                 and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):

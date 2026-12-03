@@ -25,6 +25,7 @@ from item_ids import (
     PROFIT_BEFORE_TAX_ID,
 )
 from statement_digestion import Equation, check_statement, run_cli
+from statement_tolerance import subtotal_tolerance
 
 
 REQUIRED_IDS = (OPERATING_PROFIT_ID, PROFIT_BEFORE_TAX_ID, NET_PROFIT_ID)
@@ -261,6 +262,15 @@ def accounting_equations(state, result):
         if target in values:
             equations.append(Equation(name, target, tuple(terms), tuple(required)))
 
+    def operating_profit_reconciles(total):
+        reported_profit = values[OPERATING_PROFIT_ID]
+        tolerance = subtotal_tolerance(
+            reported_profit, total,
+            Decimal(result["tolerance"]["absolute_statement_units"]),
+            Decimal(result["tolerance"]["relative"]),
+        )
+        return abs(reported_profit - total) <= tolerance
+
     credit_impairment_is_cost_child = False
     for parent in (OPERATING_REVENUE_ID, OPERATING_COST_ID, OTHER_COMPREHENSIVE_INCOME_ID,
                    OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
@@ -338,22 +348,17 @@ def accounting_equations(state, result):
                    for item_id, coefficient in [(revenue, 1), *costs, *adjustments]
                    if item_id != CREDIT_IMPAIRMENT_ID)
         credit_amount = values[CREDIT_IMPAIRMENT_ID]
-        reported_profit = values[OPERATING_PROFIT_ID]
         existing_coefficient = next(
             coefficient for item_id, coefficient in adjustments
             if item_id == CREDIT_IMPAIRMENT_ID
         )
         alternate_coefficient = -existing_coefficient
-        tolerance = max(Decimal("0.00001"), abs(reported_profit) * Decimal("0.00001"))
-        existing_difference = abs(
-            reported_profit - (base + existing_coefficient * credit_amount)
-        )
-        alternate_difference = abs(
-            reported_profit - (base + alternate_coefficient * credit_amount)
-        )
+        existing_total = base + existing_coefficient * credit_amount
+        alternate_total = base + alternate_coefficient * credit_amount
         credit_coefficient = (
             alternate_coefficient
-            if existing_difference > tolerance and alternate_difference <= tolerance
+            if (not operating_profit_reconciles(existing_total)
+                and operating_profit_reconciles(alternate_total))
             else existing_coefficient
         )
         adjustments = [
@@ -378,11 +383,8 @@ def accounting_equations(state, result):
             for item_id, coefficient in terms if item_id != impairment_id
         )
         impairment_amount = values[impairment_id]
-        reported_profit = values[OPERATING_PROFIT_ID]
-        tolerance = max(Decimal("0.00001"), abs(reported_profit) * Decimal("0.00001"))
-        default_difference = abs(reported_profit - (base - impairment_amount))
-        alternate_difference = abs(reported_profit - (base + impairment_amount))
-        if default_difference > tolerance and alternate_difference <= tolerance:
+        if (not operating_profit_reconciles(base - impairment_amount)
+                and operating_profit_reconciles(base + impairment_amount)):
             costs = [
                 (item_id, 1 if item_id == impairment_id else coefficient)
                 for item_id, coefficient in costs

@@ -114,7 +114,8 @@ def is_statement_lookahead_line(line: str) -> bool:
 
 
 def _statement_item_names(title: str) -> list[str]:
-    if title == "balance_sheet" or "资产负债表" in title:
+    is_balance_sheet = title == "balance_sheet" or "资产负债表" in title
+    if is_balance_sheet:
         prefixes = range(11, 32)
     elif title == "income_statement" or "利润表" in title:
         prefixes = range(41, 60)
@@ -130,6 +131,12 @@ def _statement_item_names(title: str) -> list[str]:
              if int(str(item.item_id)[:2]) in prefixes]
     names.extend(name for name, item in chart.items.items()
                  if int(str(item.item_id)[:2]) in prefixes)
+    if is_balance_sheet:
+        # Grand totals use item 0 for digestion, but their full names are
+        # still needed to recognize wrapped labels during extraction.
+        names.extend(name for name, item in chart.items.items()
+                     if item.item_id == 0
+                     and re.fullmatch(r"负债[和及].*权益.*(?:总计|合计)", name))
     return list(dict.fromkeys(names))
 
 
@@ -505,10 +512,13 @@ class Statement:
 
     def markdown(self) -> str:
         """Include the caption (notably currency units) and extracted tables."""
+        heading_dates = match_reporting_dates(self.text.splitlines()[0]) if self.text else []
         self.text = re.sub(r"\s+", "", self.text)
         # PDF text extraction can concatenate the caption and the whole table
         # into one line. Keep only caption values, never that complete line.
-        captions = match_reporting_dates(self.text)
+        # A dated statement heading is more reliable than flattened column
+        # headers, which can join one column's year to another column's month.
+        captions = heading_dates or match_reporting_dates(self.text)
         captions.extend(match.group(0) for match in AMOUNT_UNIT_PATTERN.finditer(self.text))
         caption = "\n".join(dict.fromkeys(captions))
         parts = [f"# {self.title}", caption if self.rows else self.text.strip()]
@@ -767,6 +777,30 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             relaxed_data = [(table, table.extract()) for table in relaxed_tables.tables]
             table_data = _recover_blank_table_rows(
                 STATEMENTS[active.title], table_data, relaxed_data)
+        if (STATEMENTS[active.title] in ("income_statement", "cash_flow_statement")
+                and sum(len(rows) for _, rows in table_data) <= 4):
+            # Unruled combined/company statements still have aligned text
+            # columns. A 项目 header identifies where the label columns end;
+            # indentation can otherwise split one label across several cells.
+            names = {normalize_label(name)
+                     for name in _statement_item_names(STATEMENTS[active.title])}
+            text_tables = page.find_tables(clip=table_clip, strategy="text")
+            text_data = []
+            for candidate in text_tables.tables:
+                extracted = candidate.extract()
+                label_column = next(
+                    (index for cells in extracted[:8] for index, cell in enumerate(cells)
+                     if re.sub(r"\s+", "", cell or "") in ("项目", "科目")),
+                    None,
+                )
+                if label_column is None:
+                    continue
+                rows = [["".join(cell or "" for cell in cells[:label_column + 1]),
+                         *cells[label_column + 1:]] for cells in extracted]
+                if sum(normalize_label(cells[0]) in names for cells in rows) >= 5:
+                    text_data.append((candidate, rows))
+            if text_data:
+                table_data = text_data
         # Some older reports split the balance sheet into separate asset and
         # liability/equity pages, with only vertical rules between columns. The
         # strict line detector sees each page as two giant rows; recover actual
@@ -800,6 +834,13 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                      if rows and table.rows),
                     None,
                 )
+                if header_row is None:
+                    header_row = next(
+                        ((row, cells) for row, cells in zip(text_table.rows, text_table.extract())
+                         if any(re.fullmatch(r"附注|注释|行次|注", re.sub(r"\s+", "", cell or ""))
+                                for cell in cells[1:])),
+                        None,
+                    )
                 recovered_rows = ([header_row] if header_row else []) + item_rows
                 table_data = [(
                     SimpleNamespace(
@@ -922,6 +963,15 @@ def extract_report(pdf_path: str | Path) -> ReportExtraction:
             for bbox, title in boundaries:
                 active = _collect_statement_region(page, page_number, lines, active, result, top, bbox[1])
                 active = _start_statement(result, active, title)
+                if active is not None and not active.text:
+                    heading_text = next((text for line_bbox, text in lines if line_bbox == bbox), "")
+                    heading_dates = match_reporting_dates(heading_text)
+                    if heading_dates:
+                        # The region below starts after this heading. Retain
+                        # its explicit date before reading split table headers.
+                        active.text = heading_text + "\n"
+                        if STATEMENTS[active.title] == "balance_sheet":
+                            result.balance_sheet_reporting_date = heading_dates[0]
                 top = bbox[3]
             active = _collect_statement_region(page, page_number, lines, active, result, top, page.rect.height)
     # Some reports omit the currency unit from the income statement or cash

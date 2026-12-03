@@ -87,11 +87,78 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertEqual(state.amounts[57010103], Decimal("2"))
         self.assertEqual(state.unmapped_rows, [])
 
+    def test_nonreclassifiable_oci_tax_effect_uses_its_section_context(self):
+        markdown = "\n".join((
+            "| 项目 | 本期 | 上期 |",
+            "| --- | --- | --- |",
+            "| 所得税影响 | -9 | |",
+            "| （一）不能重分类进损益的其他综合收益 | 8 | |",
+            "| 其他权益工具投资公允价值变动 | 10 | |",
+            "| 5.所得税影响 | -2 | |",
+            "| （二）将重分类进损益的其他综合收益 | 20 | |",
+            "| 所得税影响 | -5 | |",
+        ))
+        state = parse_statement(markdown, self.chart, "income_statement")
+        self.assertEqual(state.amounts[57010109], Decimal("-2"))
+        self.assertEqual(state.issues, [])
+        self.assertEqual([row["label"] for row in state.unmapped_rows],
+                         ["所得税影响", "所得税影响"])
+        self.assertEqual(self.chart._items_by_id[57010109].english_name, "Income Tax Effect")
+
+    def test_oci_tax_effect_context_ends_at_another_section(self):
+        for boundary in (570103, 5703, 58, 55, 5901):
+            for label in ("所得税影响", "所得税影响额"):
+                with self.subTest(boundary=boundary, label=label):
+                    markdown = "\n".join((
+                        "| 项目 | 本期 | 上期 |",
+                        "| --- | --- | --- |",
+                        "| 不能重分类进损益的其他综合收益 | 8 | |",
+                        f"| {self.chart._items_by_id[boundary].name} | 1 | |",
+                        f"| {label} | -2 | |",
+                    ))
+                    state = parse_statement(markdown, self.chart, "income_statement")
+                    self.assertNotIn(57010109, state.amounts)
+                    self.assertEqual([row["label"] for row in state.unmapped_rows], [label])
+
+    def test_oci_tax_effect_is_included_in_its_subtotal(self):
+        values = {}
+        for item_id, amount in self.income.items():
+            values[item_id] = "5" if item_id == 57010101 else amount
+            if item_id == 57010101:
+                values[57010109] = "-1"
+        result = self.check(income, "income_statement", values)
+        self.assertTrue(result["passed"], result["issues"])
+        subtotal = next(check for check in result["checks"]
+                        if check["check"] == "children_sum" and check["item_id"] == 570101)
+        self.assertIn(57010109, subtotal["children"])
+        self.assertEqual(subtotal["children_sum"], "4")
+
     def test_income_each_required_total_and_tax_dependency(self):
         for item_id in (*income.REQUIRED_IDS, 55):
             with self.subTest(item_id=item_id):
                 result = self.check(income, "income_statement", {key: value for key, value in self.income.items() if key != item_id})
                 self.assertFalse(result["passed"])
+
+    def test_oci_credit_impairments_are_separate_components(self):
+        for debt_impairment in ("0", "2"):
+            for label in ("8.应收款项融资信用减值准备", "应收款项融资信用减值准备金"):
+                for notes in (False, True):
+                    with self.subTest(debt_impairment=debt_impairment, label=label, notes=notes):
+                        values = {**self.income, 57010307: debt_impairment, 57010308: "3",
+                                  57010311: str(-1 - Decimal(debt_impairment))}
+                        result = self.check(income, "income_statement", values, notes=notes,
+                                            labels={57010308: label})
+                        self.assertTrue(result["passed"], result["issues"])
+                        self.assertEqual(result["unmapped_rows"], [])
+                        items = {item["item_id"]: item for item in result["items"]}
+                        self.assertEqual(items[57010307]["statement_amount"], debt_impairment)
+                        self.assertEqual(items[57010308]["statement_amount"], "3")
+                        subtotal = next(check for check in result["checks"]
+                                        if check["check"] == "children_sum"
+                                        and check["item_id"] == 570103)
+                        self.assertIn(57010307, subtotal["children"])
+                        self.assertIn(57010308, subtotal["children"])
+                        self.assertEqual(subtotal["children_sum"], "2")
 
     def test_income_legacy_business_tax_label_maps_to_tax_surcharges(self):
         markdown = "\n".join((
@@ -176,6 +243,63 @@ class StatementDigestionTests(unittest.TestCase):
         row["stock_code"] = "600398"
         result = cash.check_report(row, self.chart)
         self.assertTrue(result["passed"], result["issues"])
+
+    def test_joint_venture_disposal_receipts_reconcile_investing_cash_flows(self):
+        label = "处置合营或联营企业收到的现金"
+        values = {**self.cash, 820107: "5", 8201: "15", 82: "-5", 85: "66", 87: "166"}
+        for notes in (False, True):
+            with self.subTest(notes=notes):
+                result = self.check(cash, "cash_flow_statement", values, notes=notes,
+                                    labels={820107: label})
+                self.assertTrue(result["passed"], result["issues"])
+                self.assertEqual(result["unmapped_rows"], [])
+                subtotal = next(check for check in result["checks"]
+                                if check["check"] == "children_sum" and check["item_id"] == 8201)
+                self.assertIn(820107, subtotal["children"])
+                self.assertEqual(subtotal["children_sum"], "15")
+
+    def test_joint_venture_and_subsidiary_disposal_receipts_are_combined(self):
+        joint_venture_label = "处置合营或联营企业收到的现金"
+        subsidiary_label = self.chart._items_by_id[820107].name
+        for subsidiary_amount in ("5", "10"):
+            for joint_venture_first in (False, True):
+                with self.subTest(subsidiary_amount=subsidiary_amount,
+                                  joint_venture_first=joint_venture_first):
+                    receipts = [(subsidiary_label, subsidiary_amount), (joint_venture_label, "5")]
+                    if joint_venture_first:
+                        receipts.reverse()
+                    total = Decimal(subsidiary_amount) + Decimal("5")
+                    markdown = "\n".join((
+                        "| 项目 | 本期 | 上期 |",
+                        "| --- | --- | --- |",
+                        *(f"| {label} | {amount} | |" for label, amount in receipts),
+                        f"| 投资活动现金流入小计 | {total} | |",
+                    ))
+                    state = parse_statement(markdown, self.chart, "cash_flow_statement")
+                    self.assertEqual(state.issues, [])
+                    self.assertEqual(state.unmapped_rows, [])
+                    self.assertEqual(state.amounts[820107], total)
+                    self.assertEqual(state.amounts[8201], total)
+
+    def test_other_equity_instrument_cash_flows_and_included_interest(self):
+        values = {**self.cash, 830108: "19", 8301: "49", 83020303: "4",
+                  830212: "20", 8302: "70", 83: "-21", 85: "60", 87: "160"}
+        for labels in ({}, {83020303: "支付的其他权益工具利息", 830212: "赎回永续债支付的现金"}):
+            for notes in (False, True):
+                with self.subTest(labels=labels, notes=notes):
+                    result = self.check(cash, "cash_flow_statement", values,
+                                        notes=notes, labels=labels)
+                    self.assertTrue(result["passed"], result["issues"])
+                    self.assertEqual(result["unmapped_rows"], [])
+                    subtotals = {check["item_id"]: check for check in result["checks"]
+                                 if check["check"] == "children_sum"}
+                    self.assertIn(830108, subtotals[8301]["children"])
+                    self.assertEqual(subtotals[8301]["children_sum"], "49")
+                    self.assertIn(830212, subtotals[8302]["children"])
+                    self.assertNotIn(83020303, subtotals[8302]["children"])
+                    self.assertEqual(subtotals[8302]["children_sum"], "70")
+                    items = {item["item_id"]: item for item in result["items"]}
+                    self.assertEqual(items[83020303]["statement_amount"], "4")
 
     def test_300308_source_report_exception_is_limited_to_one_pdf(self):
         values = {**self.cash, 830101: "611745.51", 83010101: "35692000",
