@@ -411,6 +411,7 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
                     time.sleep(delay)
                 attempted = True
                 entry["started_at"] = datetime.now(timezone.utc).isoformat()
+                print(f"Downloading: {destination}", file=sys.stderr, flush=True)
                 try:
                     entry.update(download_pdf(url, destination, timeout, referer=link["url"]))
                     entry["status"] = "DONE"

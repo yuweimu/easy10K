@@ -363,14 +363,19 @@
 		820107|购买及处置子公司和其他经营单位收到的现金|Net Cash Received from Disposal of Subsidiaries and Other Business Units
 		820107|处置合营或联营企业收到的现金|Cash Received from Disposal of Joint Ventures or Associates
 		820109|收到其他与投资活动有关的现金|Other Cash Received Relating to Investing Activities
+		820109|三个月以上到期的未做抵押/质押且未被限制使用的定期存款的减少|Decrease in Unpledged and Unrestricted Term Deposits Maturing After Three Months
 	8202|投资活动现金流出小计|Total Cash Outflows from Investing Activities
 		820201|购建固定资产、无形资产和其他长期资产支付的现金|Cash Paid to Acquire and Construct Fixed Assets, Intangible Assets and Other Long-term Assets
 		820201|购建固定资产、无形资产和其他长期资产所支付的现金|Cash Paid to Acquire and Construct Fixed Assets, Intangible Assets and Other Long-term Assets
+		820202|购建开发支出支付的现金|Cash Paid for Capitalized Development Costs
+		820202|购建开发支出所支付的现金|Cash Paid for Capitalized Development Costs
+		820210|与满足资本化条件开发支出直接相关项目支付的现金|Cash Paid for Projects Directly Related to Development Costs Qualifying for Capitalization
 		820203|投资支付的现金|Cash Paid for Investments
 		820205|质押贷款净增加额|Net Increase in Pledged Loans
 		820207|取得子公司及其他营业单位支付的现金净额|Net Cash Paid to Acquire Subsidiaries and Other Business Units
 		820207|取得及处置子公司及其他经营单位支付的现金净额|Net Cash Paid to Acquire Subsidiaries and Other Business Units
 		820209|支付其他与投资活动有关的现金|Other Cash Paid Relating to Investing Activities
+		820209|三个月以上到期的未做抵押/质押且未被限制使用的定期存款的增加|Increase in Unpledged and Unrestricted Term Deposits Maturing After Three Months
 
 83|筹资活动产生的现金流量净额|Net Cash from Financing Activities
 	8301|筹资活动现金流入小计|Total Cash Inflows from Financing Activities

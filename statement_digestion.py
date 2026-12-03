@@ -652,6 +652,17 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                 state.issues.append(f"Line {number}: {label}: {error}")
                 continue
         if item_id in state.amounts and state.amounts[item_id] is not None:
+            if item_id == 820202 and amount is not None:
+                development_label = "购建开发支出支付的现金"
+                previous_label = state.labels.get(item_id, "")
+                if ((label == development_label and development_label not in previous_label)
+                        or (previous_label == development_label and label != development_label)):
+                    # Capitalized development payments can be reported
+                    # separately from other long-term asset acquisitions.
+                    # Add both rows even when their amounts are equal.
+                    state.amounts[item_id] += amount
+                    state.labels[item_id] = f"{previous_label}、{label}"
+                    continue
             # Distinct rows matching a cash-receipt pattern share one item,
             # even when their amounts are equal. Track whole labels because
             # a label can itself contain the separator used in state.labels.
@@ -709,10 +720,12 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                     820209: {
                         "存放于金融机构的定期存款",
                         "存放于金融机构的限制用途资金的净额",
+                        "三个月以上到期的未做抵押/质押且未被限制使用的定期存款的增加",
                         "支付其他与投资活动有关的现金",
                     },
                     820109: {
                         "收到已到期于金融机构的定期存款",
+                        "三个月以上到期的未做抵押/质押且未被限制使用的定期存款的减少",
                         "收到其他与投资活动有关的现金",
                     },
                 }

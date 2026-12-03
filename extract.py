@@ -167,9 +167,16 @@ def _combine_split_item_names(
         r"\s+[-+−]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)"
         r"(?:\s+[-+−]?(?:\d[\d,]*(?:\.\d+)?|\.\d+))*\s*$"
     )
+    note_suffix = re.compile(
+        r"\s+[一二三四五六七八九十]+[、.．]\s*\d+"
+        r"(?:[（(]\s*\d+\s*[）)])*\s*$"
+    )
 
     def label_part(block: str) -> str:
-        return amount_suffix.sub("", block).strip()
+        label = amount_suffix.sub("", block).strip()
+        # Merged visual lines can place a note reference (七、78（1）)
+        # between a wrapped label fragment and its numeric columns.
+        return note_suffix.sub("", label).strip()
 
     def is_separator(block: str) -> bool:
         compact = re.sub(r"\s+", "", block)

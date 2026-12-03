@@ -109,6 +109,13 @@ SOURCE_EQUATION_EXCEPTIONS = {
         ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
     },
+    # The original 2025 Q1 PDF prints consolidated and parent comprehensive
+    # income each 1,499,167.25 below their net-profit-plus-OCI components.
+    # Preserve the source amounts and retain the ownership-total check.
+    "8ebc67ff282ff62f580e8874153099fa": {
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
     # For this source report, the reported ownership-level comprehensive
     # income totals add to twice the consolidated total, while the minority
     # attribution cannot be reconciled to the available net-profit/OCI rows.
