@@ -293,7 +293,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
         if label in ("流动负债", "非流动负债"):
             continue
         item = chart.get(label)
-        if (label == "以公允价值计量且其变动计入当期损益的金融资产"
+        if (item is not None and item.item_id == 110108
                 and asset_section == "noncurrent"):
             # The same legacy label can appear under non-current assets; map
             # that occurrence to other non-current financial assets.

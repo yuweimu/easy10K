@@ -12,6 +12,7 @@ from item_ids import (
     FAIR_VALUE_CHANGE_ID, INVESTMENT_INCOME_ID, OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, OTHER_COMPREHENSIVE_INCOME_ID,
     OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID, OTHER_COMPREHENSIVE_TOTAL_ID,
+    NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID,
     NET_PROFIT_OWNERSHIP_CURRENT_ID, OPERATING_COST_ID,
     COMPREHENSIVE_INCOME_OWNERS_ID, COMPREHENSIVE_INCOME_NONCONTROLLING_ID,
     INTEREST_INCOME_ID, FINANCE_INCOME_ID,
@@ -23,7 +24,7 @@ from item_ids import (
     INVESTING_CASH_FLOW_ID, FINANCING_CASH_FLOW_ID, OPENING_CASH_ID,
     NET_CASH_INCREASE_ID, NET_PROFIT_OPERATIONS_ID, NET_PROFIT_OWNERSHIP_ID,
 )
-from line_item_chart import LineItem, LineItemChart
+from line_item_chart import CASH_RECEIPT_PATTERNS, LineItem, LineItemChart
 from line_item_storage import LineItemStorage
 from statement_parsing import split_cells
 from statement_tolerance import subtotal_tolerance
@@ -93,6 +94,7 @@ def normalize_label(text):
 
 def parse_statement(markdown, chart, statement, reporting_date=None):
     state = ParsedStatement()
+    cash_receipt_labels = {item_id: set() for item_id in CASH_RECEIPT_PATTERNS}
     allowed = lambda item_id: (int(str(OPERATING_REVENUE_ID)[:2])
                                <= int(str(item_id)[:2]) <= int(str(PER_SHARE_ITEMS_ID)[:2])
                                if statement == "income_statement" else
@@ -103,18 +105,29 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
     def find_item(label, fuzzy=True):
         normalized_label = normalize_label(label)
         matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
-        item = next((item for name, item in names.items()
+        if statement == "cash_flow_statement":
+            for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
+                if pattern.fullmatch(matching_label):
+                    item = chart._items_by_id.get(item_id)
+                    if item is not None:
+                        return item, False, 1.0
+        # Tax-effect disclosures also occur outside non-reclassifiable OCI.
+        # Restrict every matching path, including fuzzy matching, to its parent.
+        eligible_names = [(name, item) for name, item in names.items()
+                          if item.item_id != NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID
+                          or oci_group == OTHER_COMPREHENSIVE_GROUP_CURRENT_ID]
+        item = next((item for name, item in eligible_names
                      if normalize_label(name) == matching_label), None)
         if item is not None:
             return item, False, 1.0
         if item is None and len(label) >= 8:
-            item = next((item for name, item in names.items()
+            item = next((item for name, item in eligible_names
                          if normalize_label(name).startswith(matching_label)), None)
         if item is not None:
             return item, False, 1.0
         if fuzzy and len(matching_label) >= 4:
             scores = {}
-            candidates = [(name, item) for name, item in names.items()]
+            candidates = list(eligible_names)
             candidates.extend(
                 (alias, chart._items_by_id[item_id])
                 for alias, item_id in aliases.items()
@@ -143,9 +156,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                "归属母公司股东的其他综合收益的税后净额": OTHER_COMPREHENSIVE_INCOME_ID,
                "归属于母公司股东的综合收益总额": COMPREHENSIVE_INCOME_OWNERS_ID,
                "重新计算设定受益计划的变动额": 57010101,
-               "应收款项融资信用减值准备": 57010307,
                "现金流量套期有效部分": 57010309,
                "套期成本-远期要素": 57010313,
+               # This shorter income-statement heading is also an equity
+               # label (311005) in the balance-sheet chart.
+               "其他综合收益": OTHER_COMPREHENSIVE_TOTAL_ID,
                "其他综合收益的税后净额小计": OTHER_COMPREHENSIVE_TOTAL_ID,
                "资产处置（损失）/收益": ASSET_DISPOSAL_INCOME_ID,
                "对联营及合营公司投资收益": 4401,
@@ -224,7 +239,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
     table_width = None
     in_cash_reconciliation = False
     in_cash_reconciliation_totals = False
-    active_financing_receipt_parent = None
     in_investing_cash_flow_section = False
     in_financing_cash_flow_section = False
     third_quarter_report = (
@@ -499,20 +513,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                 and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
             item_id = 830203
             fuzzy_match = False
-        if statement == "cash_flow_statement" and label == "发行债券收到的现金":
-            # Some reports show bond issuance as an included detail under
-            # capital contributions; it is not an additional 8301 receipt.
-            # Standalone bond proceeds remain item 830104.
-            item_id = (83010103 if raw.startswith(("其中：", "其中:"))
-                       and active_financing_receipt_parent == 830101 else 830104)
-            fuzzy_match = False
-        if (statement == "cash_flow_statement"
-                and label == "发行永续债收到的现金"):
-            # Perpetual-bond proceeds can be a detail of capital contributions
-            # (83010103), or a standalone bond issuance (830104).
-            item_id = (83010103 if active_financing_receipt_parent == 830101
-                       else 830104)
-            fuzzy_match = False
         if bank_cash_flow_statement:
             # Bank statements distinguish cash inflows/outflows using paired
             # "净增加/净减少" captions. Several resemble standard labels, so
@@ -594,6 +594,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
             if item_id in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
                            OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
                 oci_group = item_id
+            elif (oci_group is not None and item_id is not None
+                  and not str(item_id).startswith(str(oci_group))):
+                oci_group = None
             in_operating_costs = item_id is not None and (
                 item_id == OPERATING_COST_ID or str(item_id).startswith(str(OPERATING_COST_ID))
             )
@@ -625,11 +628,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                 state.unmapped_rows.append({"line": number, "label": label})
             continue
         previous_label, previous_full_name = label, normalize_label(chart._items_by_id[item_id].name)
-        if statement == "cash_flow_statement":
-            if item_id == 830101 or str(item_id).startswith("830101"):
-                active_financing_receipt_parent = 830101
-            elif item_id is not None:
-                active_financing_receipt_parent = None
         column = statement_amount_column(cells)
         if len(cells) <= column:
             state.issues.append(f"Line {number}: missing current amount for {label}")
@@ -643,7 +641,18 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                 state.issues.append(f"Line {number}: {label}: {error}")
                 continue
         if item_id in state.amounts and state.amounts[item_id] is not None:
-            if amount is not None and amount != state.amounts[item_id]:
+            # Distinct rows matching a cash-receipt pattern share one item,
+            # even when their amounts are equal. Track whole labels because
+            # a label can itself contain the separator used in state.labels.
+            receipt_pattern = CASH_RECEIPT_PATTERNS.get(item_id)
+            separate_receipt = (
+                receipt_pattern is not None and label not in cash_receipt_labels[item_id]
+                and receipt_pattern.fullmatch(label) is not None
+                and bool(cash_receipt_labels[item_id])
+                and all(receipt_pattern.fullmatch(previous)
+                        for previous in cash_receipt_labels[item_id])
+            )
+            if amount is not None and (amount != state.amounts[item_id] or separate_receipt):
                 dividend_payment_pattern = r"分配.{0,16}股利.{0,12}支付的现金"
                 if (item_id == 830203
                         and in_financing_cash_flow_section
@@ -657,14 +666,21 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
                     continue
-                # Reports may show the same investing cash-flow line under
+                # Reports may show the same cash-flow receipt/payment under
                 # two labels, with one presentation explicitly zero. Keep
                 # the reported non-zero amount instead of treating zero as
                 # a conflicting duplicate.
-                if item_id in (820107, 820207) and amount == 0:
+                if item_id in (820107, 820207, 830104) and amount == 0:
                     continue
-                if item_id in (820107, 820207) and state.amounts[item_id] == 0:
+                if item_id in (820107, 820207, 830104) and state.amounts[item_id] == 0:
                     state.amounts[item_id], state.labels[item_id] = amount, label
+                    if item_id in cash_receipt_labels:
+                        cash_receipt_labels[item_id] = {label}
+                    continue
+                if separate_receipt:
+                    state.amounts[item_id] += amount
+                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    cash_receipt_labels[item_id].add(label)
                     continue
                 if item_id == 57010105 and amount == 0:
                     # This OCI component can appear twice in a report, with
@@ -674,22 +690,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                     state.amounts[item_id], state.labels[item_id] = amount, label
                     continue
                 aggregate_rows = {
-                    820107: {
-                        "取得子公司及其他经营单位收到的现金净额",
-                        "取得子公司及其他营业单位收到的现金净额",
-                        "处置子公司及其他经营单位收到的现金净额",
-                        "处置子公司及其他营业单位收到的现金净额",
-                        "购买子公司收到的现金净额",
-                    },
-                    830104: {
-                        "发行债券收到的现金",
-                        "发行债券所收到的现金",
-                        "发行债券和短期融资券收到的现金",
-                        "发行可续期债收到的现金",
-                        "发行永续债收到的现金",
-                        "发行短期融资券收到的现金",
-                        "发行可转换债券收到的现金",
-                    },
                     830210: {
                         "偿还债券支付的现金",
                         "偿还超短期融资券支付的现金",
@@ -716,6 +716,8 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                 state.issues.append(f"Conflicting amounts for item {item_id}: {state.amounts[item_id]} and {amount}")
             continue
         state.amounts[item_id], state.labels[item_id] = amount, label
+        if item_id in cash_receipt_labels:
+            cash_receipt_labels[item_id] = {label}
         if fuzzy_match:
             state.fuzzy_rows[item_id] = {"line": number, "label": label,
                                          "amount": amount, "score": fuzzy_score}

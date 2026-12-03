@@ -963,7 +963,7 @@ def get_public_statement_page(
         <h1>{escape(stock_name)} <span class="heading-stock-code">({escape(stock_code)})</span> {escape(localized_title)}</h1>
       </div>
       <form class="stock-search report-stock-search" id="stock-search" role="search">
-        <input id="stock-search-code" name="stock_code" type="search" autocomplete="off" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" placeholder="{'股票代码' if language == 'zh' else 'Stock code'}" aria-label="{'搜索股票代码' if language == 'zh' else 'Search stock code'}" aria-controls="stock-search-suggestions" aria-expanded="false" required>
+        <input id="stock-search-code" name="stock_code" type="search" autocomplete="off" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" placeholder="{'输入股票代码，切换公司' if language == 'zh' else 'Search by stock code'}" aria-label="{'搜索股票代码' if language == 'zh' else 'Search stock code'}" aria-controls="stock-search-suggestions" aria-expanded="false" required>
         <button type="submit" aria-label="{'搜索' if language == 'zh' else 'Search'}" title="{'搜索' if language == 'zh' else 'Search'}">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </button>
@@ -975,13 +975,22 @@ def get_public_statement_page(
     <div class="filter-row">
       <div class="period-range-controls">
         <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
-        <div class="coverage" style="--range-max: {max(0, len(dates) - 1)}">
+        <div class="coverage">
+          <div class="range-caption">
+            <span class="range-title">{'时间范围' if language == 'zh' else 'Date range'}</span>
+            <div class="range-values">
+              <span class="range-selected-label range-start-label">{escape(dates[-1])}</span>
+              <span class="range-separator" aria-hidden="true">–</span>
+              <span class="range-selected-label range-end-label">{escape(dates[0])}</span>
+            </div>
+            <button class="range-reset" type="button" aria-label="{'重置时间范围' if language == 'zh' else 'Reset date range'}" title="{'重置时间范围' if language == 'zh' else 'Reset date range'}" disabled>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 7a6 6 0 1 1-.1 5M4 3v4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
           <div class="range-slider" role="group" aria-label="{'选择报告期范围' if language == 'zh' else 'Select reporting date range'}">
             <div class="range-track"><span></span></div>
             <input class="range-input range-start" type="range" min="0" max="{max(0, len(dates) - 1)}" value="0" aria-label="{'开始报告期' if language == 'zh' else 'Start reporting date'}">
             <input class="range-input range-end" type="range" min="0" max="{max(0, len(dates) - 1)}" value="{max(0, len(dates) - 1)}" aria-label="{'结束报告期' if language == 'zh' else 'End reporting date'}">
-            <span class="range-selected-label range-start-label"></span>
-            <span class="range-selected-label range-end-label"></span>
           </div>
         </div>
       </div>
@@ -1023,6 +1032,7 @@ def get_public_statement_page(
   const rangeStartLabel = document.querySelector('.range-start-label');
   const rangeEndLabel = document.querySelector('.range-end-label');
   const rangeTrack = document.querySelector('.range-track span');
+  const rangeReset = document.querySelector('.range-reset');
   let activePeriodEnding = '';
   const itemRows = document.querySelectorAll('[data-item-id]');
   const itemToggles = document.querySelectorAll('[data-item-toggle]');
@@ -1119,15 +1129,6 @@ def get_public_statement_page(
       column.style.width = `${{dateColumnWidth}}px`;
     }});
   }}
-  function positionRangeLabels(startIndex, endIndex) {{
-    const lastIndex = Math.max(1, datesAscending.length - 1);
-    const sliderWidth = rangeStartLabel.parentElement.clientWidth;
-    const position = (index) => `${{8 + index / lastIndex * Math.max(0, sliderWidth - 16)}}px`;
-    rangeStartLabel.style.left = position(startIndex);
-    rangeEndLabel.style.left = position(endIndex);
-    rangeStartLabel.style.transform = startIndex === 0 ? 'translateX(0)' : startIndex === datesAscending.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
-    rangeEndLabel.style.transform = endIndex === 0 ? 'translateX(0)' : endIndex === datesAscending.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
-  }}
   function renderPeriods(ending, movedHandle = null) {{
     activePeriodEnding = ending;
     let startIndex = Number(rangeStartInput.value);
@@ -1163,7 +1164,11 @@ def get_public_statement_page(
     const lastIndex = Math.max(1, datesAscending.length - 1);
     rangeStartLabel.textContent = rangeStart;
     rangeEndLabel.textContent = rangeEnd;
-    positionRangeLabels(startIndex, endIndex);
+    rangeStartInput.setAttribute('aria-valuetext', rangeStart);
+    rangeEndInput.setAttribute('aria-valuetext', rangeEnd);
+    rangeStartInput.style.zIndex = startIndex === datesAscending.length - 1 ? '3' : '2';
+    rangeReset.disabled = startIndex === 0 && endIndex === datesAscending.length - 1;
+    rangeStartInput.disabled = rangeEndInput.disabled = datesAscending.length < 2;
     rangeTrack.style.left = `${{startIndex / lastIndex * 100}}%`;
     rangeTrack.style.right = `${{(datesAscending.length - 1 - endIndex) / lastIndex * 100}}%`;
     document.querySelectorAll('[data-reporting-date]').forEach((cell) => {{
@@ -1656,7 +1661,7 @@ def get_public_statement_page(
   function renderAmounts() {{
     const unit = unitSelect.value;
     const showDecimals = decimalsToggle.checked;
-    const dateColumnWidth = showDecimals && unit === '元' ? 140 : (unit === '百万元' || unit === '亿元' ? 110 : 120);
+    const dateColumnWidth = Math.max({110 if language == 'zh' else 136}, showDecimals && unit === '元' ? 140 : (unit === '百万元' || unit === '亿元' ? 110 : 120));
     const table = document.querySelector('.table-wrap table');
     if (table) table.style.setProperty('--date-column-min-width', `${{dateColumnWidth}}px`);
     resizeDateColumns();
@@ -1691,6 +1696,11 @@ def get_public_statement_page(
     }}
     renderPeriods(activePeriodEnding, input);
   }}));
+  rangeReset.addEventListener('click', () => {{
+    rangeStartInput.value = '0';
+    rangeEndInput.value = String(datesAscending.length - 1);
+    renderPeriods(activePeriodEnding);
+  }});
   document.querySelectorAll('.statement-tabs a').forEach((link) => {{
     link.addEventListener('click', () => {{
       sessionStorage.setItem(statementScrollPreferenceKey, String(window.scrollY));
@@ -1752,7 +1762,6 @@ def get_public_statement_page(
   renderAmounts();
   window.addEventListener('resize', () => {{
     resizeDateColumns();
-    positionRangeLabels(Number(rangeStartInput.value), Number(rangeEndInput.value));
   }});
 </script>
 </body></html>"""
