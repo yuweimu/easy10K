@@ -1,5 +1,14 @@
 from dataclasses import dataclass
 from pathlib import Path
+import re
+
+
+CASH_RECEIPT_PATTERNS = {
+    820107: re.compile(
+        r"(?:购买|取得|处置).{0,10}(?:单位|企业|公司)收到的现金(?:净额)?"
+    ),
+    830104: re.compile(r"发行.{0,10}收到的现金(?:净额)?"),
+}
 
 
 @dataclass(frozen=True)
@@ -86,7 +95,12 @@ class LineItemChart:
                     self.item_ids[name] = item_id
 
     def get(self, name: str) -> LineItem | None:
-        """Prefer exact names, then accept truncated prefixes of at least eight characters."""
+        """Match receipt wording rules, exact names, then truncated prefixes."""
+        for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
+            if pattern.fullmatch(name):
+                item = self._items_by_id.get(item_id)
+                if item is not None:
+                    return item
         item = self.items.get(name)
         if item is not None or len(name) < 8:
             return item

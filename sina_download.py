@@ -56,6 +56,11 @@ REPORT_PAGES = {
 }
 
 
+def _red(message: str) -> str:
+    """Color terminal output without adding escape codes to stored errors."""
+    return f"\033[31m{message}\033[0m"
+
+
 class DatelistParser(HTMLParser):
     """Collect anchors inside any div with the datelist class, in source order."""
 
@@ -399,7 +404,6 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
             if destination.exists():
                 skipped_count += 1
                 entry["status"] = "SKIPPED"
-                print(f"Skipping existing file: {destination}", file=sys.stderr, flush=True)
             else:
                 if attempted:
                     delay = random.uniform(delay_min, delay_max)
@@ -428,7 +432,7 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
                         register_local_pdf(storage, entry, destination, url)
                     if entry.get("status") == "ERROR":
                         failed_count += 1
-                        print(entry["error"], file=sys.stderr, flush=True)
+                        print(_red(entry["error"]), file=sys.stderr, flush=True)
                     elif entry.get("status") == "DEPRECATED":
                         if entry.get("downloaded_at"):
                             skipped_count += 1
@@ -438,7 +442,7 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
                     entry["error_stage"] = "enrollment"
                     entry["error"] = f"Unable to enroll downloaded PDF: {error}"
                     failed_count += 1
-                    print(f"Failed: {destination}: {entry['error']}", file=sys.stderr, flush=True)
+                    print(_red(f"Failed: {destination}: {entry['error']}"), file=sys.stderr, flush=True)
             entry["finished_at"] = datetime.now(timezone.utc).isoformat()
             metadata["downloads"].append(entry)
             save_download_log(log_path, metadata)
@@ -447,9 +451,11 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
     duplicate_count = remove_duplicate_pdfs(directory, metadata["downloads"])
     metadata["listing_complete"] = failed_count == 0
     save_download_log(log_path, metadata)
+    failed_summary = f"{failed_count} failed"
     print(
         f"Summary: {downloaded_count} downloaded, {skipped_count} skipped, "
-        f"{failed_count} failed, {duplicate_count} duplicate files removed",
+        f"{_red(failed_summary) if failed_count else failed_summary}, "
+        f"{duplicate_count} duplicate files removed",
         flush=True,
     )
     return metadata
@@ -519,16 +525,19 @@ def enroll_local_reports(stock_code: str, output_dir: Path | None = None) -> int
                     print(f"Enrolled local PDF: {destination}", flush=True)
                 elif entry.get("status") == "ERROR":
                     failed_count += 1
-                    print(entry.get("error", f"Unable to enroll {destination}"), file=sys.stderr, flush=True)
+                    print(_red(entry.get("error", f"Unable to enroll {destination}")),
+                          file=sys.stderr, flush=True)
                 entry["updated_at"] = datetime.now(timezone.utc).isoformat()
                 save_download_log(log_path, metadata)
             except Exception as error:
                 failed_count += 1
                 entry.update(status="ERROR", error_stage="enrollment", error=str(error))
-                print(f"Unable to enroll {destination}: {error}", file=sys.stderr, flush=True)
+                print(_red(f"Unable to enroll {destination}: {error}"), file=sys.stderr, flush=True)
                 save_download_log(log_path, metadata)
+    failed_summary = f"{failed_count} failed"
     print(
-        f"Summary: {enrolled_count} enrolled, {failed_count} failed, "
+        f"Summary: {enrolled_count} enrolled, "
+        f"{_red(failed_summary) if failed_count else failed_summary}, "
         f"{removed} duplicate files removed",
         flush=True,
     )
@@ -562,7 +571,7 @@ def main(argv: list[str] | None = None) -> None:
                                     if isinstance(entry, dict)}
             if any(path.name not in logged_files for path in local_directory.glob("*.pdf")):
                 if enroll_local_reports(args.stock_code, args.output_dir):
-                    parser.exit(1, "Error: unable to enroll one or more existing local PDFs\n")
+                    parser.exit(1, _red("Error: unable to enroll one or more existing local PDFs") + "\n")
         if args.fetch and not args.links_only:
             cached = completed_downloads(args.stock_code, args.output_dir)
             if cached is not None:
@@ -576,7 +585,7 @@ def main(argv: list[str] | None = None) -> None:
             result = download_reports(args.stock_code, result, args.output_dir, args.timeout,
                                       delay_min=args.delay[0], delay_max=args.delay[1])
     except (OSError, ValueError, RuntimeError, URLError) as error:
-        parser.exit(1, f"Error: {error}\n")
+        parser.exit(1, _red(f"Error: {error}") + "\n")
     # print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

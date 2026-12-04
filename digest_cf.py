@@ -40,6 +40,12 @@ MINORITY_INTEREST_REPORT_EXCEPTIONS = {
     # the corresponding parent receipt amount in the source statement.
     ("852d32f9a0b399b2380b09f334ad0123", 83010101, 830101),
 }
+# The original 2023 annual report prints investing outflows 10,000.00 above
+# the sum of its three populated detail rows. Preserve the source amounts
+# and exclude only that subtotal equation for this report.
+SOURCE_EQUATION_EXCEPTIONS = {
+    "e1fef0f044ad65649890b7c2ff382720": {("children_sum", 8202)},
+}
 
 
 def accounting_equations(state, result):
@@ -57,10 +63,22 @@ def accounting_equations(state, result):
         # net cash flow is exactly explained by the reported outflow subtotal.
         if (parent == FINANCING_CASH_FLOW_ID and inflow not in values
                 and parent in values and outflow in values):
-            outflow_amount = values[outflow]
+            # Present but blank cash-flow cells count as zero in the
+            # equations; apply the same convention before comparing signs.
+            outflow_amount = values[outflow] or Decimal(0)
+            net_amount = values[parent] or Decimal(0)
             outflow_coefficient = 1 if outflow_amount < 0 else -1
-            if values[parent] == outflow_amount * outflow_coefficient:
+            if net_amount == outflow_amount * outflow_coefficient:
                 values[inflow] = Decimal(0)
+        # The outflow section may likewise be omitted when there were no
+        # financing payments. Require an exact reconciliation and no reported
+        # nonzero outflow detail before supplying the missing zero subtotal.
+        if (parent == FINANCING_CASH_FLOW_ID and outflow not in values
+                and parent in values and inflow in values
+                and (values[parent] or Decimal(0)) == (values[inflow] or Decimal(0))
+                and not any(amount for item_id, amount in values.items()
+                            if str(item_id).startswith(str(outflow)))):
+            values[outflow] = Decimal(0)
         # A report may omit a net-flow subtotal when both corresponding
         # detail totals are explicitly zero; the net subtotal is then zero.
         if (parent not in values and values.get(inflow) == 0 and values.get(outflow) == 0):
@@ -115,7 +133,9 @@ def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
                  relative_tolerance=Decimal("0.00001")):
     result = check_statement(row, chart, "cash_flow_statement", REQUIRED_IDS, accounting_equations,
                              absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
-                             required_numeric_ids=(OPENING_CASH_ID, CLOSING_CASH_ID))
+                             required_numeric_ids=(OPENING_CASH_ID, CLOSING_CASH_ID),
+                             source_equation_exceptions=SOURCE_EQUATION_EXCEPTIONS.get(
+                                 row["pdf_hash"], ()))
     return result
 
 

@@ -28,7 +28,7 @@ from item_ids import (
     TREASURY_STOCK_ID, UNMAPPED_ITEM_ID,
 )
 from line_item_storage import LineItemStorage
-from statement_parsing import split_cells
+from statement_parsing import AMOUNT_UNIT_PATTERN, split_cells
 
 
 REQUIRED_IDS = (ASSETS_ID, CURRENT_ASSETS_ID, CASH_ID, OTHER_RECEIVABLES_ID,
@@ -44,12 +44,18 @@ OPTIONAL_FINANCIAL_INSTITUTION_ROWS = {
     "同业及其他金融机构存放款项", "吸收存款",
 }
 OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {110242}}
-# This source balance sheet does not report parent-attributable equity.
+# Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     "4d52afa4c44497c6451ae48f4634bd87": {EQUITY_TOTAL_ID},
     "ac940a3433e0ef6771589f08d7acf1cd": {EQUITY_TOTAL_ID},
     "90f61a3ae89442dad31f151b1e216306": {EQUITY_TOTAL_ID},
     "44159b9acd7458d94fed3aa18bc59196": {EQUITY_TOTAL_ID},
+    "b6d2eb7f84821bf2c0ec1adcc093536b": {EQUITY_TOTAL_ID},
+    # Capital reserves may be zero in this source report.
+    "2a3e8731fc4cc35176672b34ba804122": {CAPITAL_RESERVE_ID},
+    "efa066dafc726600213c4af762dfd205": {CAPITAL_RESERVE_ID},
+    "ecf6ba2245e61914d9a569356a17c753": {CAPITAL_RESERVE_ID},
+    "97706c8b450888ef48890f4bf5312431": {CAPITAL_RESERVE_ID},
 }
 # The source report prints fixed assets high enough that its non-current-asset
 # detail exceeds the reported subtotal, while the total-assets equation still
@@ -132,19 +138,23 @@ def check_report_metadata(row: dict, result: dict) -> tuple[str, int | None]:
             date.fromisoformat(str(row["reporting_date"]))
         except ValueError:
             issues.append("Invalid reporting_date")
-    compact = clean_cell(markdown)
-    unit_pattern = (
-        r"(?:金额)?单位(?:[：:]?(?:均为|为))?[：:（(]?(?:人民币)?"
-        r"(百万元|亿元|万元|千元|元)"
-    )
-    units = set(re.findall(unit_pattern, compact))
+    def caption_units(statement_markdown: str) -> set[str]:
+        # Only read the statement caption. Per-share rows in an income
+        # statement can say ``人民币元`` and must not conflict with the
+        # statement-wide unit (for example, ``人民币百万元``).
+        caption_lines = []
+        for line in statement_markdown.splitlines():
+            if line.lstrip().startswith("|"):
+                break
+            caption_lines.append(line)
+        return set(AMOUNT_UNIT_PATTERN.findall(clean_cell("\n".join(caption_lines))))
+
+    units = caption_units(markdown)
     # Income and cash-flow statements sometimes omit their unit even though
     # the balance sheet gives it. Reuse that unit only when this statement
     # has no unit caption of its own.
     if not units and row.get("fallback_balance_sheet"):
-        fallback_units = set(re.findall(
-            unit_pattern, clean_cell(row["fallback_balance_sheet"])
-        ))
+        fallback_units = caption_units(row["fallback_balance_sheet"])
         if len(fallback_units) == 1:
             units = fallback_units
     multiplier = UNITS[next(iter(units))] if len(units) == 1 else None
@@ -290,10 +300,16 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
                 "流动资产", "非流动资产", "流动负债", "非流动负债", "所有者权益",
         )):
             continue
+        if (label in ("股东权益", "所有者权益", "所有者权益（或股东权益）")
+                and all(clean_cell(cell) in ("", "-", "--", "—", "–", "/")
+                        for cell in cells[1:])):
+            # Equity section headings can contain dash placeholders without
+            # a trailing colon. Leave item 31 for the populated total row.
+            continue
         if label in ("流动负债", "非流动负债"):
             continue
         item = chart.get(label)
-        if (label == "以公允价值计量且其变动计入当期损益的金融资产"
+        if (item is not None and item.item_id == 110108
                 and asset_section == "noncurrent"):
             # The same legacy label can appear under non-current assets; map
             # that occurrence to other non-current financial assets.
@@ -523,7 +539,10 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
     """Validate subtotals and print their arithmetic equations."""
     issues, checks = result["issues"], result["checks"]
     amounts = {item_id: amount for item_id, (_, amount) in parsed.items() if amount is not None}
-    if RECEIVABLES_TOTAL_ID in parsed and RECEIVABLES_TOTAL_ID not in amounts:
+    # A blank combined row is a zero placeholder when its components are
+    # also blank or zero. Nonzero components still require a stated subtotal.
+    if (RECEIVABLES_TOTAL_ID in parsed and RECEIVABLES_TOTAL_ID not in amounts
+            and any(amounts.get(item_id) for item_id in RECEIVABLE_COMPONENT_IDS)):
         issues.append(f"Item {RECEIVABLES_TOTAL_ID}: missing amount for 应收票据及应收账款")
     for parent_id, parent_amount in amounts.items():
         if parent_id in SOURCE_PARENT_SUM_EXCEPTIONS.get(row["pdf_hash"], set()):

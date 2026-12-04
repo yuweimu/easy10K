@@ -1,0 +1,49 @@
+.lookup, .screen-heading, .recommendation-category, .recommendation-list-heading, .recommended-stock { display: flex; align-items: center; }
+.home-shell { padding-bottom: 35px; }
+.lookup { justify-content: space-between; gap: 18px; padding: 24px 0 20px; border-bottom: 1px solid #adbdcb; }
+.lookup p, .recommendation-note { color: var(--muted); font-size: .8rem; margin: 6px 0 0; }
+.research-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(14px, 2vw, 32px); align-items: start; padding-top: 18px; }
+.home-trends, #screens { min-width: 0; margin: 0; }
+.home-trend-heading, .screen-heading { justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.home-trend-eyebrow { font-size: .78rem; margin-bottom: 3px; color: var(--muted); }
+.home-trend-heading h2, .screen-heading h2 { margin: 0; font-size: 1.4rem; }
+.home-trend-period { margin: 0; }
+.home-trend-shuffle { padding: 4px 10px; min-height: 32px; color: var(--accent); border-color: #c2cfdd; border-radius: 4px; }
+.home-trend-grid, .recommendation-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.home-trend-card { padding: 14px; border-radius: var(--panel-radius); box-shadow: none; }
+.home-trend-card-heading { margin-bottom: 6px; }
+.home-trend-latest-value { font-size: clamp(1.35rem, 2.4vw, 2rem); }
+.home-trend-chart { height: 150px; }
+.home-trend-legend { flex-wrap: wrap; gap: 4px 8px; }
+.home-trend-data summary { color: var(--accent); }
+.screen-heading { min-height: 40px; }
+.recommendation-card { background: white; border: 1px solid var(--line); border-radius: var(--panel-radius); padding: 12px 15px 0; }
+.recommendation-category, .recommendation-list-heading, .recommended-stock { justify-content: space-between; gap: 8px; }
+.recommendation-category, .recommendation-selection, .recommendation-note, .recommendation-method, .recommendation-list-heading { color: var(--muted); font-size: .76rem; }
+.recommendation-card h3 { margin: 2px 0; font-size: 1.1rem; }
+.recommendation-selection { margin: 2px 0 10px; }
+.recommendation-list-heading { background: var(--tint); padding: 5px 6px; }
+.recommendation-metrics { display: grid; grid-auto-flow: column; grid-auto-columns: 62px; gap: 5px; text-align: right; font-variant-numeric: tabular-nums; }
+.recommended-stock { padding: 7px 6px; color: var(--ink); text-decoration: none; border-bottom: 1px solid #e6ebef; font-size: .83rem; }
+.recommended-stock:hover { background: var(--tint); color: var(--accent); }
+.recommended-stock-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
+.recommended-stock-name small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.recommendation-method { padding-block: 9px; }
+.recommendation-method summary { color: var(--accent); }
+.recommendation-note { margin: 9px 3px; }
+@media (max-width: 820px) {
+  .recommendation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .lookup { align-items: stretch; flex-direction: column; gap: 12px; padding: 15px 0; }
+  .home-trend-grid { grid-template-columns: repeat(3, minmax(220px, 1fr)); overflow-x: auto; }
+  .recommendation-grid { grid-template-columns: 1fr; }
+  .home-trend-card { padding: 10px; }
+  .home-trend-chart { height: 125px; }
+  .home-trend-card-heading { font-size: .82rem; }
+  .home-trend-latest-value { font-size: 1.25rem; }
+}

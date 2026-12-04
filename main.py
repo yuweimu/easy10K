@@ -2,6 +2,7 @@
 import logging
 import json
 import re
+from random import choice
 from html import escape
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -9,7 +10,7 @@ from typing import Literal
 from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 from item_ids import (
     EPS_DILUTED_ID,
@@ -34,7 +35,12 @@ REPORTS_DIR = Path(__file__).resolve().parent / "preprocessed"
 PROJECT_DIR = Path(__file__).resolve().parent
 VALUEPAPER_MARK = (PROJECT_DIR / "report_view" / "valuepaper.svg").read_text(encoding="utf-8").strip()
 VALUEPAPER_FAVICON = "data:image/svg+xml," + quote(VALUEPAPER_MARK, safe="")
+PUBLIC_STYLES = (PROJECT_DIR / "report_view" / "public.css").read_text(encoding="utf-8")
+PUBLIC_SEARCH_SCRIPT = (PROJECT_DIR / "report_view" / "public-search.js").read_text(encoding="utf-8")
 STATEMENT_STYLES = (PROJECT_DIR / "report_view" / "statement.css").read_text(encoding="utf-8")
+HOME_STYLES = (PROJECT_DIR / "report_view" / "home.css").read_text(encoding="utf-8")
+HOME_TREND_STYLES = (PROJECT_DIR / "report_view" / "home-trends.css").read_text(encoding="utf-8")
+HOME_TREND_SCRIPT = (PROJECT_DIR / "report_view" / "home-trends.js").read_text(encoding="utf-8")
 SOURCE_CACHE_DIR = PROJECT_DIR / "reports" / ".source-cache"
 PUBLIC_STATEMENTS = {
     "ratio-analysis": ("ratios", "Ratio Analysis", "财务比率分析"),
@@ -794,6 +800,30 @@ def _add_missing_balance_sheet_subtotals(items: list[dict]) -> list[dict]:
     return calculated
 
 
+def _public_header(language: str, page_url: str, directory: dict[str, str]) -> str:
+    def t(zh: str, en: str) -> str:
+        return en if language == "en" else zh
+
+    home = f"/?lang={language}"
+    directory_json = json.dumps(directory, ensure_ascii=False).replace("<", "\\u003c")
+    search_label = t("股票代码或公司名称", "Stock code or company name")
+    return f"""<header class="site-header"><div class="site-header-inner">
+      <a class="site-brand" href="{home}" aria-label="{t('ValuePaper 首页', 'ValuePaper home')}">{VALUEPAPER_MARK}ValuePaper</a>
+      <form class="stock-search" id="stock-search" role="search">
+        <input type="search" role="combobox" aria-autocomplete="list" aria-label="{search_label}" placeholder="{search_label}"
+               aria-controls="stock-search-suggestions" aria-expanded="false" autocomplete="off" required>
+        <button type="submit" aria-label="{t('搜索', 'Search')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5" stroke-linecap="round"/></svg></button>
+        <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" aria-label="{t('公司', 'Companies')}" hidden></div>
+      </form>
+      <nav class="site-languages" aria-label="{t('语言', 'Language')}">
+        <a href="{page_url}?lang=en" lang="en" aria-current="{'page' if language == 'en' else 'false'}">EN</a>
+        <a href="{page_url}?lang=zh" lang="zh-CN" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>
+      </nav>
+    </div></header>
+    <script type="application/json" id="stock-search-directory">{directory_json}</script>
+    <script>{PUBLIC_SEARCH_SCRIPT}</script>"""
+
+
 @app.get("/stocks/{stock_code}/{statement_slug}", response_class=HTMLResponse)
 def get_public_statement_page(
     stock_code: str,
@@ -847,24 +877,46 @@ def get_public_statement_page(
         if language == "zh" else
         f"{title_en} and reporting-period data for {stock_name} ({stock_code})."
     )
-    title = f"{stock_name} ({stock_code}) {localized_title} | Easy10K"
+    title = f"{stock_name} ({stock_code}) {localized_title} | ValuePaper"
     description = localized_description
     table_item_label = "项目" if language == "zh" else "Financial item"
-    language_label = "语言" if language == "zh" else "Language"
-    home_label = "首页" if language == "zh" else "Dashboard"
     amount_unit_label = "金额单位" if language == "zh" else "Amount unit"
     show_decimals_label = "显示小数" if language == "zh" else "Show decimals"
-    stock_search_options = "".join(
-        f'<button type="button" class="stock-suggestion" role="option" data-stock-code="{escape(str(entry.get("stock_code") or ""), quote=True)}" data-stock-name="{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""), quote=True)}"><span>{escape(str(entry.get("stock_code") or ""))}</span><span>{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""))}</span></button>'
-        for entry in available_stocks
-        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
-    )
     stock_directory = {
         str(entry.get("stock_code")): str(entry.get("stock_name") or entry.get("stock_code"))
         for entry in available_stocks
         if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
     }
     stock_directory_json = json.dumps(stock_directory, ensure_ascii=False).replace("<", "\\u003c")
+    stock_codes = sorted(stock_directory)
+    previous_stock_code = next((code for code in reversed(stock_codes) if code < stock_code), None)
+    next_stock_code = next((code for code in stock_codes if code > stock_code), None)
+    adjacent_stock_links = []
+    for neighbor_code, relation, arrow in (
+        (previous_stock_code, "prev", "←"),
+        (next_stock_code, "next", "→"),
+    ):
+        if neighbor_code is None:
+            continue
+        neighbor_name = stock_directory[neighbor_code]
+        neighbor_label = (("上一家公司" if relation == "prev" else "下一家公司")
+                          if language == "zh" else
+                          ("Previous company" if relation == "prev" else "Next company"))
+        arrow_markup = f'<span class="stock-neighbor-arrow" aria-hidden="true">{arrow}</span>'
+        link_text = (f'<span class="stock-neighbor-name">{escape(neighbor_name)}</span>'
+                     f'<span class="stock-neighbor-code">{escape(neighbor_code)}</span>')
+        adjacent_stock_links.append(
+            f'<a class="stock-neighbor stock-neighbor-{relation}" rel="{relation}" '
+            f'href="/stocks/{escape(neighbor_code)}/{escape(statement_slug)}?lang={language}" '
+            f'aria-label="{escape(f"{neighbor_label}: {neighbor_name} ({neighbor_code})", quote=True)}">'
+            f'{arrow_markup if relation == "prev" else ""}{link_text}'
+            f'{arrow_markup if relation == "next" else ""}</a>'
+        )
+    stock_navigation_label = "按股票代码浏览公司" if language == "zh" else "Companies by stock code"
+    stock_navigation = (
+        f'<nav class="stock-navigation" aria-label="{stock_navigation_label}">'
+        f'{"".join(adjacent_stock_links)}</nav>' if adjacent_stock_links else ""
+    )
     default_amount_unit = "亿元" if language == "zh" else "百万元"
     if is_ratio:
         rows = ratio_rows(items, dates, language, f"{stock_name} ({stock_code})",
@@ -937,51 +989,40 @@ def get_public_statement_page(
   <script type="application/ld+json">{structured_data}</script>
   <style>
     :root {{ --label-width: {item_name_column_width}px; }}
+    {PUBLIC_STYLES}
     {STATEMENT_STYLES}
   </style>
 </head>
 <body>
-  <header class="masthead"><div class="masthead-inner">
-      <div class="brand-line">
-        <span class="brand-icon" aria-hidden="true">{VALUEPAPER_MARK}</span>
-        <div class="site-logo" aria-label="ValuePaper 上市公司财报助手"><strong>ValuePaper</strong><span>{"财报数据助手" if language == "zh" else "Financial statements"}</span></div>
-      </div>
-      <div class="page-tools">
-        <a class="home-link" href="/" aria-label="{escape(home_label)}">⌂ {escape(home_label)}</a>
-        <nav class="language-switcher" aria-label="{escape(language_label)}">
-            <div class="language-toggle">
-            <a class="{'active' if language == 'en' else ''}" href="{page_url}?lang=en" lang="en" aria-current="{'page' if language == 'en' else 'false'}">EN</a>
-            <a class="{'active' if language == 'zh' else ''}" href="{page_url}?lang=zh" lang="zh-CN" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>
-            </div>
-        </nav>
-      </div>
-
-  </div></header>
+  {_public_header(language, page_url, _load_public_stock_directory() or stock_directory)}
   <main>
+    {stock_navigation}
     <header class="report-heading">
-      <div><div class="company">{escape(stock_name)} <span class="ticker">{escape(stock_code)}</span></div>
+      <div>
         <h1>{escape(stock_name)} <span class="heading-stock-code">({escape(stock_code)})</span> {escape(localized_title)}</h1>
       </div>
-      <form class="stock-search report-stock-search" id="stock-search" role="search">
-        <input id="stock-search-code" name="stock_code" type="search" autocomplete="off" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" placeholder="{'股票代码' if language == 'zh' else 'Stock code'}" aria-label="{'搜索股票代码' if language == 'zh' else 'Search stock code'}" aria-controls="stock-search-suggestions" aria-expanded="false" required>
-        <button type="submit" aria-label="{'搜索' if language == 'zh' else 'Search'}" title="{'搜索' if language == 'zh' else 'Search'}">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </button>
-        <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" hidden>{stock_search_options}</div>
-      </form>
     </header>
   <div class="statement-navigation">
     <nav class="statement-tabs" aria-label="{escape(statement_tabs_label)}">{statement_tab_links}</nav>
     <div class="filter-row">
       <div class="period-range-controls">
         <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
-        <div class="coverage" style="--range-max: {max(0, len(dates) - 1)}">
+        <div class="coverage">
+          <div class="range-caption">
+            <span class="range-title">{'时间范围' if language == 'zh' else 'Date range'}</span>
+            <div class="range-values">
+              <span class="range-selected-label range-start-label">{escape(dates[-1])}</span>
+              <span class="range-separator" aria-hidden="true">–</span>
+              <span class="range-selected-label range-end-label">{escape(dates[0])}</span>
+            </div>
+            <button class="range-reset" type="button" aria-label="{'重置时间范围' if language == 'zh' else 'Reset date range'}" title="{'重置时间范围' if language == 'zh' else 'Reset date range'}" disabled>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 7a6 6 0 1 1-.1 5M4 3v4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
           <div class="range-slider" role="group" aria-label="{'选择报告期范围' if language == 'zh' else 'Select reporting date range'}">
             <div class="range-track"><span></span></div>
             <input class="range-input range-start" type="range" min="0" max="{max(0, len(dates) - 1)}" value="0" aria-label="{'开始报告期' if language == 'zh' else 'Start reporting date'}">
             <input class="range-input range-end" type="range" min="0" max="{max(0, len(dates) - 1)}" value="{max(0, len(dates) - 1)}" aria-label="{'结束报告期' if language == 'zh' else 'End reporting date'}">
-            <span class="range-selected-label range-start-label"></span>
-            <span class="range-selected-label range-end-label"></span>
           </div>
         </div>
       </div>
@@ -1023,6 +1064,7 @@ def get_public_statement_page(
   const rangeStartLabel = document.querySelector('.range-start-label');
   const rangeEndLabel = document.querySelector('.range-end-label');
   const rangeTrack = document.querySelector('.range-track span');
+  const rangeReset = document.querySelector('.range-reset');
   let activePeriodEnding = '';
   const itemRows = document.querySelectorAll('[data-item-id]');
   const itemToggles = document.querySelectorAll('[data-item-toggle]');
@@ -1065,44 +1107,6 @@ def get_public_statement_page(
   const recentCompanies = document.querySelector('.recent-companies');
   renderRecentStocks(recentCompanies.querySelector('.recent-links'), recentStocks.slice(1));
   recentCompanies.hidden = recentStocks.length <= 1;
-  const stockSearch = document.getElementById('stock-search');
-  const stockSearchCode = document.getElementById('stock-search-code');
-  const stockSuggestions = document.getElementById('stock-search-suggestions');
-  const stockSuggestionButtons = Array.from(stockSuggestions.querySelectorAll('.stock-suggestion'));
-  function renderStockSuggestions() {{
-    const query = stockSearchCode.value.trim().toLowerCase();
-    let visible = 0;
-    stockSuggestionButtons.forEach((suggestion) => {{
-      const matches = !query || suggestion.dataset.stockCode.includes(query) || suggestion.dataset.stockName.toLowerCase().includes(query);
-      suggestion.hidden = !matches;
-      if (matches) visible += 1;
-    }});
-    stockSuggestions.hidden = visible === 0;
-    stockSearchCode.setAttribute('aria-expanded', String(visible > 0));
-  }}
-  stockSearchCode.addEventListener('focus', renderStockSuggestions);
-  stockSearchCode.addEventListener('input', renderStockSuggestions);
-  stockSuggestionButtons.forEach((suggestion) => {{
-    suggestion.addEventListener('click', () => {{
-      const code = suggestion.dataset.stockCode;
-      window.location.href = `/stocks/${{encodeURIComponent(code)}}/balance-sheet?lang={language}`;
-    }});
-  }});
-  document.addEventListener('click', (event) => {{
-    if (!stockSearch.contains(event.target)) {{
-      stockSuggestions.hidden = true;
-      stockSearchCode.setAttribute('aria-expanded', 'false');
-    }}
-  }});
-  stockSearch.addEventListener('submit', (event) => {{
-    event.preventDefault();
-    const code = stockSearchCode.value.trim();
-    if (!/^[0-9]{{6}}$/.test(code)) {{
-      stockSearchCode.reportValidity();
-      return;
-    }}
-    window.location.href = `/stocks/${{encodeURIComponent(code)}}/balance-sheet?lang={language}`;
-  }});
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   function resizeDateColumns() {{
     const table = document.querySelector('.table-wrap table');
@@ -1118,15 +1122,6 @@ def get_public_statement_page(
     table.querySelectorAll('col.amount-column').forEach((column) => {{
       column.style.width = `${{dateColumnWidth}}px`;
     }});
-  }}
-  function positionRangeLabels(startIndex, endIndex) {{
-    const lastIndex = Math.max(1, datesAscending.length - 1);
-    const sliderWidth = rangeStartLabel.parentElement.clientWidth;
-    const position = (index) => `${{8 + index / lastIndex * Math.max(0, sliderWidth - 16)}}px`;
-    rangeStartLabel.style.left = position(startIndex);
-    rangeEndLabel.style.left = position(endIndex);
-    rangeStartLabel.style.transform = startIndex === 0 ? 'translateX(0)' : startIndex === datesAscending.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
-    rangeEndLabel.style.transform = endIndex === 0 ? 'translateX(0)' : endIndex === datesAscending.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
   }}
   function renderPeriods(ending, movedHandle = null) {{
     activePeriodEnding = ending;
@@ -1163,7 +1158,11 @@ def get_public_statement_page(
     const lastIndex = Math.max(1, datesAscending.length - 1);
     rangeStartLabel.textContent = rangeStart;
     rangeEndLabel.textContent = rangeEnd;
-    positionRangeLabels(startIndex, endIndex);
+    rangeStartInput.setAttribute('aria-valuetext', rangeStart);
+    rangeEndInput.setAttribute('aria-valuetext', rangeEnd);
+    rangeStartInput.style.zIndex = startIndex === datesAscending.length - 1 ? '3' : '2';
+    rangeReset.disabled = startIndex === 0 && endIndex === datesAscending.length - 1;
+    rangeStartInput.disabled = rangeEndInput.disabled = datesAscending.length < 2;
     rangeTrack.style.left = `${{startIndex / lastIndex * 100}}%`;
     rangeTrack.style.right = `${{(datesAscending.length - 1 - endIndex) / lastIndex * 100}}%`;
     document.querySelectorAll('[data-reporting-date]').forEach((cell) => {{
@@ -1656,7 +1655,7 @@ def get_public_statement_page(
   function renderAmounts() {{
     const unit = unitSelect.value;
     const showDecimals = decimalsToggle.checked;
-    const dateColumnWidth = showDecimals && unit === '元' ? 140 : (unit === '百万元' || unit === '亿元' ? 110 : 120);
+    const dateColumnWidth = Math.max({110 if language == 'zh' else 136}, showDecimals && unit === '元' ? 140 : (unit === '百万元' || unit === '亿元' ? 110 : 120));
     const table = document.querySelector('.table-wrap table');
     if (table) table.style.setProperty('--date-column-min-width', `${{dateColumnWidth}}px`);
     resizeDateColumns();
@@ -1691,6 +1690,11 @@ def get_public_statement_page(
     }}
     renderPeriods(activePeriodEnding, input);
   }}));
+  rangeReset.addEventListener('click', () => {{
+    rangeStartInput.value = '0';
+    rangeEndInput.value = String(datesAscending.length - 1);
+    renderPeriods(activePeriodEnding);
+  }});
   document.querySelectorAll('.statement-tabs a').forEach((link) => {{
     link.addEventListener('click', () => {{
       sessionStorage.setItem(statementScrollPreferenceKey, String(window.scrollY));
@@ -1752,7 +1756,6 @@ def get_public_statement_page(
   renderAmounts();
   window.addEventListener('resize', () => {{
     resizeDateColumns();
-    positionRangeLabels(Number(rangeStartInput.value), Number(rangeEndInput.value));
   }});
 </script>
 </body></html>"""
@@ -1938,164 +1941,336 @@ def submit_word(data: WordInput):
         "message": f"The word '{word}' was successfully received and processed!"
     }
 
-@app.get("/", response_class=HTMLResponse)
-def read_root() -> HTMLResponse:
-    """Render the public landing page for the three-statement explorer."""
-    with LineItemStorage() as storage:
-        if not storage.database_url:
-            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
-        try:
-            available_stocks = storage.get_statement_stock_codes("balance_sheet")
-        except Exception as exc:
-            logger.warning("Unable to render public home page", exc_info=True)
-            raise HTTPException(status_code=503, detail="Unable to render home page") from exc
+RECOMMENDED_STOCK_LISTS = (
+    {
+        "file": "high-cash-flow-companies", "title": "高自由现金流", "category": "现金创造",
+        "selection": "2025 年前 10 名 + 2024 年前 5 名，合并去重",
+        "formula": "自由现金流率 =（经营现金流净额 − 长期资产购建支出）÷ 营业收入 × 100%",
+        "details": "长期资产购建支出指购建固定资产、无形资产和其他长期资产支付的现金，沿用报表中的金额符号。三个输入均须完整，营业收入须大于零，按比率从高到低选取。",
+        "metric": "free_cash_flow_ratio_pct",
+        "title_en": "High free cash flow", "category_en": "Cash generation",
+        "selection_en": "Top 10 in 2025 + top 5 in 2024, combined without duplicates",
+        "formula_en": "Free cash flow margin = (operating cash flow − long-term asset purchases) ÷ revenue × 100%",
+        "details_en": "Long-term asset purchases are cash paid for property, plant, equipment, intangible assets and other long-term assets, using the stored sign. All three inputs must be available and revenue must be positive. Select the highest margins.",
+    },
+    {
+        "file": "high-net-margin-companies", "title": "高净利率", "category": "盈利能力",
+        "selection": "2025 年前 10 名 + 2024 年前 5 名，合并去重",
+        "formula": "净利率 = 净利润 ÷ 营业收入 × 100%",
+        "details": "采用合并利润表中的净利润和营业收入。两个输入均须完整，营业收入须大于零，按净利率从高到低选取。",
+        "metric": "net_margin_ratio_pct",
+        "title_en": "High net margin", "category_en": "Profitability",
+        "selection_en": "Top 10 in 2025 + top 5 in 2024, combined without duplicates",
+        "formula_en": "Net margin = net profit ÷ revenue × 100%",
+        "details_en": "Use net profit and revenue from consolidated income statements. Both inputs must be available and revenue must be positive. Select the highest net margins.",
+    },
+    {
+        "file": "high-earnings-growth-companies", "title": "高利润增长", "category": "利润成长",
+        "selection": "两年平均增速前 10 名，2023–2025 年净利润均超过 1 亿元",
+        "formula": "平均增速 =（2024 年净利润同比增速 + 2025 年净利润同比增速）÷ 2",
+        "details": "同比增速 =（当年净利润 − 上年净利润）÷ 上年净利润 × 100%。要求三年数据完整，且每年净利润严格大于 100,000,000 元，按两年增速的算术平均值从高到低选取。",
+        "metric": "average_earnings_growth_pct",
+        "title_en": "High earnings growth", "category_en": "Earnings growth",
+        "selection_en": "Top 10 by average growth; annual net profit above CNY 100 million in each of 2023–2025",
+        "formula_en": "Average growth = (2024 net profit growth + 2025 net profit growth) ÷ 2",
+        "details_en": "YoY growth = (current-year net profit − prior-year net profit) ÷ prior-year net profit × 100%. All three years must be available, with net profit strictly above CNY 100,000,000 in each year. Rank the arithmetic mean of the two growth rates, highest first.",
+    },
+    {
+        "file": "high-revenue-growth-companies", "title": "高营收增长", "category": "营收成长",
+        "selection": "两年平均增速前 10 名，2023–2025 年营业收入均超过 1 亿元",
+        "formula": "平均增速 =（2024 年营收同比增速 + 2025 年营收同比增速）÷ 2",
+        "details": "同比增速 =（当年营业收入 − 上年营业收入）÷ 上年营业收入 × 100%。要求三年数据完整，且每年营业收入严格大于 100,000,000 元，按两年增速的算术平均值从高到低选取。",
+        "metric": "average_revenue_growth_pct",
+        "title_en": "High revenue growth", "category_en": "Revenue growth",
+        "selection_en": "Top 10 by average growth; annual revenue above CNY 100 million in each of 2023–2025",
+        "formula_en": "Average growth = (2024 revenue growth + 2025 revenue growth) ÷ 2",
+        "details_en": "YoY growth = (current-year revenue − prior-year revenue) ÷ prior-year revenue × 100%. All three years must be available, with revenue strictly above CNY 100,000,000 in each year. Rank the arithmetic mean of the two growth rates, highest first.",
+    },
+    {
+        "file": "high-roe-companies", "title": "高净资产收益率", "category": "资本回报",
+        "selection": "2025 年前 10 名 + 2024 年前 5 名，合并去重",
+        "formula": "ROE = 归母净利润 ÷ 平均归母权益 × 100%",
+        "details": "平均归母权益 =（上年末归母权益 + 当年末归母权益）÷ 2。2024 年使用 2023、2024 年末权益，2025 年使用 2024、2025 年末权益。要求输入完整且平均权益大于零，按 ROE 从高到低选取。",
+        "metric": "roe_pct",
+        "title_en": "High return on equity", "category_en": "Return on equity",
+        "selection_en": "Top 10 in 2025 + top 5 in 2024, combined without duplicates",
+        "formula_en": "ROE = profit attributable to owners ÷ average equity attributable to owners × 100%",
+        "details_en": "Average equity = (prior year-end equity + current year-end equity) ÷ 2, using equity attributable to owners. The 2024 ratio uses 2023/2024 equity; 2025 uses 2024/2025 equity. All inputs must be available and average equity must be positive. Select the highest ROE.",
+    },
+    {
+        "file": "low-debt-companies", "title": "低资产负债率", "category": "财务稳健",
+        "selection": "2025 年最低 10 名 + 2024 年最低 5 名，合并去重",
+        "formula": "资产负债率 = 负债合计 ÷ 资产总计 × 100%",
+        "details": "采用合并资产负债表中的负债合计和资产总计。两个输入均须完整，资产总计须大于零，按资产负债率从低到高选取。",
+        "metric": "debt_ratio_pct",
+        "title_en": "Low debt ratio", "category_en": "Financial strength",
+        "selection_en": "Lowest 10 in 2025 + lowest 5 in 2024, combined without duplicates",
+        "formula_en": "Debt ratio = total liabilities ÷ total assets × 100%",
+        "details_en": "Use total liabilities and total assets from consolidated balance sheets. Both inputs must be available and total assets must be positive. Select the lowest liabilities-to-assets ratios.",
+    },
+)
 
-    stocks = [
-        entry for entry in available_stocks
-        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
+
+def _read_stock_snapshot(path: Path) -> list[dict[str, str]]:
+    """Read saved psql-style results, retaining every stock/report row."""
+    columns = []
+    records = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        cells = [cell.strip() for cell in line.split("|")]
+        if "stock_code" in cells:
+            columns = cells
+        elif columns and len(cells) == len(columns):
+            record = dict(zip(columns, cells))
+            code = record["stock_code"]
+            if re.fullmatch(r"\d{6}", code):
+                records.append(record)
+    if not columns:
+        raise ValueError(f"Missing stock_code column in {path.name}")
+    return records
+
+
+def _read_recommended_stocks(path: Path) -> list[dict[str, str]]:
+    """Return one saved recommendation per stock, preserving file order."""
+    return list({record["stock_code"]: record for record in _read_stock_snapshot(path)}.values())
+
+
+def _load_public_stock_directory() -> dict[str, str]:
+    """Read searchable stock names from disk, with no database fallback."""
+    snapshot = PROJECT_DIR / "top-list" / "homepage-stock-directory.txt"
+    try:
+        records = _read_recommended_stocks(snapshot)
+    except (OSError, ValueError):
+        logger.warning("Unable to load home page stock directory snapshot", exc_info=True)
+        records = []
+    if records:
+        return {record["stock_code"]: record.get("stock_name") or record["stock_code"] for record in records}
+
+    directory = {}
+    fallback_files = ["homepage-trends", *(screen["file"] for screen in RECOMMENDED_STOCK_LISTS)]
+    for name in fallback_files:
+        try:
+            records = _read_recommended_stocks(PROJECT_DIR / "top-list" / f"{name}.txt")
+        except (OSError, ValueError):
+            continue
+        directory.update({record["stock_code"]: record.get("stock_name") or record["stock_code"] for record in records})
+    return dict(sorted(directory.items()))
+
+
+def _load_home_trend_stocks() -> list[dict]:
+    """Load annual chart values and names entirely from the exported snapshot."""
+    try:
+        records = _read_stock_snapshot(PROJECT_DIR / "top-list" / "homepage-trends.txt")
+    except (OSError, ValueError):
+        logger.warning("Unable to load home page trend snapshot", exc_info=True)
+        return []
+    companies = {}
+    fields = (
+        "revenue", "net_profit", "operating_cash_flow", "long_term_asset_payments",
+        "free_cash_flow", "revenue_growth_pct", "net_profit_growth_pct",
+        "operating_cash_flow_growth_pct", "free_cash_flow_growth_pct",
+    )
+    for record in records:
+        reporting_date = record.get("reporting_date", "")
+        if not re.fullmatch(r"\d{4}-12-31", reporting_date):
+            continue
+        code = record["stock_code"]
+        company = companies.setdefault(code, {
+            "stock_code": code, "stock_name": record.get("stock_name") or code, "reports": {},
+        })
+        company["reports"][reporting_date] = {
+            "reporting_date": reporting_date,
+            **{field: record.get(field) or None for field in fields},
+        }
+    return [
+        {**company, "reports": [report for _, report in sorted(company["reports"].items())][-10:]}
+        for company in companies.values()
     ]
-    stock_directory = {
-        str(entry["stock_code"]): str(entry.get("stock_name") or entry["stock_code"])
-        for entry in stocks
+
+
+def _home_trend_payload(stocks: list[dict], exclude: str | None = None) -> dict:
+    """Send only one randomly selected company from the local snapshot."""
+    candidates = [stock for stock in stocks if stock["stock_code"] != exclude]
+    return {
+        "company": choice(candidates) if candidates else None,
+        "can_switch": len(stocks) > 1,
     }
-    stock_directory_json = json.dumps(stock_directory, ensure_ascii=False).replace("<", "\\u003c")
-    recommendations = stocks[:12]
-    recommendation_links = "".join(
-        f'<a class="stock-link" href="/stocks/{escape(str(entry["stock_code"]), quote=True)}/balance-sheet">'
-        f'<span>{escape(str(entry.get("stock_name") or entry["stock_code"]))}</span>'
-        f'<small>{escape(str(entry["stock_code"]))}</small></a>'
-        for entry in recommendations
+
+
+@app.get("/home-trends/random")
+def get_random_home_trend(
+    exclude: str | None = Query(default=None, pattern=r"^\d{6}$"),
+) -> JSONResponse:
+    """Return another company's annual trends without querying the database."""
+    if not isinstance(exclude, str):
+        exclude = None
+    payload = _home_trend_payload(_load_home_trend_stocks(), exclude)
+    if payload["company"] is None:
+        raise HTTPException(status_code=404, detail="No other annual trend snapshot is available")
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+def _render_recommended_stocks(language: str = "zh") -> str:
+    """Render saved stock codes, names, and metrics without database lookups."""
+    blocks = []
+    for screen in RECOMMENDED_STOCK_LISTS:
+        copy = {field: screen[field + "_en"] if language == "en" else screen[field]
+                for field in ("title", "category", "selection", "formula", "details")}
+        try:
+            records = _read_recommended_stocks(PROJECT_DIR / "top-list" / f'{screen["file"]}.txt')
+            empty_message = "No saved results available" if language == "en" else "暂无已保存的筛选结果"
+        except (OSError, ValueError):
+            logger.warning("Unable to read recommendation list %s", screen["file"], exc_info=True)
+            records = []
+            empty_message = "This list is temporarily unavailable" if language == "en" else "推荐名单暂时无法加载"
+        is_growth = screen["metric"].startswith("average_")
+        metric_columns = (
+            ((("Avg. growth" if language == "en" else "平均增速"), screen["metric"]),) if is_growth else
+            ((("2025" if language == "en" else "2025 年"), f'{screen["metric"]}_2025'),
+             (("2024" if language == "en" else "2024 年"), f'{screen["metric"]}_2024'))
+        )
+        metric_heading = "".join(f"<span>{label}</span>" for label, _ in metric_columns)
+        links = []
+        for record in records:
+            code = record["stock_code"]
+            name = record.get("stock_name") or code
+            metrics = "".join(
+                f'<span>{escape(record.get(column, ""))}%</span>' if record.get(column) else
+                '<span class="recommendation-missing">—</span>'
+                for _, column in metric_columns
+            )
+            links.append(
+                f'<a class="recommended-stock" href="/stocks/{code}/ratio-analysis?lang={language}">'
+                f'<span class="recommended-stock-name"><strong>{escape(name)}</strong><small>{code}</small></span>'
+                f'<span class="recommendation-metrics">{metrics}</span></a>'
+            )
+        stock_links = "".join(links) or f'<p class="recommendation-empty">{empty_message}</p>'
+        blocks.append(
+            f'<article class="recommendation-card{" recommendation-growth" if is_growth else ""}" '
+            f'aria-labelledby="{screen["file"]}-title">'
+            f'<div class="recommendation-category">{copy["category"]}<span>{len(records)} {"companies" if language == "en" else "家企业"}</span></div>'
+            f'<h3 id="{screen["file"]}-title">{copy["title"]}</h3>'
+            f'<p class="recommendation-selection">{copy["selection"]}</p>'
+            f'<div class="recommendation-list-heading"><span>{"Company / code" if language == "en" else "企业 / 代码"}</span>'
+            f'<span class="recommendation-metrics">{metric_heading}</span></div>'
+            f'<div class="recommendation-stock-list">{stock_links}</div>'
+            f'<details class="recommendation-method"><summary>{"Calculation details" if language == "en" else "查看计算口径"}</summary>'
+            f'<p>{copy["formula"]}</p><p>{copy["details"]}</p></details></article>'
+        )
+    return "".join(blocks)
+
+
+@app.get("/", response_class=HTMLResponse)
+def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang")) -> HTMLResponse:
+    """Render the public home page entirely from local snapshot files."""
+    if language not in ("zh", "en"):
+        language = "zh"
+
+    def t(zh: str, en: str) -> str:
+        return en if language == "en" else zh
+
+    stock_directory = _load_public_stock_directory()
+    recommendation_blocks = _render_recommended_stocks(language)
+    trend_stocks = _load_home_trend_stocks()
+    home_trend_stocks_json = json.dumps(_home_trend_payload(trend_stocks), ensure_ascii=False).replace("<", "\\u003c")
+    coverage = t(
+        f'可检索 <b>{len(stock_directory):,}</b> 家企业 · 年度趋势样本 <b>{len(trend_stocks):,}</b> 家',
+        f'<b>{len(stock_directory):,}</b> searchable companies · <b>{len(trend_stocks):,}</b> companies with annual trends',
+    )
+    calculation_notes = t(
+        "营业收入、净利润及经营现金流均取自合并年度报表。自由现金流 = 经营活动现金流量净额 − 购建固定资产、无形资产和其他长期资产支付的现金，支出沿用报表中的金额符号。同比 =（本年金额 − 上年金额）÷ 上年金额 × 100%；上年金额为零或缺少连续年度数据时不计算同比。金额截取两位小数，缺失值以「—」表示。",
+        "Revenue, net profit and operating cash flow come from consolidated annual statements. Free cash flow = net operating cash flow − cash paid for property, plant, equipment, intangible assets and other long-term assets, using the stored sign. YoY growth = (current year − prior year) ÷ prior year × 100%. Growth is unavailable if the prior-year amount is zero or consecutive annual data is missing. Amounts are truncated to two decimals; a dash indicates missing data.",
+    )
+    annual_table_headers = "".join(
+        f'<th scope="col">{t(zh, en)}</th>' for zh, en in (
+            ("年度", "Year"), ("营业收入", "Revenue"), ("净利润", "Net profit"),
+            ("经营现金流", "Operating cash flow"), ("长期资产购建支出", "Long-term asset purchases"),
+            ("自由现金流", "Free cash flow"),
+        )
     )
 
     return HTMLResponse(f"""<!doctype html>
-<html lang="zh-CN">
+<html lang="{t('zh-CN', 'en')}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ValuePaper · 上市公司财报助手</title>
+  <title>ValuePaper · {t('上市公司财报助手', 'Financial Statement Research')}</title>
   <link rel="icon" type="image/svg+xml" href="{VALUEPAPER_FAVICON}">
-  <meta name="description" content="快速查看上市公司的资产负债表、利润表和现金流量表，发现更值得研究的企业。">
+  <meta name="description" content="{t('快速查看上市公司的资产负债表、利润表和现金流量表，发现更值得研究的企业。', 'Explore company financial statements, annual trends and financial screens with transparent calculations.')}">
+  <link rel="alternate" hreflang="en" href="/?lang=en">
+  <link rel="alternate" hreflang="zh-CN" href="/?lang=zh">
   <style>
-    :root {{ color-scheme: light; }}
-    * {{ box-sizing: border-box; }}
-    body {{ margin: 0; color: #20283b; background: #f3f5fb; font: 16px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }}
-    a {{ color: inherit; }}
-    .home-shell {{ max-width: 1180px; margin: 0 auto; padding: 24px 24px 64px; }}
-    .topbar {{ display: flex; align-items: center; justify-content: space-between; gap: 20px; }}
-    .brand-line {{ display: flex; align-items: center; gap: 12px; }}
-    .brand-icon {{ display: inline-flex; }}
-    .brand-icon svg {{ width: 40px; height: 40px; }}
-    .site-logo {{ color: #737c8e; font-size: 1.1rem; font-weight: 700; }}
-    .site-logo strong {{ color: #5b51a0; font-size: 1.8rem; letter-spacing: -.04em; }}
-    .home-link {{ color: #5d58a7; font-weight: 700; text-decoration: none; }}
-    .hero {{ display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(320px, .9fr); align-items: center; gap: 56px; padding: 92px 0 78px; }}
-    .eyebrow {{ margin: 0 0 14px; color: #6860ad; font-size: .9rem; font-weight: 800; letter-spacing: .08em; }}
-    h1 {{ max-width: 700px; margin: 0; color: #252d45; font-size: clamp(2.4rem, 5vw, 4.4rem); line-height: 1.08; letter-spacing: -.04em; }}
-    .hero-copy {{ max-width: 610px; margin: 22px 0 30px; color: #66718a; font-size: 1.15rem; line-height: 1.8; }}
-    .search-card {{ padding: 22px; border: 1px solid #d9dfeb; border-radius: 18px; background: #fff; box-shadow: 0 18px 45px #20283b12; }}
-    .search-card label {{ display: block; margin-bottom: 10px; color: #343b50; font-size: .9rem; font-weight: 800; }}
-    .home-search {{ position: relative; display: flex; gap: 8px; }}
-    .home-search input {{ width: 100%; height: 54px; padding: 0 16px; border: 2px solid #c4c0e7; border-radius: 11px; color: #20283b; font: inherit; font-size: 1.15rem; }}
-    .home-search input:focus {{ outline: 3px solid #e1def7; border-color: #6860ad; }}
-    .home-search > button {{ display: inline-flex; width: 54px; height: 54px; flex: 0 0 54px; align-items: center; justify-content: center; border: 0; border-radius: 11px; background: #6860ad; color: #fff; cursor: pointer; }}
-    .home-search > button svg {{ width: 28px; height: 28px; }}
-    .home-search > button:hover {{ background: #51488e; }}
-    .home-suggestions {{ position: absolute; z-index: 5; top: calc(100% + 8px); left: 0; right: 62px; max-height: 260px; overflow-y: auto; padding: 6px; border: 1px solid #d9dfeb; border-radius: 11px; background: #fff; box-shadow: 0 12px 30px #20283b1c; }}
-    .home-suggestions[hidden] {{ display: none; }}
-    .home-suggestion {{ display: flex; width: 100%; height: auto; align-items: center; justify-content: space-between; padding: 10px 12px; border: 0; border-radius: 7px; background: transparent; color: #343b50; cursor: pointer; font: inherit; text-align: left; }}
-    .home-suggestion:hover, .home-suggestion:focus {{ background: #f0eef9; outline: none; }}
-    .home-suggestion small {{ color: #737c8e; }}
-    .features {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 54px; }}
-    .feature {{ padding: 24px; border: 1px solid #d9dfeb; border-radius: 14px; background: #fff; }}
-    .feature-icon {{ color: #6860ad; font-size: 1.7rem; }}
-    .feature h2 {{ margin: 12px 0 8px; color: #343b50; font-size: 1.15rem; }}
-    .feature p {{ margin: 0; color: #737c8e; line-height: 1.65; }}
-    .section-heading {{ display: flex; align-items: baseline; justify-content: space-between; gap: 20px; margin-bottom: 16px; }}
-    .section-heading h2 {{ margin: 0; color: #343b50; font-size: 1.5rem; }}
-    .section-heading p {{ margin: 0; color: #737c8e; }}
-    .stock-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }}
-    .stock-link {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 14px; border: 1px solid #d9dfeb; border-radius: 10px; background: #fff; color: #4f5fa5; text-decoration: none; }}
-    .stock-link:hover {{ border-color: #aaa4df; background: #eeecf9; }}
-    .stock-link span {{ overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }}
-    .stock-link small {{ color: #737c8e; }}
-    @media (max-width: 800px) {{ .hero {{ grid-template-columns: 1fr; gap: 28px; padding: 58px 0 52px; }} .features {{ grid-template-columns: 1fr; }} .stock-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
-    @media (max-width: 480px) {{ .home-shell {{ padding-inline: 16px; }} .topbar {{ align-items: flex-start; }} .site-logo strong {{ font-size: 1.45rem; }} .site-logo {{ font-size: .85rem; }} .stock-grid {{ grid-template-columns: 1fr; }} .section-heading {{ display: block; }} .section-heading p {{ margin-top: 6px; }} }}
+    {PUBLIC_STYLES}
+    {HOME_TREND_STYLES}
+    {HOME_STYLES}
   </style>
 </head>
 <body>
+  {_public_header(language, "/", stock_directory)}
   <main class="home-shell">
-    <header class="topbar">
-      <div class="brand-line">
-        <span class="brand-icon" aria-hidden="true">{VALUEPAPER_MARK}</span>
-        <div class="site-logo"><strong>ValuePaper</strong> 财报数据助手</div>
-      </div>
-      <a class="home-link" href="/stocks/300750/balance-sheet">查看示例报告 →</a>
-    </header>
-
-    <section class="hero">
-      <div>
-        <p class="eyebrow">上市公司财报助手</p>
-        <h1>读懂企业，<br>从三张报表开始。</h1>
-        <p class="hero-copy">快速浏览资产负债表、利润表和现金流量表，跨报告期比较关键数据，让财报研究更清晰、更高效。</p>
-      </div>
-      <div class="search-card">
-        <label for="home-stock-search">搜索股票，开始查看财报</label>
-        <form class="home-search" id="home-stock-search-form">
-          <input id="home-stock-search" type="search" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="输入股票代码或名称" aria-label="搜索股票代码或名称" aria-controls="home-stock-suggestions" aria-expanded="false" required>
-          <button type="submit" aria-label="搜索"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
-          <div class="home-suggestions" id="home-stock-suggestions" role="listbox" hidden></div>
-        </form>
+    <section class="lookup" aria-labelledby="desk-title">
+      <div><h1 id="desk-title">{t('企业财报研究台', 'Company financial research')}</h1>
+        <p>{coverage}</p>
       </div>
     </section>
-
-    <section class="features" aria-label="产品功能">
-      <article class="feature"><div class="feature-icon">▤</div><h2>资产负债表</h2><p>了解企业资产结构、负债水平和股东权益，快速判断财务稳健程度。</p></article>
-      <article class="feature"><div class="feature-icon">↗</div><h2>利润表</h2><p>追踪营收、利润和盈利能力变化，识别企业成长与经营质量。</p></article>
-      <article class="feature"><div class="feature-icon">≈</div><h2>现金流量表</h2><p>观察经营现金流和资金来源，判断利润是否真正转化为现金。</p></article>
+    <div class="research-grid">
+    <section class="home-trends" id="home-trends" data-random-url="/home-trends/random" aria-label="{t('企业年度财务趋势', 'Annual company financial trends')}">
+      <div class="home-trend-heading">
+        <div>
+          <p class="home-trend-eyebrow">{t('企业年度趋势', 'Annual company trends')}</p>
+          <h2 aria-live="polite" aria-atomic="true"><a id="home-trend-stock">{t('年度财务趋势', 'Annual financial trends')}</a><span class="home-trend-code" id="home-trend-code"></span></h2>
+          <p class="home-trend-period" id="home-trend-period">{t('最近十期年报', 'Latest ten annual reports')}</p>
+        </div>
+        <button class="home-trend-shuffle" id="home-trend-shuffle" type="button" aria-label="{t('换一家企业查看年度财务趋势', 'Show annual trends for another company')}" disabled>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.7-1L20 9M4 15l2.2 3A7 7 0 0 0 17.9 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-shuffle-label>{t('切换企业', 'Another company')}</span>
+        </button>
+      </div>
+      <p class="home-trend-status" id="home-trend-status" role="status" aria-live="polite" hidden></p>
+      <div class="home-trend-grid" hidden>
+        <article class="home-trend-card" data-trend-card="revenue">
+          <a class="home-trend-card-heading"><span>{t('营业收入', 'Revenue')}</span><span aria-hidden="true">↗</span></a>
+          <p class="home-trend-latest-label" data-latest-label></p>
+          <div class="home-trend-latest-value" data-latest-value>—</div>
+          <p class="home-trend-change" data-trend-change></p>
+          <div class="home-trend-legend"><span><i style="--series-color: var(--accent)"></i>{t('营业收入', 'Revenue')}</span></div>
+          <svg class="home-trend-chart" role="img" aria-label="{t('营业收入年度趋势', 'Annual revenue trend')}"></svg>
+        </article>
+        <article class="home-trend-card" data-trend-card="net_profit">
+          <a class="home-trend-card-heading"><span>{t('净利润', 'Net profit')}</span><span aria-hidden="true">↗</span></a>
+          <p class="home-trend-latest-label" data-latest-label></p>
+          <div class="home-trend-latest-value" data-latest-value>—</div>
+          <p class="home-trend-change" data-trend-change></p>
+          <div class="home-trend-legend"><span><i style="--series-color: var(--accent)"></i>{t('净利润', 'Net profit')}</span></div>
+          <svg class="home-trend-chart" role="img" aria-label="{t('净利润年度趋势', 'Annual net profit trend')}"></svg>
+        </article>
+        <article class="home-trend-card" data-trend-card="free_cash_flow">
+          <a class="home-trend-card-heading"><span>{t('经营与自由现金流', 'Operating & free cash flow')}</span><span aria-hidden="true">↗</span></a>
+          <p class="home-trend-latest-label" data-latest-label></p>
+          <div class="home-trend-latest-value" data-latest-value>—</div>
+          <p class="home-trend-change" data-trend-change></p>
+          <div class="home-trend-legend"><span><i style="--series-color: var(--chart-secondary)"></i>{t('经营现金流', 'Operating cash flow')}</span><span><i style="--series-color: var(--accent)"></i>{t('自由现金流', 'Free cash flow')}</span></div>
+          <svg class="home-trend-chart" role="img" aria-label="{t('经营与自由现金流年度趋势', 'Annual operating and free cash flow trends')}"></svg>
+        </article>
+      </div>
+      <p class="home-trend-empty">{t('暂时没有可展示的年度趋势数据。', 'Annual trend data is currently unavailable.')}</p>
+      <details class="home-trend-data" hidden>
+        <summary>{t('年度数据与计算口径', 'Annual data and calculations')}</summary>
+        <p>{calculation_notes}</p>
+        <div class="home-trend-table-wrap">
+          <table><caption>{t('年度数据 · 单位：元', 'Annual data · CNY')}</caption><thead><tr>{annual_table_headers}</tr></thead><tbody></tbody></table>
+        </div>
+      </details>
+      <script id="home-trend-data" type="application/json">{home_trend_stocks_json}</script>
+      <noscript><p>{t('启用 JavaScript 后可查看年度趋势图并切换企业。', 'Enable JavaScript to view annual charts and switch companies.')}</p></noscript>
     </section>
 
-    <section aria-labelledby="recommended-stocks-title">
-      <div class="section-heading"><h2 id="recommended-stocks-title">精选企业</h2><p>从这些企业开始探索</p></div>
-      <div class="stock-grid">{recommendation_links}</div>
+    <section id="screens" aria-labelledby="recommended-stocks-title">
+      <div class="screen-heading"><h2 id="recommended-stocks-title">{t('财务筛选', 'Financial screens')}</h2></div>
+      <div class="recommendation-grid">{recommendation_blocks}</div>
+      <p class="recommendation-note">{t('根据 2024–2025 年报筛选，按已保存名单排序。「—」表示缺少数据。', 'Selected from 2024–2025 annual reports, preserving the saved list order. A dash indicates missing data.')}</p>
     </section>
+    </div>
   </main>
-  <script>
-    const stockDirectory = {stock_directory_json};
-    const searchForm = document.getElementById('home-stock-search-form');
-    const searchInput = document.getElementById('home-stock-search');
-    const suggestions = document.getElementById('home-stock-suggestions');
-    function renderSuggestions() {{
-      const query = searchInput.value.trim().toLowerCase();
-      suggestions.replaceChildren();
-      Object.entries(stockDirectory).filter(([code, name]) => !query || code.includes(query) || name.toLowerCase().includes(query)).slice(0, 8).forEach(([code, name]) => {{
-        const option = document.createElement('button');
-        option.type = 'button';
-        option.className = 'home-suggestion';
-        option.setAttribute('role', 'option');
-        option.innerHTML = `<span>${{name}}</span><small>${{code}}</small>`;
-        option.addEventListener('click', () => {{
-          searchInput.value = code;
-          searchForm.requestSubmit();
-        }});
-        suggestions.append(option);
-      }});
-      const open = suggestions.children.length > 0 && document.activeElement === searchInput;
-      suggestions.hidden = !open;
-      searchInput.setAttribute('aria-expanded', String(open));
-    }}
-    searchInput.addEventListener('focus', renderSuggestions);
-    searchInput.addEventListener('input', renderSuggestions);
-    document.addEventListener('click', (event) => {{
-      if (!searchForm.contains(event.target)) {{ suggestions.hidden = true; searchInput.setAttribute('aria-expanded', 'false'); }}
-    }});
-    searchForm.addEventListener('submit', (event) => {{
-      event.preventDefault();
-      const query = searchInput.value.trim();
-      const code = Object.keys(stockDirectory).find((candidate) => candidate === query || stockDirectory[candidate].toLowerCase() === query.toLowerCase());
-      if (code) window.location.href = `/stocks/${{encodeURIComponent(code)}}/balance-sheet`;
-      else searchInput.setCustomValidity('请输入有效的股票代码或名称');
-    }});
-  </script>
+  <script>{HOME_TREND_SCRIPT}</script>
 </body>
 </html>""")
 

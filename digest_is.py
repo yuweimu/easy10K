@@ -25,6 +25,7 @@ from item_ids import (
     PROFIT_BEFORE_TAX_ID,
 )
 from statement_digestion import Equation, check_statement, run_cli
+from statement_tolerance import subtotal_tolerance
 
 
 REQUIRED_IDS = (OPERATING_PROFIT_ID, PROFIT_BEFORE_TAX_ID, NET_PROFIT_ID)
@@ -40,6 +41,14 @@ SOURCE_EQUATION_EXCEPTIONS = {
         ("children_sum", 570101),
     },
     "09f90159437d97d2effb0d1fbc11f424": {
+        ("children_sum", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # The 2022 Q1 PDF repeats consolidated comprehensive income in the
+    # parent-attribution row and leaves the minority total blank. Parent
+    # profit plus parent OCI is 1,895,794,419.19, exceeding the printed parent
+    # total by 2,052,749.72. Retain the consolidated net-profit-plus-OCI check.
+    "529ac6454b8fbfeda1840f0dfd7e0dbc": {
         ("children_sum", COMPREHENSIVE_INCOME_ID),
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
     },
@@ -105,6 +114,13 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # each 252,420 below their net-profit-plus-OCI components. Preserve the
     # reported totals and exempt only these two source-inconsistent equations.
     "618f787aa5092ad3df7732bfe1fd3c25": {
+        ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # The original 2025 Q1 PDF prints consolidated and parent comprehensive
+    # income each 1,499,167.25 below their net-profit-plus-OCI components.
+    # Preserve the source amounts and retain the ownership-total check.
+    "8ebc67ff282ff62f580e8874153099fa": {
         ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
     },
@@ -261,6 +277,15 @@ def accounting_equations(state, result):
         if target in values:
             equations.append(Equation(name, target, tuple(terms), tuple(required)))
 
+    def operating_profit_reconciles(total):
+        reported_profit = values[OPERATING_PROFIT_ID]
+        tolerance = subtotal_tolerance(
+            reported_profit, total,
+            Decimal(result["tolerance"]["absolute_statement_units"]),
+            Decimal(result["tolerance"]["relative"]),
+        )
+        return abs(reported_profit - total) <= tolerance
+
     credit_impairment_is_cost_child = False
     for parent in (OPERATING_REVENUE_ID, OPERATING_COST_ID, OTHER_COMPREHENSIVE_INCOME_ID,
                    OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
@@ -338,22 +363,17 @@ def accounting_equations(state, result):
                    for item_id, coefficient in [(revenue, 1), *costs, *adjustments]
                    if item_id != CREDIT_IMPAIRMENT_ID)
         credit_amount = values[CREDIT_IMPAIRMENT_ID]
-        reported_profit = values[OPERATING_PROFIT_ID]
         existing_coefficient = next(
             coefficient for item_id, coefficient in adjustments
             if item_id == CREDIT_IMPAIRMENT_ID
         )
         alternate_coefficient = -existing_coefficient
-        tolerance = max(Decimal("0.00001"), abs(reported_profit) * Decimal("0.00001"))
-        existing_difference = abs(
-            reported_profit - (base + existing_coefficient * credit_amount)
-        )
-        alternate_difference = abs(
-            reported_profit - (base + alternate_coefficient * credit_amount)
-        )
+        existing_total = base + existing_coefficient * credit_amount
+        alternate_total = base + alternate_coefficient * credit_amount
         credit_coefficient = (
             alternate_coefficient
-            if existing_difference > tolerance and alternate_difference <= tolerance
+            if (not operating_profit_reconciles(existing_total)
+                and operating_profit_reconciles(alternate_total))
             else existing_coefficient
         )
         adjustments = [
@@ -378,11 +398,8 @@ def accounting_equations(state, result):
             for item_id, coefficient in terms if item_id != impairment_id
         )
         impairment_amount = values[impairment_id]
-        reported_profit = values[OPERATING_PROFIT_ID]
-        tolerance = max(Decimal("0.00001"), abs(reported_profit) * Decimal("0.00001"))
-        default_difference = abs(reported_profit - (base - impairment_amount))
-        alternate_difference = abs(reported_profit - (base + impairment_amount))
-        if default_difference > tolerance and alternate_difference <= tolerance:
+        if (not operating_profit_reconciles(base - impairment_amount)
+                and operating_profit_reconciles(base + impairment_amount)):
             costs = [
                 (item_id, 1 if item_id == impairment_id else coefficient)
                 for item_id, coefficient in costs

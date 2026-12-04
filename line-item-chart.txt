@@ -12,6 +12,7 @@
 		110105|拆出资金|Loans to Other Banks
 		110107|交易性金融资产|Trading Financial Assets
 		110108|以公允价值计量且其变动计入当期损益的金融资产|OLD Trading Financial Assets
+		110108|以公允价值计量且变动计入当期损益的金融资产|OLD Trading Financial Assets
 		110109|衍生金融资产|Derivative Financial Assets
 
 		110110|应收票据及应收账款|OLD Notes Receivable
@@ -20,6 +21,7 @@
 		110113|应收账款|Accounts Receivable
 		110115|应收款项融资|Receivables Financing
 		110117|预付款项|Prepayments
+		110119|应收保理款|Factoring Receivables
 
 		110121|应收保费|Premiums Receivable
 		110123|应收分保账款|Reinsurance Accounts Receivable
@@ -41,6 +43,7 @@
 		110136|持有待售的资产|Assets Held for Sale
 		110136|划分为持有待售的资产|Assets Held for Sale
 		110138|一年内到期的非流动资产|Non-current Assets Due within One Year
+		110140|一年内到期的长期应收款|Long-term Receivables Due within One Year
 		110139|发放贷款和垫款（一年内）|Non-current Assets Due within One Year
 		110139|发放贷款及垫款（一年内）|Non-current Assets Due within One Year
 		110139|发放垫款和垫款（一年内）|Non-current Assets Due within One Year
@@ -64,6 +67,7 @@
 		110213|长期股权投资|Long-term Equity Investments
 		110215|其他权益工具投资|Other Equity Instrument Investments
 		110215|以公允价值计量且其变动计入其他综合收益的金融资产|Financial Assets Measured at Fair Value through Other Comprehensive Income
+		110216|以公允价值计量且其变动计入当期损益的金融资产-非流动|Financial Assets Measured at Fair
 		110217|其他非流动金融资产|Other Non-current Financial Assets
 		110219|投资性房地产|Investment Properties
 
@@ -77,6 +81,7 @@
 		110242|无形资产|Intangible Assets
 		110253|开发支出|Development Costs
 		110257|商誉|Goodwill
+		110257|商誉（注1）|Goodwill
 		110259|长期待摊费用|Long-term Deferred Expenses
 		110261|递延所得税资产|Deferred Tax Assets
 		110266|其他非流动资产|Other Non-current Assets
@@ -91,6 +96,7 @@
 		210105|拆入资金|Funds Borrowed
 		210107|交易性金融负债|Trading Financial Liabilities
 		210108|以公允价值计量且其变动计入当期损益的金融负债|OLD Trading Financial Liabilities
+		210108|以公允价值计量且变动计入当期损益的金融负债|OLD Trading Financial Liabilities
 		210106|应付债券|Bonds Payable
 		210109|衍生金融负债|Derivative Financial Liabilities
 		210110|应付票据及应付账款|OLD Notes/Accounts Payable
@@ -118,6 +124,8 @@
 		210145|持有待售的负债|Liabilities Held for Sale
 		210145|划分为持有待售的负债|Liabilities Held for Sale
 		210146|预计负债|Provisions
+		210146|预计负债-流动|Provisions
+		210146|预计负债--流动|Provisions
 		210147|一年内到期的非流动负债|Non-current Liabilities Due within One Year
 		210148|租赁负债|Lease Liabilities
 		210149|其他流动负债|Other Current Liabilities
@@ -136,6 +144,7 @@
 		210209|长期应付职工薪酬|Long-term Employee Benefits Payable
 		210212|专项应付款|Special Payables
 		210221|预计负债|Provisions
+		210221|预计负债-非流动|Provisions
 		210225|递延收益|Deferred Income
 		210228|递延所得税负债|Deferred Tax Liabilities
 		210232|保险合同准备金|Insurance Contract Reserves
@@ -148,6 +157,7 @@
 31|所有者权益|Owners’ Equity
 31|所有者权益（或股东权益）|Owners’ Equity (or Shareholders’ Equity)
 	3110|归属于母公司股东权益合计|Total Equity Attributable to Shareholders of the Parent
+	3110|归属于本公司股东权益合计|Total Equity Attributable to Shareholders of the Parent
 	3110|归属于母公司股东的权益|Equity Attributable to Shareholders of the Parent
 	3110|归属于母公司所有者权益合计|Total Equity Attributable to Owners of the Parent
 	3110|归属于母公司所有者权益（或股东权益）合计|Total Equity Attributable to Owners of the Parent (or Shareholders)
@@ -222,13 +232,26 @@
 43|其他收益|Other Income
 44|投资收益|Investment Income
 	4401|对联营企业和合营企业的投资收益|Investment Income from Associates and Joint Ventures
+	4401|对合营企业和联营企业的投资收益|Investment Income from Associates and Joint Ventures
+	4401|对合营企业的投资收益|Investment Income from Joint Ventures
+	4401|对联营企业的投资收益|Investment Income from Associates Ventures
 	4403|以摊余成本计量的金融资产终止确认收益|Gains on Derecognition of Financial Assets Measured at Amortized Cost
 	4403|摊余成本计量的金融资产终止确认收益|Gains on Derecognition of Financial Assets Measured at Amortized Cost
+	4403|以摊余成本计量的金融资产终止确认损失|Losses on Derecognition of Financial Assets Measured at Amortized Cost
+45|汇兑损益|Foreign Exchange Gains
 45|汇兑收益|Foreign Exchange Gains
 46|净敞口套期收益|Net Exposure Hedging Gains
+47|公允价值变动损益|Gains from Changes in Fair Value
 47|公允价值变动收益|Gains from Changes in Fair Value
+47|公允价值变动（损失）收益|Gains from Changes in Fair Value
+48|信用减值损益|Credit Impairment Losses
 48|信用减值损失|Credit Impairment Losses
+48|信用减值利得|Credit Impairment Losses
+48|信用减值利得(损失)|Credit Impairment Losses
+49|资产减值损益|Asset Impairment Losses
 49|资产减值损失|Asset Impairment Losses
+49|资产减值利得|Asset Impairment Losses
+49|资产减值利得(损失)|Asset Impairment Losses
 50|资产处置收益|Gains on Disposal of Assets
 51|营业利润|Operating Profit
 52|营业外收入|Non-operating Income
@@ -248,7 +271,10 @@
 		560203|少数股东损益（净亏损以“-”号填列）|Net Profit Attributable to Non-controlling Interests
 
 57|其他综合收益的税后净额|Other Comprehensive Income, Net of Tax
+57|其他综合（损失）收益的税后净额|Other Comprehensive Income, Net of Tax
 	5701|归属母公司所有者的其他综合收益的税后净额|Other Comprehensive Income Attributable to Owners of the Parent, Net of Tax
+	5701|归属母公司所有者的其他综合收益的税后净额合计|Other Comprehensive Income Attributable to Owners of the Parent, Net of Tax
+	5701|归属于母公司股东的其他综合（损失）收益的税后净额|Other Comprehensive Income Attributable to Owners of the Parent, Net of Tax
 		570101|不能重分类进损益的其他综合收益|Other Comprehensive Income That Will Not Be Reclassified to Profit or Loss
 		570101|以后不能重分类进损益的其他综合收益|Other Comprehensive Income That Will Not Be Reclassified to Profit or Loss
 			57010101|重新计量设定受益计划变动额|Remeasurements of Defined Benefit Plans
@@ -258,8 +284,11 @@
 			57010105|其他权益工具投资公允价值变动|Changes in Fair Value of Investments in Other Equity Instruments
 			57010105|以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动损益|Changes in Fair Value Gains/Losses of Financial Assets Measured at Fair Value through Other Comprehensive Income
 			57010107|企业自身信用风险公允价值变动|Changes in Fair Value Attributable to the Entity's Own Credit Risk
+			57010109|所得税影响|Income Tax Effect
+			57010109|所得税|Income Tax Effect
 			57010199|其他|Other
 		570103|将重分类进损益的其他综合收益|Other Comprehensive Income That May Be Reclassified to Profit or Loss
+		570103|将重分类进损益的其他综合（损失）收益|Other Comprehensive Income That May Be Reclassified to Profit or Loss
 		570103|以后将重分类进损益的其他综合收益|Other Comprehensive Income That May Be Reclassified to Profit or Loss
 			57010301|权益法下可转损益的其他综合收益|Share of Other Comprehensive Income of Equity-accounted Investees That May Be Reclassified to Profit or Loss
 			57010301|权益法下在被投资单位以后将重分类进损益的其他综合收益中享有的份额|Share of Other Comprehensive Income of Equity-accounted Investees That May Be Reclassified to Profit or Loss
@@ -269,6 +298,7 @@
 			57010305|持有至到期投资重分类为可供出售金融资产损益|Gains/Losses on Reclassification of Held-to-maturity Investments to Available-for-sale Financial Assets
 			57010306|应收款项融资公允价值变动|Changes in Fair Value of Receivables Financing
 			57010307|其他债权投资信用减值准备|Credit Impairment Allowances for Other Debt Investments
+			57010308|应收款项融资信用减值准备|Credit Impairment Allowances for Receivables Financing
 			57010309|现金流量套期储备|Cash Flow Hedge Reserve
 			57010309|现金流量套期储备（现金流量套期损益的有效部分）|Cash Flow Hedge Reserve (Effective Portion of Cash Flow Hedge Gains/Losses)
 			57010309|现金流量套期损益的有效部分|Effective Portion of Cash Flow Hedge Gains/Losses
@@ -277,22 +307,33 @@
 			57010313|套期的时间价值部分|Hedging Time Value Component
 			57010315|套期成本|Hedging Costs
 			57010317|境外经营净投资套期储备|Net Investment Hedge Reserve of Foreign Operations
+			57010319|其他流动资产公允价值变动|Changes in Fair Value of Other Current Assets
+			57010321|其他流动资产信用减值准备|Credit Impairment Allowances for Other Current Assets
+			57010323|以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动|Changes in Fair Value of Financial Assets Measured at Fair Value through Other Comprehensive Income
+			57010323|分类为以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动|Changes in Fair Value of Financial Assets Measured at Fair Value through Other Comprehensive Income
+			57010323|以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动损益|Changes in Fair Value Gains/Losses of Financial Assets Measured at Fair Value through Other Comprehensive Income
 			57010399|其他|Other
 	5703|归属于少数股东的其他综合收益的税后净额|Other Comprehensive Income Attributable to Non-controlling Interests, Net of Tax
 
 58|综合收益总额|Total Comprehensive Income
 	5801|归属于母公司所有者的综合收益总额|Total Comprehensive Income Attributable to Owners of the Parent
 	5803|归属于少数股东的综合收益总额|Total Comprehensive Income Attributable to Non-controlling Interests
+	5803|归属于少数股东的综合收益（损失）总额|Total Comprehensive Income Attributable to Non-controlling Interests
 
 59|每股收益|Earnings per Share
+59|基本及稀释每股收益|Earnings per Share
 	5901|基本每股收益|Basic Earnings per Share
+	5901|基本每股收益注|Basic Earnings per Share
 	5903|稀释每股收益|Diluted Earnings per Share
+	5903|稀释每股收益注|Diluted Earnings per Share
 
 
 81|经营活动产生的现金流量净额|Net Cash from Operating Activities
+81|经营活动产生（使用）的现金流量净额|Net Cash from Operating Activities
 	8101|经营活动现金流入小计|Total Cash Inflows from Operating Activities
 		810101|销售商品、提供劳务收到的现金|Cash Received from Sales of Goods and Rendering of Services
 		810103|客户存款和同业存放款项净增加额|Net Increase in Customer Deposits and Deposits from Other Banks
+		810103|客户存款和同业及其他金融机构款项净增加额|Net Increase in Customer Deposits and Deposits from Other Banks and Financial Institutions
 		810105|向中央银行借款净增加额|Net Increase in Borrowings from the Central Bank
 		810107|向其他金融机构拆入资金净增加额|Net Increase in Borrowings from Other Financial Institutions
 		810109|收到原保险合同保费取得的现金|Cash Received from Premiums on Direct Insurance Contracts
@@ -300,12 +341,17 @@
 		810113|保户储金及投资款净增加额|Net Increase in Policyholder Deposits and Investment Funds
 		810115|收取利息、手续费及佣金的现金|Cash Received from Interest, Fees and Commissions
 		810117|拆入资金净增加额|Net Increase in Funds Borrowed
+		810137|租赁保证金、预付租金净增加额|Net Increase in Lease Deposits and Rent Advances Received
 		810119|回购业务资金净增加额|Net Increase in Funds from Repurchase Transactions
 		810121|代理买卖证券收到的现金净额|Net Cash Received from Securities Brokerage Transactions
 		810123|收到的税费返还|Tax Refunds Received
 		810125|收到其他与经营活动有关的现金|Other Cash Received Relating to Operating Activities
 		810127|客户贷款及垫款净减少额|Net Decrease in Loans and Advances to Customers
+		810127|客户贷款净减少额|Net Decrease in Loans to Customers
 		810129|存放中央银行和同业款项净减少额|Net Decrease in Deposits with the Central Bank and Other Banks
+		810129|存放中央银行款项净减少额|Net Decrease in Deposits with the Central Bank
+		810129|存放中央银行和同业款项减少额|Decrease in Deposits with the Central Bank and Other Banks
+		810129|存放中央银行和同业及其他金融机构款项净减少额|Net Decrease in Deposits with the Central Bank, Other Banks and Financial Institutions
 		810131|拆出资金净减少额|Net Decrease in Funds Lent
 		810133|为交易目的而持有的金融资产净减少额|Net Decrease in Financial Assets Held for Trading
 		810135|收到的政府补助|Government Subsidies Received
@@ -313,6 +359,7 @@
 		810201|购买商品、接受劳务支付的现金|Cash Paid for Goods and Services
 		810203|客户贷款及垫款净增加额|Net Increase in Loans and Advances to Customers
 		810205|存放中央银行和同业款项净增加额|Net Increase in Deposits with the Central Bank and Other Banks
+		810205|存放中央银行和同业款项增加额|Increase in Deposits with the Central Bank and Other Banks
 		810207|支付原保险合同赔付款项的现金|Cash Paid for Claims on Direct Insurance Contracts
 		810209|拆出资金净增加额|Net Increase in Funds Lent
 		810211|支付利息、手续费及佣金的现金|Cash Paid for Interest, Fees and Commissions
@@ -322,11 +369,14 @@
 		810217|支付的各项税费|Cash Paid for Taxes and Levies
 		810219|支付其他与经营活动有关的现金|Other Cash Paid Relating to Operating Activities
 		810221|客户存款和同业存放款项净减少额|Net Decrease in Customer Deposits and Interbank Deposits
+		810221|客户存款和同业及其他金融机构存放款项净减少额|Net Decrease in Customer Deposits and Deposits from Other Banks and Financial Institutions
+		810221|吸收存款和同业款项净减少额|Net Decrease in Customer Deposits and Interbank Deposits
 		810223|返售业务资金净增加额|Net Increase in Funds from Resale Transactions
 		810225|卖出回购金融资产款净减少额|Net Decrease in Financial Assets Sold under Repurchase Agreements
 		810227|为交易目的而持有的金融资产净增加额|Net Increase in Financial Assets Held for Trading
 		810229|向中央银行借款净减少额|Net Decrease in Borrowings from the Central Bank
 		810231|向其他金融机构拆入资金净减少额|Net Decrease in Borrowings from Other Financial Institutions
+		810233|客户租赁款净增加额|Net Increase in Lease Receivables from Customers
 
 82|投资活动产生的现金流量净额|Net Cash from Investing Activities
 	8201|投资活动现金流入小计|Total Cash Inflows from Investing Activities
@@ -336,36 +386,56 @@
 		820107|处置子公司及其他营业单位收到的现金净额|Net Cash Received from Disposal of Subsidiaries and Other Business Units
 		820107|取得及处置子公司及其他经营单位收到的现金|Net Cash Received from Disposal of Subsidiaries and Other Business Units
 		820107|购买及处置子公司和其他经营单位收到的现金|Net Cash Received from Disposal of Subsidiaries and Other Business Units
+		820107|处置合营或联营企业收到的现金|Cash Received from Disposal of Joint Ventures or Associates
 		820109|收到其他与投资活动有关的现金|Other Cash Received Relating to Investing Activities
+		820109|三个月以上到期的未做抵押/质押且未被限制使用的定期存款的减少|Decrease in Unpledged and Unrestricted Term Deposits Maturing After Three Months
 	8202|投资活动现金流出小计|Total Cash Outflows from Investing Activities
 		820201|购建固定资产、无形资产和其他长期资产支付的现金|Cash Paid to Acquire and Construct Fixed Assets, Intangible Assets and Other Long-term Assets
 		820201|购建固定资产、无形资产和其他长期资产所支付的现金|Cash Paid to Acquire and Construct Fixed Assets, Intangible Assets and Other Long-term Assets
+		820202|购建开发支出支付的现金|Cash Paid for Capitalized Development Costs
+		820202|购建开发支出所支付的现金|Cash Paid for Capitalized Development Costs
+		820210|与满足资本化条件开发支出直接相关项目支付的现金|Cash Paid for Projects Directly Related to Development Costs Qualifying for Capitalization
 		820203|投资支付的现金|Cash Paid for Investments
 		820205|质押贷款净增加额|Net Increase in Pledged Loans
 		820207|取得子公司及其他营业单位支付的现金净额|Net Cash Paid to Acquire Subsidiaries and Other Business Units
 		820207|取得及处置子公司及其他经营单位支付的现金净额|Net Cash Paid to Acquire Subsidiaries and Other Business Units
+		820207|处置子公司及其他业务单位支付的现金净额|Net Cash Paid to Acquire Subsidiaries and Other Business Units
 		820209|支付其他与投资活动有关的现金|Other Cash Paid Relating to Investing Activities
+		820209|三个月以上到期的未做抵押/质押且未被限制使用的定期存款的增加|Increase in Unpledged and Unrestricted Term Deposits Maturing After Three Months
 
 83|筹资活动产生的现金流量净额|Net Cash from Financing Activities
+83|筹资活动（使用）产生的现金流量净额|Net Cash from Financing Activities
+83|筹资活动产生（使用）的现金流量净额|Net Cash from Financing Activities
+
 	8301|筹资活动现金流入小计|Total Cash Inflows from Financing Activities
 		830101|吸收投资收到的现金|Cash Received from Capital Contributions
 			83010103|发行债券收到的现金|Cash Received from Issuance of Bonds
 			83010101|子公司吸收少数股东投资收到的现金|Cash Received by Subsidiaries from Capital Contributions by Non-controlling Shareholders
 			83010101|其中：子公司吸收少数股东投资收到的现金|Cash Received by Subsidiaries from Capital Contributions by Non-controlling Shareholders
 		830103|取得借款收到的现金|Cash Received from Borrowings
+		830104|取得借款及发行债券收到的现金|Cash Received from Borrowings and Issuance of Bonds
 		830104|发行债券收到的现金|Cash Received from Issuance of Bonds
 		830104|发行永续债收到的现金|Cash Received from Issuance of Perpetual Bonds
 		830105|收到其他与筹资活动有关的现金|Other Cash Received Relating to Financing Activities
 		830106|黄金租赁业务收到的现金|Cash Received from Gold Leasing
+		830108|其他权益工具持有者投入的现金|Cash Received from Holders of Other Equity Instruments
 	8302|筹资活动现金流出小计|Total Cash Outflows from Financing Activities
 		830201|偿还债务支付的现金|Cash Paid for Repayment of Debt
+		830201|偿还借款支付的现金|Cash Paid for Repayment of Debt
 		830203|分配股利、利润或偿付利息支付的现金|Cash Paid for Dividends, Profit Distributions and Interest
 			83020301|子公司支付给少数股东的股利、利润|Dividends and Profits Paid by Subsidiaries to Non-controlling Shareholders
 			83020301|其中：子公司支付给少数股东的股利、利润|Dividends and Profits Paid by Subsidiaries to Non-controlling Shareholders
+			83020303|支付给其他权益所有者利息|Interest Paid to Other Equity Holders
+			83020303|支付的其他权益工具利息|Interest Paid on Other Equity Instruments
 		830205|支付其他与筹资活动有关的现金|Other Cash Paid Relating to Financing Activities
 		830207|偿还租赁负债支付的现金|Cash Paid for Repayment of Lease Liabilities
 		830208|偿还黄金租赁业务支付的现金|Cash Paid for Repayment of Gold Leasing
 		830210|偿还债券和超短期融资券支付的现金|Cash Paid for Repayment of Bonds and Short-term Financing Bills
+		830212|其他权益工具持有者赎回支付的现金|Cash Paid for Redemption of Other Equity Instruments
+		830213|偿还其他权益工具支付的现金|Cash Paid for Redemption of Other ...
+		830213|赎回其他权益工具支付的现金|Cash Paid for Redemption of Other ...
+		830213|其他权益工具持有者赎回的现金|Cash Paid for Redemption of Other ...
+		830212|赎回永续债支付的现金|Cash Paid for Redemption of Perpetual Bonds
 
 84|汇率变动对现金及现金等价物的影响|Effect of Exchange Rate Changes on Cash and Cash Equivalents
 85|现金及现金等价物净增加额|Net Increase in Cash and Cash Equivalents

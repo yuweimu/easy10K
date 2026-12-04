@@ -3,6 +3,13 @@
 import re
 
 
+AMOUNT_UNIT_PATTERN = re.compile(
+    r"(?:(?<!编制)(?:金额)?单位(?:[：:]?\s*(?:均为|为))?\s*"
+    r"[：:（(]?\s*(?:人民币\s*)?|人民币\s*)"
+    r"(百万元|亿元|万元|千元|元)"
+)
+
+
 def split_cells(line: str) -> list[str]:
     return [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
 
