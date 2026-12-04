@@ -1206,7 +1206,8 @@ def get_public_statement_page(
         return;
       }}
       let parentId = Number(row.dataset.parentId || Math.floor(Number(row.dataset.itemId) / 100));
-      let hidden = allVisibleAmountsEmpty;
+      const alwaysVisible = Number(row.dataset.itemId) === 59;
+      let hidden = allVisibleAmountsEmpty && !alwaysVisible;
       while (parentId > 0) {{
         if (collapsedItems.has(parentId)) {{
           hidden = true;

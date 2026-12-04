@@ -93,7 +93,19 @@ def normalize_label(text):
     return label.rstrip("：:")
 
 
-def parse_statement(markdown, chart, statement, reporting_date=None):
+# Exact-source treatment of separately disclosed deposit cash flows. Keep the
+# report's rows intact and aggregate only these verified components for digestion.
+SOURCE_CASH_FLOW_ROWS = {
+    "3973ff210ca6ac009b3df710f5b89afd": {
+        "收到已到期于金融机构的定期存款": 820109,
+        "收回于金融机构的限制用途资金的净额": 820109,
+        "存放于金融机构的定期存款": 820209,
+        "存放于金融机构的限制用途资金的净额": 820209,
+    },
+}
+
+
+def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash=None):
     state = ParsedStatement()
     cash_receipt_labels = {item_id: set() for item_id in CASH_RECEIPT_PATTERNS}
     allowed = lambda item_id: (int(str(OPERATING_REVENUE_ID)[:2])
@@ -105,6 +117,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
 
     def find_item(label, fuzzy=True):
         normalized_label = normalize_label(label)
+        source_rows = SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}) if statement == "cash_flow_statement" else {}
+        if normalized_label in source_rows:
+            return chart._items_by_id.get(source_rows[normalized_label]), False, None
         matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
         if (statement == "income_statement" and re.fullmatch(
                 r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
@@ -747,7 +762,12 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                         "收到其他与投资活动有关的现金",
                     },
                 }
-                allowed_aggregate_labels = aggregate_rows.get(item_id, set())
+                allowed_aggregate_labels = aggregate_rows.get(item_id, set()).copy()
+                if statement == "cash_flow_statement":
+                    allowed_aggregate_labels.update(
+                        name for name, mapped_id in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}).items()
+                        if mapped_id == item_id
+                    )
                 previous_aggregate_labels = set(state.labels.get(item_id, "").split("、"))
                 if (label in allowed_aggregate_labels
                         and previous_aggregate_labels
@@ -875,7 +895,7 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
     result["issues"] = [issue.replace("balance_sheet", statement) for issue in result["issues"]]
     if row.get("stock_code") and not re.fullmatch(r"\d{6}", str(row["stock_code"])):
         result["issues"].append("Invalid stock_code")
-    state = parse_statement(markdown, chart, statement, row.get("reporting_date"))
+    state = parse_statement(markdown, chart, statement, row.get("reporting_date"), pdf_hash=row["pdf_hash"])
     result["issues"].extend(state.issues)
     if (statement == "income_statement"
             and OPERATING_REVENUE_ID in state.amounts

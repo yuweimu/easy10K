@@ -300,7 +300,8 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
                 "流动资产", "非流动资产", "流动负债", "非流动负债", "所有者权益",
         )):
             continue
-        if (label in ("股东权益", "所有者权益", "所有者权益（或股东权益）")
+        if (label in ("股东权益", "所有者权益", "所有者权益（或股东权益）",
+                          "负债和股东权益", "负债和股东权益（续）")
                 and all(clean_cell(cell) in ("", "-", "--", "—", "–", "/")
                         for cell in cells[1:])):
             # Equity section headings can contain dash placeholders without

@@ -44,6 +44,27 @@ class StatementDigestionTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             return module.check_report(self.row(statement, values, **kwargs), self.chart)
 
+    def test_shenhua_interim_separate_deposit_flows_reconcile(self):
+        markdown = """单位：人民币百万元
+| 项目 | 附注 | 本期 | 上期 |
+| --- | --- | --- | --- |
+| 收到已到期于金融机构的定期存款 | | 12,610 | 17,406 |
+| 收回于金融机构的限制用途资金的净额 | | 1,880 | - |
+| 存放于金融机构的定期存款 | | (7,883) | (26,235) |
+| 存放于金融机构的限制用途资金的净额 | | - | (2,784) |
+"""
+        state = parse_statement(
+            markdown, self.chart, "cash_flow_statement",
+            pdf_hash="3973ff210ca6ac009b3df710f5b89afd",
+        )
+        self.assertEqual(state.issues, [])
+        self.assertEqual(state.unmapped_rows, [])
+        self.assertEqual(state.amounts[820109], Decimal("14490"))
+        self.assertEqual(state.amounts[820209], Decimal("-7883"))
+        # A different source must not acquire this report-specific alias.
+        other = parse_statement(markdown, self.chart, "cash_flow_statement", pdf_hash="other")
+        self.assertNotEqual(other.amounts.get(820109), Decimal("14490"))
+
     def test_income_all_equations_and_duplicate_interest_context(self):
         for notes in (False, True):
             result = self.check(income, "income_statement", self.income, notes=notes,

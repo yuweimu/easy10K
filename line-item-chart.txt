@@ -1,5 +1,8 @@
 0|跳过|Skip
 0|数据资源|Data Resources
+0|金融投资|Skip
+0|其中：客户资金存款|Skip
+0|其中：客户备付金|Skip
 99000001|其中：数据资源|Includes: Data Resources
 
 11|资产|Assets
@@ -10,6 +13,8 @@
 		110152|贵金属|Precious Metals
 		110103|结算备付金|Settlement Reserves
 		110105|拆出资金|Loans to Other Banks
+		110154|融出资金|Financing Receivables
+		110155|存出保证金|Deposits Paid
 		110107|交易性金融资产|Trading Financial Assets
 		110108|以公允价值计量且其变动计入当期损益的金融资产|OLD Trading Financial Assets
 		110108|以公允价值计量且变动计入当期损益的金融资产|OLD Trading Financial Assets
@@ -28,6 +33,7 @@
 		110125|应收分保合同准备金|Reinsurance Contract Reserves Receivable
 
 		110128|其他应收款|Other Receivables
+		110128|应收款项|Receivables
 			11012801|应收利息|Interest Receivable
 			11012801|其中：应收利息|Interest Receivable
 			11012802|应收股利|Dividends Receivable
@@ -86,6 +92,7 @@
 		110261|递延所得税资产|Deferred Tax Assets
 		110266|其他非流动资产|Other Non-current Assets
 		110266|其他资产|Other Assets
+		110262|设备租赁定金|Other Non-current Assets
 	1102|非流动资产合计|Total Non-current Assets
 11|资产总计|Total Assets
 
@@ -114,10 +121,12 @@
 		210131|应付职工薪酬|Employee Benefits Payable
 		210133|应交税费|Taxes Payable
 		210135|其他应付款|Other Payables
+		210135|应付款项|Payables
 			21013501|应付利息|Interest Payable
 			21013501|其中：应付利息|Interest Payable
 			21013502|应付股利|Dividends Payable
 			21013502|其中：应付股利|Dividends Payable
+		210136|票证结算|Other Payables
 		210141|应付手续费及佣金|Fees and Commissions Payable
 		210143|应付分保账款|Reinsurance Accounts Payable
 		210145|持有待售负债|Liabilities Held for Sale
@@ -129,6 +138,7 @@
 		210147|一年内到期的非流动负债|Non-current Liabilities Due within One Year
 		210148|租赁负债|Lease Liabilities
 		210149|其他流动负债|Other Current Liabilities
+		210150|应付短期融资款|Short-term Financing Payables
 	2101|流动负债合计|Total Current Liabilities
 
 	2102|非流动负债|Non-current Liabilities
@@ -145,6 +155,7 @@
 		210212|专项应付款|Special Payables
 		210221|预计负债|Provisions
 		210221|预计负债-非流动|Provisions
+		210222|大修理准备|Provisions
 		210225|递延收益|Deferred Income
 		210228|递延所得税负债|Deferred Tax Liabilities
 		210232|保险合同准备金|Insurance Contract Reserves
@@ -175,6 +186,7 @@
 		311006|专项储备|Special Reserves
 		311007|盈余公积|Surplus Reserves
 		311008|未分配利润|Undistributed Profits
+		311008|未弥补亏损|Undistributed Profits
 		311009|一般风险准备|General Risk Reserve
 	3111|少数股东权益|Non-controlling Interests
 31|股东权益合计|Total Shareholders’ Equity
@@ -187,6 +199,8 @@
 0|负债及所有者权益（或股东权益）总计|Total Liabilities and Owners’ Equity (or Shareholders’ Equity)
 0|负债和所有者权益总计|Total Liabilities and Owners’ Equity
 0|负债及所有者权益总计|Total Liabilities and Owners’ Equity
+0|负债及股东权益|Skip
+0|负债及股东权益（续）|Skip
 
 41|营业总收入|Total Operating Revenue
 	4101|营业收入|Operating Revenue
@@ -221,6 +235,8 @@
 	4221|管理费用|Administrative Expenses
 	4223|研发费用|Research and Development Expenses
 	4225|财务费用|Finance Costs
+	4225|财务收入|Finance Costs
+	4225|财务（费用）/收入|Finance Costs
 		422501|利息费用|Interest Expense Included in Finance Costs
 		422501|其中：利息费用|Interest Expense Included in Finance Costs
 		422503|财务费用中的利息收入|Interest Income Included in Finance Costs
@@ -247,6 +263,7 @@
 48|信用减值损益|Credit Impairment Losses
 48|信用减值损失|Credit Impairment Losses
 48|信用减值利得|Credit Impairment Losses
+48|信用减值（损失）利得|Credit Impairment Losses
 48|信用减值利得(损失)|Credit Impairment Losses
 49|资产减值损益|Asset Impairment Losses
 49|资产减值损失|Asset Impairment Losses
@@ -254,20 +271,29 @@
 49|资产减值利得(损失)|Asset Impairment Losses
 50|资产处置收益|Gains on Disposal of Assets
 51|营业利润|Operating Profit
+51|营业（亏损）/利润|Operating Profit
 52|营业外收入|Non-operating Income
 	5201|非流动资产处置利得|Invisible
+	5201|非流动资产损毁报废利得|Invisible
 53|营业外支出|Non-operating Expenses
 	5301|非流动资产处置损失|Invisible
+	5301|非流动资产损毁报废损失|Invisible
 54|利润总额|Profit Before Tax
+54|（亏损）/利润总额|Profit Before Tax
 55|所得税费用|Income Tax Expense
+55|所得税（费用）/贷项|Income Tax Expense
 
 56|净利润|Net Profit
+56|净亏损|Net Profit
 	5601|按经营持续性分类|Classification by Continuity of Operations
 		560101|持续经营净利润|Net Profit from Continuing Operations
+		560101|持续经营净亏损|Net Profit from Continuing Operations
 		560103|终止经营净利润|Net Profit from Discontinued Operations
+		560103|终止经营净亏损|Net Profit from Discontinued Operations
 	5602|按所有权归属分类|Classification by Ownership Attribution
 		560201|归属于母公司股东的净利润|Net Profit Attributable to Shareholders of the Parent
 		560203|少数股东损益|Net Profit Attributable to Non-controlling Interests
+		560203|少数股东净利润|Net Profit Attributable to Non-controlling Interests
 		560203|少数股东损益（净亏损以“-”号填列）|Net Profit Attributable to Non-controlling Interests
 
 57|其他综合收益的税后净额|Other Comprehensive Income, Net of Tax
@@ -279,6 +305,7 @@
 		570101|以后不能重分类进损益的其他综合收益|Other Comprehensive Income That Will Not Be Reclassified to Profit or Loss
 			57010101|重新计量设定受益计划变动额|Remeasurements of Defined Benefit Plans
 			57010101|重新计量设定受益计划净负债或净资产的变动|Remeasurements of the Net Liability or Net Asset of Defined Benefit Plans
+			57010101|重新计量设定受益计划净负债净资产的变动|Remeasurements of the Net Liability or Net Asset of Defined Benefit Plans
 			57010103|权益法下不能转损益的其他综合收益|Share of Other Comprehensive Income of Equity-accounted Investees That Will Not Be Reclassified to Profit or Loss
 			57010103|权益法下在被投资单位不能重分类进损益的其他综合收益中享有的份额|Share of Other Comprehensive Income of Equity-accounted Investees That Will Not Be Reclassified to Profit or Loss
 			57010105|其他权益工具投资公允价值变动|Changes in Fair Value of Investments in Other Equity Instruments
@@ -317,6 +344,7 @@
 
 58|综合收益总额|Total Comprehensive Income
 	5801|归属于母公司所有者的综合收益总额|Total Comprehensive Income Attributable to Owners of the Parent
+	5801|归属于母公司股东的综合收益/（损失）总额|Total Comprehensive Income Attributable to Owners of the Parent
 	5803|归属于少数股东的综合收益总额|Total Comprehensive Income Attributable to Non-controlling Interests
 	5803|归属于少数股东的综合收益（损失）总额|Total Comprehensive Income Attributable to Non-controlling Interests
 
@@ -324,8 +352,11 @@
 59|基本及稀释每股收益|Earnings per Share
 	5901|基本每股收益|Basic Earnings per Share
 	5901|基本每股收益注|Basic Earnings per Share
+	5901|基本每股亏损|Basic Earnings per Share
 	5903|稀释每股收益|Diluted Earnings per Share
 	5903|稀释每股收益注|Diluted Earnings per Share
+	5903|稀释每股亏损|Diluted Earnings per Share
+	
 
 
 81|经营活动产生的现金流量净额|Net Cash from Operating Activities
@@ -355,6 +386,7 @@
 		810131|拆出资金净减少额|Net Decrease in Funds Lent
 		810133|为交易目的而持有的金融资产净减少额|Net Decrease in Financial Assets Held for Trading
 		810135|收到的政府补助|Government Subsidies Received
+		810137|PPP项目收到的现金 |Government Subsidies Received
 	8102|经营活动现金流出小计|Total Cash Outflows from Operating Activities
 		810201|购买商品、接受劳务支付的现金|Cash Paid for Goods and Services
 		810203|客户贷款及垫款净增加额|Net Increase in Loans and Advances to Customers
@@ -377,8 +409,9 @@
 		810229|向中央银行借款净减少额|Net Decrease in Borrowings from the Central Bank
 		810231|向其他金融机构拆入资金净减少额|Net Decrease in Borrowings from Other Financial Institutions
 		810233|客户租赁款净增加额|Net Increase in Lease Receivables from Customers
-
+		810235|PPP项目投资支付的现金|Net Increase in Lease Receivables from Customers
 82|投资活动产生的现金流量净额|Net Cash from Investing Activities
+82|投资活动（使用）/产生的现金流量净额|Net Cash from Investing Activities
 	8201|投资活动现金流入小计|Total Cash Inflows from Investing Activities
 		820101|收回投资收到的现金|Cash Received from Recovery of Investments
 		820103|取得投资收益收到的现金|Cash Received from Investment Income
@@ -406,7 +439,7 @@
 83|筹资活动产生的现金流量净额|Net Cash from Financing Activities
 83|筹资活动（使用）产生的现金流量净额|Net Cash from Financing Activities
 83|筹资活动产生（使用）的现金流量净额|Net Cash from Financing Activities
-
+83|筹资活动产生/使用的现金流量净额|Net Cash from Financing Activities
 	8301|筹资活动现金流入小计|Total Cash Inflows from Financing Activities
 		830101|吸收投资收到的现金|Cash Received from Capital Contributions
 			83010103|发行债券收到的现金|Cash Received from Issuance of Bonds
