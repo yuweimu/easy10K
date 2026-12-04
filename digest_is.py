@@ -329,14 +329,21 @@ def accounting_equations(state, result):
                 if str(item_id).startswith(str(OPERATING_COST_ID))
                 and len(str(item_id)) == 4
                 and not (finance_net_income and item_id == FINANCE_INCOME_ID)])
-    reported_costs = [values[item_id] for item_id in cost_ids if values.get(item_id) is not None]
-    # Some statements present expenses as negative amounts. In that convention,
-    # subtracting the cost subtotal reverses its sign and breaks the profit equation.
-    cost_coefficient = (
-        1 if reported_costs and all(amount <= 0 for amount in reported_costs)
-        and any(amount < 0 for amount in reported_costs) else -1
+    # Expenses are usually reported as positive amounts, but some statements
+    # use negative amounts. In that signed convention, the finance-cost line
+    # can be positive when it represents a net finance gain, so retain it as
+    # an addition while negative expense lines are also added as reported.
+    signed_cost_convention = any(
+        values.get(item_id) is not None and values[item_id] < 0
+        for item_id in cost_ids
     )
-    costs = [(item_id, cost_coefficient) for item_id in cost_ids]
+    costs = [
+        (item_id, 1 if (
+            values.get(item_id) is not None and values[item_id] < 0
+            or signed_cost_convention and item_id == FINANCE_INCOME_ID
+        ) else -1)
+        for item_id in cost_ids
+    ]
     if revenue not in values:
         result["issues"].append("Missing revenue: expected 营业总收入 or 营业收入")
     if not costs:

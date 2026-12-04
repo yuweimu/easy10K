@@ -3,6 +3,7 @@
 import argparse
 from decimal import Decimal, InvalidOperation
 import json
+from pathlib import Path
 import re
 import sys
 
@@ -23,10 +24,31 @@ def pdf_hash_argument(value: str) -> str:
     return value.strip().lower()
 
 
-def _print_result(row: dict, result: dict) -> None:
+def _print_result(row: dict, result: dict, storage=None) -> None:
     if result["passed"]:
         print(f"{row['pdf_hash']}: PASS", flush=True)
     else:
+        local_path = row.get("local_path")
+        if not local_path and storage is not None:
+            try:
+                local_path = storage.get_digestion_pdf_path(row["pdf_hash"])
+            except Exception:
+                local_path = None
+        if local_path:
+            pdf_path = Path(local_path)
+            if not pdf_path.is_absolute():
+                pdf_path = Path(__file__).resolve().parent / pdf_path
+            print(
+                f"{row['pdf_hash']}: digestion failed for PDF: {pdf_path.resolve()}",
+                file=sys.stderr,
+                flush=True,
+            )
+        else:
+            print(
+                f"{row['pdf_hash']}: digestion failed; PDF file path unavailable",
+                file=sys.stderr,
+                flush=True,
+            )
         print(json.dumps({key: value for key, value in result.items()
                           if key != "items"}, ensure_ascii=False), flush=True)
 
@@ -121,7 +143,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                 succeeded += 1
             else:
                 failures += 1
-            _print_result(row, result)
+            _print_result(row, result, storage)
 
     print(f"Summary: {succeeded} succeeded, {failures} failed", flush=True)
     return int(failures > 0)

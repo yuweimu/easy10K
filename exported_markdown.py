@@ -12,9 +12,19 @@ STATEMENT_SUFFIXES = {
 }
 
 
+def _paths_for_stem(stock_code: str, reporting_date: str, pdf_hash: str,
+                    stem_code: str) -> dict[str, Path]:
+    directory = (PROJECT_DIR / "export_edit" / stock_code).resolve()
+    stem = f"{stem_code}.{reporting_date}.{pdf_hash}"
+    return {
+        statement: directory / f"{stem}.{suffix}.md"
+        for statement, suffix in STATEMENT_SUFFIXES.items()
+    }
+
+
 def exported_markdown_paths(stock_code: str | None, reporting_date: str | None,
                             pdf_hash: str) -> dict[str, Path] | None:
-    """Return the three safe export paths when report metadata is usable."""
+    """Return the canonical export paths when report metadata is usable."""
     if (not stock_code or not re.fullmatch(r"[A-Za-z0-9_-]+", str(stock_code))
             or not reporting_date or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(reporting_date))
             or not re.fullmatch(r"[A-Fa-f0-9]+", pdf_hash)):
@@ -23,11 +33,22 @@ def exported_markdown_paths(stock_code: str | None, reporting_date: str | None,
     export_root = (PROJECT_DIR / "export_edit").resolve()
     if not directory.is_relative_to(export_root):
         return None
-    stem = f"{stock_code}.{reporting_date}.{pdf_hash}"
-    return {
-        statement: directory / f"{stem}.{suffix}.md"
-        for statement, suffix in STATEMENT_SUFFIXES.items()
-    }
+    return _paths_for_stem(str(stock_code), str(reporting_date), pdf_hash,
+                           str(stock_code))
+
+
+def _alternate_exported_markdown_paths(report: dict) -> dict[str, Path] | None:
+    """Recognize complete exports using the prior extra-leading-zero convention."""
+    stock_code = report.get("stock_code")
+    reporting_date = report.get("reporting_date")
+    pdf_hash = report.get("pdf_hash", "")
+    if (not stock_code or not reporting_date
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", str(stock_code))
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(reporting_date))
+            or not re.fullmatch(r"[A-Fa-f0-9]+", pdf_hash)):
+        return None
+    return _paths_for_stem(str(stock_code), str(reporting_date), pdf_hash,
+                           f"0{stock_code}")
 
 
 def load_exported_markdown(report: dict) -> dict[str, str] | None:
@@ -35,7 +56,9 @@ def load_exported_markdown(report: dict) -> dict[str, str] | None:
     paths = exported_markdown_paths(
         report.get("stock_code"), report.get("reporting_date"), report.get("pdf_hash", ""))
     if paths is None or not all(path.is_file() for path in paths.values()):
-        return None
+        paths = _alternate_exported_markdown_paths(report)
+        if paths is None or not all(path.is_file() for path in paths.values()):
+            return None
     return {statement: path.read_text(encoding="utf-8") for statement, path in paths.items()}
 
 
@@ -43,6 +66,9 @@ def has_exported_markdown(report: dict) -> bool:
     """Whether all three manually exported statement files are present."""
     paths = exported_markdown_paths(
         report.get("stock_code"), report.get("reporting_date"), report.get("pdf_hash", ""))
+    if paths and all(path.is_file() for path in paths.values()):
+        return True
+    paths = _alternate_exported_markdown_paths(report)
     return bool(paths and all(path.is_file() for path in paths.values()))
 
 

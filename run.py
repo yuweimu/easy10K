@@ -2,6 +2,7 @@
 
 Usage:
     python run.py 300750
+    python run.py 300750 --reextract
 
 Each report is advanced from its current digestion stage. Deprecated reports are
 ignored. Pass --copy to copy reports ending at ExtractErr or AuditErr to the
@@ -148,7 +149,8 @@ def _queue_manual_extraction_fallback(report: dict, error: Exception | str) -> P
     return request_path
 
 
-def _process_report(storage: LineItemStorage, report: dict, stock_code: str) -> None:
+def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
+                    reextract: bool = False) -> None:
     """Advance one report, stopping after a stage remains in an error state."""
     attempted_stages: set[str] = set()
     while True:
@@ -164,6 +166,32 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str) -> 
             print(f"{pdf_hash}: stopped at {stage}", file=sys.stderr)
             return
         attempted_stages.add(stage)
+
+        if stage == "ExtractErr" and not reextract:
+            try:
+                request_path = _queue_manual_extraction_fallback(
+                    report, "Report is at ExtractErr; extraction retry was skipped"
+                )
+            except Exception as error:
+                request_path = None
+                print(
+                    f"{pdf_hash}: unable to queue manual extraction request: {error}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            if request_path:
+                print(
+                    f"{pdf_hash}: skipping extraction retry at ExtractErr (use --reextract); "
+                    f"queued for manual extraction: {request_path}",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"{pdf_hash}: skipping extraction retry at ExtractErr (use --reextract); "
+                    "no manual request was queued",
+                    flush=True,
+                )
+            return
 
         if stage in {"FileOK", "ExtractErr"}:
             print(f"{pdf_hash}: extracting {path}", flush=True)
@@ -191,6 +219,21 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str) -> 
                         f"{fallback_error}",
                         file=sys.stderr,
                     )
+                return
+            report = _refresh_report(storage, stock_code, pdf_hash)
+            continue
+
+        if stage == "AuditErr" and reextract:
+            print(f"{pdf_hash}: re-extracting after AuditErr (--reextract)", flush=True)
+            try:
+                _extract_one_report(storage, report, None, PROJECT_DIR)
+            except Exception as error:
+                print(f"{pdf_hash}: extraction failed: {error}", file=sys.stderr)
+                storage.close()
+                try:
+                    storage.update_report_digestion_stage(pdf_hash, "ExtractErr")
+                except Exception as stage_error:
+                    print(f"{pdf_hash}: unable to save ExtractErr: {stage_error}", file=sys.stderr)
                 return
             report = _refresh_report(storage, stock_code, pdf_hash)
             continue
@@ -318,6 +361,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Copy ExtractErr/AuditErr original PDFs to reports/ai-extract")
     parser.add_argument("--deep-copy", action="store_true",
                         help="Also copy BalanceErr/IncomeErr/CashFlowErr original PDFs (and ExtractErr/AuditErr)")
+    parser.add_argument("--reextract", action="store_true",
+                        help="Re-run extraction for reports currently at ExtractErr or AuditErr")
     args = parser.parse_args(argv)
 
     with LineItemStorage() as storage:
@@ -331,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"Found {len(reports)} non-deprecated reports for {args.stock_code}.", flush=True)
         for report in reports:
-            _process_report(storage, report, args.stock_code)
+            _process_report(storage, report, args.stock_code, reextract=args.reextract)
         final_reports = storage.get_report_pipeline_rows(args.stock_code)
 
     copied = _copy_error_reports(final_reports, DEFAULT_AI_EXTRACT_DIR,

@@ -200,6 +200,12 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                # operating-profit adjustment row as asset impairment loss.
                "资产减值转回": 49,
                "投资活动使用的现金流量净额": INVESTING_CASH_FLOW_ID,
+               "经营活动产生/（使用）的现金流量净额": 81,
+               "经营活动产生/使用的现金流量净额": 81,
+               "经营活动产生（使用）的现金流量净额": 81,
+               "投资活动产生/（使用）的现金流量净额": INVESTING_CASH_FLOW_ID,
+               "投资活动产生/使用的现金流量净额": INVESTING_CASH_FLOW_ID,
+               "投资活动产生（使用）的现金流量净额": INVESTING_CASH_FLOW_ID,
                "筹资活动（使用）/产生的现金流量净额": FINANCING_CASH_FLOW_ID,
                "筹资活动产生/（使用）的现金流量净额": FINANCING_CASH_FLOW_ID,
                "筹资活动产生/(使用)的现金流量净额": FINANCING_CASH_FLOW_ID,
@@ -282,7 +288,13 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
     )
     bank_cash_flow_statement = (
         statement == "cash_flow_statement"
-        and "客户存款和同业存放款项净增加额" in clean_cell(markdown)
+        and any(label in clean_cell(markdown) for label in (
+            "客户存款和同业存放款项净增加额",
+            "发放贷款及垫款净增加额",
+            "发放贷款和垫款净增加额",
+            "存放中央银行款项净增加额",
+            "吸收存款和同业存放款项净减少额",
+        ))
     )
 
     def statement_amount_column(cells):
@@ -533,6 +545,21 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                                           if label.endswith("产生的现金流量")
                                           else find_item(label, fuzzy=label not in aliases))
         item_id = item.item_id if item else aliases.get(label)
+        if (statement == "cash_flow_statement"
+                and "筹资活动" in label
+                and "吸收投资收到的现金" in label):
+            # A malformed Markdown row can concatenate the financing section
+            # caption with its first cash inflow item.
+            item_id = 830101
+            in_financing_cash_flow_section = True
+        if bank_income_statement and label in {
+            # These brokerage commission lines are a breakdown of the
+            # aggregated "手续费及佣金净收入" row, not additional revenue.
+            "经纪业务手续费净收入",
+            "投资银行业务手续费净收入",
+            "资产管理业务手续费净收入",
+        }:
+            continue
         if statement == "cash_flow_statement":
             if item_id == 8101:
                 in_operating_cash_outflows = True
@@ -559,6 +586,10 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # resolve them by the row's section and direction before using a
             # fuzzy chart-name match.
             bank_cash_flow_items = {
+                "发放贷款和垫款净增加额": 810203,
+                "发放贷款及垫款净增加额": 810203,
+                "存放中央银行款项净增加额": 810205,
+                "吸收存款和同业存放款项净减少额": 810221,
                 "向中央银行借款净增加额": 810105,
                 "向中央银行借款净减少额": 810229,
                 "向其他金融机构拆入资金净减少额": 810231,
@@ -579,6 +610,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # their section context rather than the standard industrial chart.
             bank_items = {
                 "营业收入": 41,
+                # Broker statements may label the total operating expense
+                # section this way. Keep it on the expense subtotal instead
+                # of allowing the fuzzy matcher to confuse it with
+                # non-operating expenses (53).
+                "营业总支出": 42,
                 "利息净收入": 4103,
                 "利息收入": 410301,
                 "息收入": 410301,
@@ -595,6 +631,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "营业支出": 42,
                 "业务及管理费": 4221,
                 "信用减值损失": 4229,
+                "其他资产减值损失": 4227,
                 "其他业务成本": 4201,
             }
             if label in bank_items:

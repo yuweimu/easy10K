@@ -26,6 +26,7 @@ from exported_markdown import exported_markdown_paths
 from ratio_analysis import ratio_rows
 from report_renderer import render_report
 from report_sources import locate_source, render_page
+from suggest.stock_suggest import SearchEngine as StockSearchEngine
 
 # 1. Initialize the FastAPI application
 app = FastAPI()
@@ -33,6 +34,10 @@ logger = logging.getLogger(__name__)
 line_item_chart = LineItemChart()
 REPORTS_DIR = Path(__file__).resolve().parent / "preprocessed"
 PROJECT_DIR = Path(__file__).resolve().parent
+stock_search_engine = StockSearchEngine(
+    PROJECT_DIR / "suggest" / "stock_list.txt",
+    PROJECT_DIR / "suggest" / "pinyin_dict.txt",
+)
 VALUEPAPER_MARK = (PROJECT_DIR / "report_view" / "valuepaper.svg").read_text(encoding="utf-8").strip()
 VALUEPAPER_FAVICON = "data:image/svg+xml," + quote(VALUEPAPER_MARK, safe="")
 PUBLIC_STYLES = (PROJECT_DIR / "report_view" / "public.css").read_text(encoding="utf-8")
@@ -69,6 +74,23 @@ class ReportStageUpdate(BaseModel):
 
 class StockEnrollmentUpdate(BaseModel):
     enrollment: StockEnrollment
+
+
+@app.get("/stock-search")
+def search_stocks(
+    text: str = Query(default="", max_length=128),
+    count: int = Query(default=8, ge=1, le=100),
+    recent: str = Query(default="", max_length=128),
+) -> dict:
+    """Search the checked-in stock snapshot for the public stock search bar."""
+    if not text.strip() and recent:
+        recent_codes = tuple(
+            code for code in recent.split(",") if re.fullmatch(r"\d{6}", code)
+        )
+        stocks = stock_search_engine.recent(recent_codes, count=count)
+    else:
+        stocks = stock_search_engine.search(text, count=count)
+    return {"stocks": [stock.output() for stock in stocks]}
 
 
 @app.patch("/stock-metadata/{stock_code}/enrollment")
@@ -148,22 +170,36 @@ def export_report_markdown(pdf_hash: str) -> dict:
     if not result["items"]:
         raise HTTPException(status_code=404, detail="Report not found")
     report = result["items"][0]
-    if not str(report.get("digestion_stage") or "").endswith("Err"):
-        raise HTTPException(status_code=409, detail="Markdown export is available only for error stages")
     paths = exported_markdown_paths(report.get("stock_code"), report.get("reporting_date"), pdf_hash)
     if paths is None:
         raise HTTPException(status_code=400, detail="Report needs a valid stock code and reporting date")
     contents = {"balance_sheet": report.get("balance_sheet"),
                 "income_statement": report.get("income_statement"),
                 "cash_flow_statement": report.get("cash_flow_statement")}
+    created_paths: list[Path] = []
+    skipped_paths: list[Path] = []
     try:
         next(iter(paths.values())).parent.mkdir(parents=True, exist_ok=True)
         for statement, path in paths.items():
-            path.write_text(contents[statement] or "", encoding="utf-8")
+            # Exclusive creation prevents a concurrent export from clobbering an
+            # existing file, even if it appears during this export.
+            try:
+                with path.open("x", encoding="utf-8") as markdown_file:
+                    created_paths.append(path)
+                    markdown_file.write(contents[statement] or "")
+            except FileExistsError:
+                skipped_paths.append(path)
     except OSError as exc:
+        for path in created_paths:
+            path.unlink(missing_ok=True)
         logger.warning("Unable to export statement Markdown", exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to write statement Markdown files") from exc
-    return {"md_exported": True, "files": [str(path.relative_to(PROJECT_DIR)) for path in paths.values()]}
+    return {
+        "md_exported": True,
+        "files": [str(path.relative_to(PROJECT_DIR)) for path in paths.values()],
+        "created": [str(path.relative_to(PROJECT_DIR)) for path in created_paths],
+        "skipped": [str(path.relative_to(PROJECT_DIR)) for path in skipped_paths],
+    }
 
 
 @app.get("/report-digestion/file")
@@ -800,12 +836,11 @@ def _add_missing_balance_sheet_subtotals(items: list[dict]) -> list[dict]:
     return calculated
 
 
-def _public_header(language: str, page_url: str, directory: dict[str, str]) -> str:
+def _public_header(language: str, page_url: str) -> str:
     def t(zh: str, en: str) -> str:
         return en if language == "en" else zh
 
     home = f"/?lang={language}"
-    directory_json = json.dumps(directory, ensure_ascii=False).replace("<", "\\u003c")
     search_label = t("股票代码或公司名称", "Stock code or company name")
     return f"""<header class="site-header"><div class="site-header-inner">
       <a class="site-brand" href="{home}" aria-label="{t('ValuePaper 首页', 'ValuePaper home')}">{VALUEPAPER_MARK}ValuePaper</a>
@@ -820,7 +855,6 @@ def _public_header(language: str, page_url: str, directory: dict[str, str]) -> s
         <a href="{page_url}?lang=zh" lang="zh-CN" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>
       </nav>
     </div></header>
-    <script type="application/json" id="stock-search-directory">{directory_json}</script>
     <script>{PUBLIC_SEARCH_SCRIPT}</script>"""
 
 
@@ -994,7 +1028,7 @@ def get_public_statement_page(
   </style>
 </head>
 <body>
-  {_public_header(language, page_url, _load_public_stock_directory() or stock_directory)}
+  {_public_header(language, page_url)}
   <main>
     {stock_navigation}
     <header class="report-heading">
@@ -2206,7 +2240,7 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
   </style>
 </head>
 <body>
-  {_public_header(language, "/", stock_directory)}
+  {_public_header(language, "/")}
   <main class="home-shell">
     <section class="lookup" aria-labelledby="desk-title">
       <div><h1 id="desk-title">{t('企业财报研究台', 'Company financial research')}</h1>

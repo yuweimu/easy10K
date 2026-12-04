@@ -67,11 +67,17 @@ BANK_LAYOUT_MARKERS = (
     "现金及存放中央银行款项", "存放同业款项", "贵金属",
     "同业及其他金融机构存放款项", "吸收存款",
 )
+SECURITIES_LAYOUT_MARKERS = (
+    "融出资金", "存出保证金", "代理买卖证券款", "应付短期融资款",
+)
 
 
 def is_bank_balance_sheet(markdown: str) -> bool:
     compact = clean_cell(markdown)
-    return sum(marker in compact for marker in BANK_LAYOUT_MARKERS) >= 2
+    return (
+        sum(marker in compact for marker in BANK_LAYOUT_MARKERS) >= 2
+        or sum(marker in compact for marker in SECURITIES_LAYOUT_MARKERS) >= 2
+    )
 
 
 def clean_cell(text: str) -> str:
@@ -340,6 +346,8 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
                 "current": 210146,
                 "noncurrent": 210221,
             }.get(liability_section)
+            if bank_layout and provision_item_id is None:
+                provision_item_id = 210146
             item = (chart._items_by_id.get(provision_item_id)
                     if provision_item_id is not None else None)
         elif label == "衍生金融负债":
@@ -347,6 +355,8 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
                 "current": 210109,
                 "noncurrent": 210202,
             }.get(liability_section)
+            if bank_layout and derivative_liability_id is None:
+                derivative_liability_id = 210202
             item = (chart._items_by_id.get(derivative_liability_id)
                     if derivative_liability_id is not None else None)
         elif label == "应付债券":
@@ -354,6 +364,8 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
                 "current": 210106,
                 "noncurrent": 210203,
             }.get(liability_section)
+            if bank_layout and bonds_payable_id is None:
+                bonds_payable_id = 210203
             item = (chart._items_by_id.get(bonds_payable_id)
                     if bonds_payable_id is not None else None)
         if label == "其他权益工具":

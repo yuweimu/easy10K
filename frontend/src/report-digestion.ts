@@ -376,43 +376,41 @@ function render(items: Report[]): void {
     const digestionReports = cell(null);
     digestionReports.className = "digestion-content";
     const alreadyExported = report.md_exported === "true";
-    if (report.digestion_stage.endsWith("Err") || alreadyExported) {
-      const exportButton = document.createElement("button");
-      exportButton.type = "button";
-      exportButton.className = "md-export-button";
-      exportButton.textContent = alreadyExported ? "md exported" : "export md";
-      exportButton.disabled = alreadyExported;
-      if (alreadyExported) exportButton.classList.add("md-exported");
-      exportButton.setAttribute("aria-label", `Export extracted Markdown for ${report.pdf_hash}`);
-      const exportFeedback = document.createElement("span");
-      exportFeedback.className = "md-export-feedback";
-      exportFeedback.setAttribute("role", "status");
-      exportButton.addEventListener("click", async () => {
-        exportButton.disabled = true;
-        exportFeedback.textContent = "Exporting…";
-        try {
-          const response = await fetch(
-            `/api/report-digestion/${encodeURIComponent(report.pdf_hash)}/export-md`,
-            { method: "POST" },
-          );
-          if (!response.ok) {
-            const body = await response.json().catch(() => ({})) as { detail?: string };
-            throw new Error(body.detail || `Unable to export Markdown (HTTP ${response.status}).`);
-          }
-          report.md_exported = "true";
-          exportButton.textContent = "md exported";
-          exportButton.classList.add("md-exported");
-          exportFeedback.textContent = "";
-        } catch (reason) {
-          exportFeedback.textContent = reason instanceof Error ? reason.message : "Unable to export Markdown.";
-          exportButton.disabled = false;
+    const exportButton = document.createElement("button");
+    exportButton.type = "button";
+    exportButton.className = "md-export-button";
+    exportButton.textContent = alreadyExported ? "md exported" : "export md";
+    exportButton.disabled = alreadyExported;
+    if (alreadyExported) exportButton.classList.add("md-exported");
+    exportButton.setAttribute("aria-label", `Export extracted Markdown for ${report.pdf_hash}`);
+    const exportFeedback = document.createElement("span");
+    exportFeedback.className = "md-export-feedback";
+    exportFeedback.setAttribute("role", "status");
+    exportButton.addEventListener("click", async () => {
+      exportButton.disabled = true;
+      exportFeedback.textContent = "Exporting…";
+      try {
+        const response = await fetch(
+          `/api/report-digestion/${encodeURIComponent(report.pdf_hash)}/export-md`,
+          { method: "POST" },
+        );
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({})) as { detail?: string };
+          throw new Error(body.detail || `Unable to export Markdown (HTTP ${response.status}).`);
         }
-      });
-      const exportControl = document.createElement("div");
-      exportControl.className = "md-export-control";
-      exportControl.append(exportButton, exportFeedback);
-      digestionReports.append(exportControl);
-    }
+        report.md_exported = "true";
+        exportButton.textContent = "md exported";
+        exportButton.classList.add("md-exported");
+        exportFeedback.textContent = "";
+      } catch (reason) {
+        exportFeedback.textContent = reason instanceof Error ? reason.message : "Unable to export Markdown.";
+        exportButton.disabled = false;
+      }
+    });
+    const exportControl = document.createElement("div");
+    exportControl.className = "md-export-control";
+    exportControl.append(exportButton, exportFeedback);
+    digestionReports.append(exportControl);
     for (const [value, title] of [
       [report.bs_digestion_report, "Balance sheet"],
       [report.is_digestion_report, "Income statement"],
