@@ -12,12 +12,12 @@
   const empty = root.querySelector('.home-trend-empty');
   const cards = [
     { key: 'revenue', growth: 'revenue_growth_pct', title: t('营业收入', 'Revenue'), statement: 'income-statement',
-      series: [{ key: 'revenue', label: t('营业收入', 'Revenue'), color: '#6854ad' }] },
+      series: [{ key: 'revenue', label: t('营业收入', 'Revenue'), color: 'var(--accent)' }] },
     { key: 'net_profit', growth: 'net_profit_growth_pct', title: t('净利润', 'Net profit'), statement: 'income-statement',
-      series: [{ key: 'net_profit', label: t('净利润', 'Net profit'), color: '#326fa3' }] },
+      series: [{ key: 'net_profit', label: t('净利润', 'Net profit'), color: 'var(--accent)' }] },
     { key: 'free_cash_flow', growth: 'free_cash_flow_growth_pct', title: t('自由现金流', 'Free cash flow'), statement: 'cash-flow-statement',
-      series: [{ key: 'operating_cash_flow', label: t('经营现金流', 'Operating cash flow'), color: '#8ca8c4' },
-               { key: 'free_cash_flow', label: t('自由现金流', 'Free cash flow'), color: '#197b66' }] },
+      series: [{ key: 'operating_cash_flow', label: t('经营现金流', 'Operating cash flow'), color: 'var(--chart-secondary)' },
+               { key: 'free_cash_flow', label: t('自由现金流', 'Free cash flow'), color: 'var(--accent)' }] },
   ];
   let currentCompany = null;
   let canSwitch = initial.can_switch === true;
@@ -91,9 +91,9 @@
     for (let tick = axisMin; tick <= axisMax + step / 10; tick += step) {
       const position = y(tick);
       svg.append(svgNode('line', { x1: left, y1: position, x2: width - right, y2: position,
-        stroke: Math.abs(tick) < step / 10 ? '#b9c2d2' : '#e8ebf2', 'stroke-width': 1 }));
+        class: Math.abs(tick) < step / 10 ? 'trend-axis' : 'trend-grid' }));
       svg.append(svgNode('text', { x: left - 8, y: position + 4, 'text-anchor': 'end',
-        fill: '#515c70', 'font-size': 11 }, formatAmount(tick.toFixed(8)).replace(/\.00$/, '')));
+        'font-size': 11 }, formatAmount(tick.toFixed(8)).replace(/\.00$/, '')));
     }
 
     const groupWidth = plotWidth / reports.length;
@@ -106,7 +106,7 @@
       const lastIndex = reports.length - 1;
       if (index === 0 || index === lastIndex || (index % labelStep === 0 && lastIndex - index >= labelStep)) {
         svg.append(svgNode('text', { x: center, y: height - 11, 'text-anchor': 'middle',
-          fill: '#515c70', 'font-size': 11 }, report.reporting_date.slice(shortYears ? 2 : 0, 4)));
+          'font-size': 11 }, report.reporting_date.slice(shortYears ? 2 : 0, 4)));
       }
       config.series.forEach((series, seriesIndex) => {
         const raw = report[series.key];
@@ -114,7 +114,7 @@
         const x = center + (seriesIndex - (config.series.length - 1) / 2) * (barWidth + 3) - barWidth / 2;
         if (value === null) {
           svg.append(svgNode('text', { x: x + barWidth / 2, y: y(0) - 6,
-            'text-anchor': 'middle', fill: '#596579', 'font-size': 11 }, '—'));
+            'text-anchor': 'middle', 'font-size': 11 }, '—'));
           return;
         }
         const year = report.reporting_date.slice(0, 4);

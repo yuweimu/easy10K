@@ -157,6 +157,7 @@
 31|所有者权益|Owners’ Equity
 31|所有者权益（或股东权益）|Owners’ Equity (or Shareholders’ Equity)
 	3110|归属于母公司股东权益合计|Total Equity Attributable to Shareholders of the Parent
+	3110|归属于本公司股东权益合计|Total Equity Attributable to Shareholders of the Parent
 	3110|归属于母公司股东的权益|Equity Attributable to Shareholders of the Parent
 	3110|归属于母公司所有者权益合计|Total Equity Attributable to Owners of the Parent
 	3110|归属于母公司所有者权益（或股东权益）合计|Total Equity Attributable to Owners of the Parent (or Shareholders)
@@ -231,14 +232,26 @@
 43|其他收益|Other Income
 44|投资收益|Investment Income
 	4401|对联营企业和合营企业的投资收益|Investment Income from Associates and Joint Ventures
+	4401|对合营企业和联营企业的投资收益|Investment Income from Associates and Joint Ventures
+	4401|对合营企业的投资收益|Investment Income from Joint Ventures
+	4401|对联营企业的投资收益|Investment Income from Associates Ventures
 	4403|以摊余成本计量的金融资产终止确认收益|Gains on Derecognition of Financial Assets Measured at Amortized Cost
 	4403|摊余成本计量的金融资产终止确认收益|Gains on Derecognition of Financial Assets Measured at Amortized Cost
 	4403|以摊余成本计量的金融资产终止确认损失|Losses on Derecognition of Financial Assets Measured at Amortized Cost
+45|汇兑损益|Foreign Exchange Gains
 45|汇兑收益|Foreign Exchange Gains
 46|净敞口套期收益|Net Exposure Hedging Gains
+47|公允价值变动损益|Gains from Changes in Fair Value
 47|公允价值变动收益|Gains from Changes in Fair Value
+47|公允价值变动（损失）收益|Gains from Changes in Fair Value
+48|信用减值损益|Credit Impairment Losses
 48|信用减值损失|Credit Impairment Losses
+48|信用减值利得|Credit Impairment Losses
+48|信用减值利得(损失)|Credit Impairment Losses
+49|资产减值损益|Asset Impairment Losses
 49|资产减值损失|Asset Impairment Losses
+49|资产减值利得|Asset Impairment Losses
+49|资产减值利得(损失)|Asset Impairment Losses
 50|资产处置收益|Gains on Disposal of Assets
 51|营业利润|Operating Profit
 52|营业外收入|Non-operating Income
@@ -258,7 +271,10 @@
 		560203|少数股东损益（净亏损以“-”号填列）|Net Profit Attributable to Non-controlling Interests
 
 57|其他综合收益的税后净额|Other Comprehensive Income, Net of Tax
+57|其他综合（损失）收益的税后净额|Other Comprehensive Income, Net of Tax
 	5701|归属母公司所有者的其他综合收益的税后净额|Other Comprehensive Income Attributable to Owners of the Parent, Net of Tax
+	5701|归属母公司所有者的其他综合收益的税后净额合计|Other Comprehensive Income Attributable to Owners of the Parent, Net of Tax
+	5701|归属于母公司股东的其他综合（损失）收益的税后净额|Other Comprehensive Income Attributable to Owners of the Parent, Net of Tax
 		570101|不能重分类进损益的其他综合收益|Other Comprehensive Income That Will Not Be Reclassified to Profit or Loss
 		570101|以后不能重分类进损益的其他综合收益|Other Comprehensive Income That Will Not Be Reclassified to Profit or Loss
 			57010101|重新计量设定受益计划变动额|Remeasurements of Defined Benefit Plans
@@ -272,6 +288,7 @@
 			57010109|所得税|Income Tax Effect
 			57010199|其他|Other
 		570103|将重分类进损益的其他综合收益|Other Comprehensive Income That May Be Reclassified to Profit or Loss
+		570103|将重分类进损益的其他综合（损失）收益|Other Comprehensive Income That May Be Reclassified to Profit or Loss
 		570103|以后将重分类进损益的其他综合收益|Other Comprehensive Income That May Be Reclassified to Profit or Loss
 			57010301|权益法下可转损益的其他综合收益|Share of Other Comprehensive Income of Equity-accounted Investees That May Be Reclassified to Profit or Loss
 			57010301|权益法下在被投资单位以后将重分类进损益的其他综合收益中享有的份额|Share of Other Comprehensive Income of Equity-accounted Investees That May Be Reclassified to Profit or Loss
@@ -292,14 +309,19 @@
 			57010317|境外经营净投资套期储备|Net Investment Hedge Reserve of Foreign Operations
 			57010319|其他流动资产公允价值变动|Changes in Fair Value of Other Current Assets
 			57010321|其他流动资产信用减值准备|Credit Impairment Allowances for Other Current Assets
+			57010323|以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动|Changes in Fair Value of Financial Assets Measured at Fair Value through Other Comprehensive Income
+			57010323|分类为以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动|Changes in Fair Value of Financial Assets Measured at Fair Value through Other Comprehensive Income
+			57010323|以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动损益|Changes in Fair Value Gains/Losses of Financial Assets Measured at Fair Value through Other Comprehensive Income
 			57010399|其他|Other
 	5703|归属于少数股东的其他综合收益的税后净额|Other Comprehensive Income Attributable to Non-controlling Interests, Net of Tax
 
 58|综合收益总额|Total Comprehensive Income
 	5801|归属于母公司所有者的综合收益总额|Total Comprehensive Income Attributable to Owners of the Parent
 	5803|归属于少数股东的综合收益总额|Total Comprehensive Income Attributable to Non-controlling Interests
+	5803|归属于少数股东的综合收益（损失）总额|Total Comprehensive Income Attributable to Non-controlling Interests
 
 59|每股收益|Earnings per Share
+59|基本及稀释每股收益|Earnings per Share
 	5901|基本每股收益|Basic Earnings per Share
 	5901|基本每股收益注|Basic Earnings per Share
 	5903|稀释每股收益|Diluted Earnings per Share
@@ -307,6 +329,7 @@
 
 
 81|经营活动产生的现金流量净额|Net Cash from Operating Activities
+81|经营活动产生（使用）的现金流量净额|Net Cash from Operating Activities
 	8101|经营活动现金流入小计|Total Cash Inflows from Operating Activities
 		810101|销售商品、提供劳务收到的现金|Cash Received from Sales of Goods and Rendering of Services
 		810103|客户存款和同业存放款项净增加额|Net Increase in Customer Deposits and Deposits from Other Banks
@@ -318,6 +341,7 @@
 		810113|保户储金及投资款净增加额|Net Increase in Policyholder Deposits and Investment Funds
 		810115|收取利息、手续费及佣金的现金|Cash Received from Interest, Fees and Commissions
 		810117|拆入资金净增加额|Net Increase in Funds Borrowed
+		810137|租赁保证金、预付租金净增加额|Net Increase in Lease Deposits and Rent Advances Received
 		810119|回购业务资金净增加额|Net Increase in Funds from Repurchase Transactions
 		810121|代理买卖证券收到的现金净额|Net Cash Received from Securities Brokerage Transactions
 		810123|收到的税费返还|Tax Refunds Received
@@ -352,6 +376,7 @@
 		810227|为交易目的而持有的金融资产净增加额|Net Increase in Financial Assets Held for Trading
 		810229|向中央银行借款净减少额|Net Decrease in Borrowings from the Central Bank
 		810231|向其他金融机构拆入资金净减少额|Net Decrease in Borrowings from Other Financial Institutions
+		810233|客户租赁款净增加额|Net Increase in Lease Receivables from Customers
 
 82|投资活动产生的现金流量净额|Net Cash from Investing Activities
 	8201|投资活动现金流入小计|Total Cash Inflows from Investing Activities
@@ -374,10 +399,14 @@
 		820205|质押贷款净增加额|Net Increase in Pledged Loans
 		820207|取得子公司及其他营业单位支付的现金净额|Net Cash Paid to Acquire Subsidiaries and Other Business Units
 		820207|取得及处置子公司及其他经营单位支付的现金净额|Net Cash Paid to Acquire Subsidiaries and Other Business Units
+		820207|处置子公司及其他业务单位支付的现金净额|Net Cash Paid to Acquire Subsidiaries and Other Business Units
 		820209|支付其他与投资活动有关的现金|Other Cash Paid Relating to Investing Activities
 		820209|三个月以上到期的未做抵押/质押且未被限制使用的定期存款的增加|Increase in Unpledged and Unrestricted Term Deposits Maturing After Three Months
 
 83|筹资活动产生的现金流量净额|Net Cash from Financing Activities
+83|筹资活动（使用）产生的现金流量净额|Net Cash from Financing Activities
+83|筹资活动产生（使用）的现金流量净额|Net Cash from Financing Activities
+
 	8301|筹资活动现金流入小计|Total Cash Inflows from Financing Activities
 		830101|吸收投资收到的现金|Cash Received from Capital Contributions
 			83010103|发行债券收到的现金|Cash Received from Issuance of Bonds
@@ -392,6 +421,7 @@
 		830108|其他权益工具持有者投入的现金|Cash Received from Holders of Other Equity Instruments
 	8302|筹资活动现金流出小计|Total Cash Outflows from Financing Activities
 		830201|偿还债务支付的现金|Cash Paid for Repayment of Debt
+		830201|偿还借款支付的现金|Cash Paid for Repayment of Debt
 		830203|分配股利、利润或偿付利息支付的现金|Cash Paid for Dividends, Profit Distributions and Interest
 			83020301|子公司支付给少数股东的股利、利润|Dividends and Profits Paid by Subsidiaries to Non-controlling Shareholders
 			83020301|其中：子公司支付给少数股东的股利、利润|Dividends and Profits Paid by Subsidiaries to Non-controlling Shareholders

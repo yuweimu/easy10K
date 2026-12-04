@@ -28,7 +28,7 @@ from item_ids import (
     TREASURY_STOCK_ID, UNMAPPED_ITEM_ID,
 )
 from line_item_storage import LineItemStorage
-from statement_parsing import split_cells
+from statement_parsing import AMOUNT_UNIT_PATTERN, split_cells
 
 
 REQUIRED_IDS = (ASSETS_ID, CURRENT_ASSETS_ID, CASH_ID, OTHER_RECEIVABLES_ID,
@@ -138,19 +138,23 @@ def check_report_metadata(row: dict, result: dict) -> tuple[str, int | None]:
             date.fromisoformat(str(row["reporting_date"]))
         except ValueError:
             issues.append("Invalid reporting_date")
-    compact = clean_cell(markdown)
-    unit_pattern = (
-        r"(?:金额)?单位(?:[：:]?(?:均为|为))?[：:（(]?(?:人民币)?"
-        r"(百万元|亿元|万元|千元|元)"
-    )
-    units = set(re.findall(unit_pattern, compact))
+    def caption_units(statement_markdown: str) -> set[str]:
+        # Only read the statement caption. Per-share rows in an income
+        # statement can say ``人民币元`` and must not conflict with the
+        # statement-wide unit (for example, ``人民币百万元``).
+        caption_lines = []
+        for line in statement_markdown.splitlines():
+            if line.lstrip().startswith("|"):
+                break
+            caption_lines.append(line)
+        return set(AMOUNT_UNIT_PATTERN.findall(clean_cell("\n".join(caption_lines))))
+
+    units = caption_units(markdown)
     # Income and cash-flow statements sometimes omit their unit even though
     # the balance sheet gives it. Reuse that unit only when this statement
     # has no unit caption of its own.
     if not units and row.get("fallback_balance_sheet"):
-        fallback_units = set(re.findall(
-            unit_pattern, clean_cell(row["fallback_balance_sheet"])
-        ))
+        fallback_units = caption_units(row["fallback_balance_sheet"])
         if len(fallback_units) == 1:
             units = fallback_units
     multiplier = UNITS[next(iter(units))] if len(units) == 1 else None

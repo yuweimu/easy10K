@@ -35,6 +35,8 @@ REPORTS_DIR = Path(__file__).resolve().parent / "preprocessed"
 PROJECT_DIR = Path(__file__).resolve().parent
 VALUEPAPER_MARK = (PROJECT_DIR / "report_view" / "valuepaper.svg").read_text(encoding="utf-8").strip()
 VALUEPAPER_FAVICON = "data:image/svg+xml," + quote(VALUEPAPER_MARK, safe="")
+PUBLIC_STYLES = (PROJECT_DIR / "report_view" / "public.css").read_text(encoding="utf-8")
+PUBLIC_SEARCH_SCRIPT = (PROJECT_DIR / "report_view" / "public-search.js").read_text(encoding="utf-8")
 STATEMENT_STYLES = (PROJECT_DIR / "report_view" / "statement.css").read_text(encoding="utf-8")
 HOME_STYLES = (PROJECT_DIR / "report_view" / "home.css").read_text(encoding="utf-8")
 HOME_TREND_STYLES = (PROJECT_DIR / "report_view" / "home-trends.css").read_text(encoding="utf-8")
@@ -798,6 +800,30 @@ def _add_missing_balance_sheet_subtotals(items: list[dict]) -> list[dict]:
     return calculated
 
 
+def _public_header(language: str, page_url: str, directory: dict[str, str]) -> str:
+    def t(zh: str, en: str) -> str:
+        return en if language == "en" else zh
+
+    home = f"/?lang={language}"
+    directory_json = json.dumps(directory, ensure_ascii=False).replace("<", "\\u003c")
+    search_label = t("股票代码或公司名称", "Stock code or company name")
+    return f"""<header class="site-header"><div class="site-header-inner">
+      <a class="site-brand" href="{home}" aria-label="{t('ValuePaper 首页', 'ValuePaper home')}">{VALUEPAPER_MARK}ValuePaper</a>
+      <form class="stock-search" id="stock-search" role="search">
+        <input type="search" role="combobox" aria-autocomplete="list" aria-label="{search_label}" placeholder="{search_label}"
+               aria-controls="stock-search-suggestions" aria-expanded="false" autocomplete="off" required>
+        <button type="submit" aria-label="{t('搜索', 'Search')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5" stroke-linecap="round"/></svg></button>
+        <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" aria-label="{t('公司', 'Companies')}" hidden></div>
+      </form>
+      <nav class="site-languages" aria-label="{t('语言', 'Language')}">
+        <a href="{page_url}?lang=en" lang="en" aria-current="{'page' if language == 'en' else 'false'}">EN</a>
+        <a href="{page_url}?lang=zh" lang="zh-CN" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>
+      </nav>
+    </div></header>
+    <script type="application/json" id="stock-search-directory">{directory_json}</script>
+    <script>{PUBLIC_SEARCH_SCRIPT}</script>"""
+
+
 @app.get("/stocks/{stock_code}/{statement_slug}", response_class=HTMLResponse)
 def get_public_statement_page(
     stock_code: str,
@@ -851,18 +877,11 @@ def get_public_statement_page(
         if language == "zh" else
         f"{title_en} and reporting-period data for {stock_name} ({stock_code})."
     )
-    title = f"{stock_name} ({stock_code}) {localized_title} | Easy10K"
+    title = f"{stock_name} ({stock_code}) {localized_title} | ValuePaper"
     description = localized_description
     table_item_label = "项目" if language == "zh" else "Financial item"
-    language_label = "语言" if language == "zh" else "Language"
-    home_label = "首页" if language == "zh" else "Dashboard"
     amount_unit_label = "金额单位" if language == "zh" else "Amount unit"
     show_decimals_label = "显示小数" if language == "zh" else "Show decimals"
-    stock_search_options = "".join(
-        f'<button type="button" class="stock-suggestion" role="option" data-stock-code="{escape(str(entry.get("stock_code") or ""), quote=True)}" data-stock-name="{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""), quote=True)}"><span>{escape(str(entry.get("stock_code") or ""))}</span><span>{escape(str(entry.get("stock_name") or entry.get("stock_code") or ""))}</span></button>'
-        for entry in available_stocks
-        if re.fullmatch(r"\d{6}", str(entry.get("stock_code") or ""))
-    )
     stock_directory = {
         str(entry.get("stock_code")): str(entry.get("stock_name") or entry.get("stock_code"))
         for entry in available_stocks
@@ -970,39 +989,18 @@ def get_public_statement_page(
   <script type="application/ld+json">{structured_data}</script>
   <style>
     :root {{ --label-width: {item_name_column_width}px; }}
+    {PUBLIC_STYLES}
     {STATEMENT_STYLES}
   </style>
 </head>
 <body>
-  <header class="masthead"><div class="masthead-inner">
-      <div class="brand-line">
-        <span class="brand-icon" aria-hidden="true">{VALUEPAPER_MARK}</span>
-        <div class="site-logo" aria-label="ValuePaper 上市公司财报助手"><strong>ValuePaper</strong><span>{"财报数据助手" if language == "zh" else "Financial statements"}</span></div>
-      </div>
-      <div class="page-tools">
-        <a class="home-link" href="/?lang={language}" aria-label="{escape(home_label)}">⌂ {escape(home_label)}</a>
-        <nav class="language-switcher" aria-label="{escape(language_label)}">
-            <div class="language-toggle">
-            <a class="{'active' if language == 'en' else ''}" href="{page_url}?lang=en" lang="en" aria-current="{'page' if language == 'en' else 'false'}">EN</a>
-            <a class="{'active' if language == 'zh' else ''}" href="{page_url}?lang=zh" lang="zh-CN" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>
-            </div>
-        </nav>
-      </div>
-
-  </div></header>
+  {_public_header(language, page_url, _load_public_stock_directory() or stock_directory)}
   <main>
     {stock_navigation}
     <header class="report-heading">
       <div>
         <h1>{escape(stock_name)} <span class="heading-stock-code">({escape(stock_code)})</span> {escape(localized_title)}</h1>
       </div>
-      <form class="stock-search report-stock-search" id="stock-search" role="search">
-        <input id="stock-search-code" name="stock_code" type="search" autocomplete="off" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" placeholder="{'输入股票代码，切换公司' if language == 'zh' else 'Search by stock code'}" aria-label="{'搜索股票代码' if language == 'zh' else 'Search stock code'}" aria-controls="stock-search-suggestions" aria-expanded="false" required>
-        <button type="submit" aria-label="{'搜索' if language == 'zh' else 'Search'}" title="{'搜索' if language == 'zh' else 'Search'}">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </button>
-        <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" hidden>{stock_search_options}</div>
-      </form>
     </header>
   <div class="statement-navigation">
     <nav class="statement-tabs" aria-label="{escape(statement_tabs_label)}">{statement_tab_links}</nav>
@@ -1109,44 +1107,6 @@ def get_public_statement_page(
   const recentCompanies = document.querySelector('.recent-companies');
   renderRecentStocks(recentCompanies.querySelector('.recent-links'), recentStocks.slice(1));
   recentCompanies.hidden = recentStocks.length <= 1;
-  const stockSearch = document.getElementById('stock-search');
-  const stockSearchCode = document.getElementById('stock-search-code');
-  const stockSuggestions = document.getElementById('stock-search-suggestions');
-  const stockSuggestionButtons = Array.from(stockSuggestions.querySelectorAll('.stock-suggestion'));
-  function renderStockSuggestions() {{
-    const query = stockSearchCode.value.trim().toLowerCase();
-    let visible = 0;
-    stockSuggestionButtons.forEach((suggestion) => {{
-      const matches = !query || suggestion.dataset.stockCode.includes(query) || suggestion.dataset.stockName.toLowerCase().includes(query);
-      suggestion.hidden = !matches;
-      if (matches) visible += 1;
-    }});
-    stockSuggestions.hidden = visible === 0;
-    stockSearchCode.setAttribute('aria-expanded', String(visible > 0));
-  }}
-  stockSearchCode.addEventListener('focus', renderStockSuggestions);
-  stockSearchCode.addEventListener('input', renderStockSuggestions);
-  stockSuggestionButtons.forEach((suggestion) => {{
-    suggestion.addEventListener('click', () => {{
-      const code = suggestion.dataset.stockCode;
-      window.location.href = `/stocks/${{encodeURIComponent(code)}}/balance-sheet?lang={language}`;
-    }});
-  }});
-  document.addEventListener('click', (event) => {{
-    if (!stockSearch.contains(event.target)) {{
-      stockSuggestions.hidden = true;
-      stockSearchCode.setAttribute('aria-expanded', 'false');
-    }}
-  }});
-  stockSearch.addEventListener('submit', (event) => {{
-    event.preventDefault();
-    const code = stockSearchCode.value.trim();
-    if (!/^[0-9]{{6}}$/.test(code)) {{
-      stockSearchCode.reportValidity();
-      return;
-    }}
-    window.location.href = `/stocks/${{encodeURIComponent(code)}}/balance-sheet?lang={language}`;
-  }});
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   function resizeDateColumns() {{
     const table = document.querySelector('.table-wrap table');
@@ -2074,7 +2034,7 @@ def _read_recommended_stocks(path: Path) -> list[dict[str, str]]:
     return list({record["stock_code"]: record for record in _read_stock_snapshot(path)}.values())
 
 
-def _load_home_stock_directory() -> dict[str, str]:
+def _load_public_stock_directory() -> dict[str, str]:
     """Read searchable stock names from disk, with no database fallback."""
     snapshot = PROJECT_DIR / "top-list" / "homepage-stock-directory.txt"
     try:
@@ -2208,8 +2168,7 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
     def t(zh: str, en: str) -> str:
         return en if language == "en" else zh
 
-    stock_directory = _load_home_stock_directory()
-    stock_directory_json = json.dumps(stock_directory, ensure_ascii=False).replace("<", "\\u003c")
+    stock_directory = _load_public_stock_directory()
     recommendation_blocks = _render_recommended_stocks(language)
     trend_stocks = _load_home_trend_stocks()
     home_trend_stocks_json = json.dumps(_home_trend_payload(trend_stocks), ensure_ascii=False).replace("<", "\\u003c")
@@ -2240,34 +2199,18 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
   <link rel="alternate" hreflang="en" href="/?lang=en">
   <link rel="alternate" hreflang="zh-CN" href="/?lang=zh">
   <style>
+    {PUBLIC_STYLES}
     {HOME_TREND_STYLES}
     {HOME_STYLES}
   </style>
 </head>
 <body>
-  <header class="mast"><div class="mast-inner">
-    <a class="identity" href="/?lang={language}" aria-label="{t('ValuePaper 首页', 'ValuePaper home')}">{VALUEPAPER_MARK}<strong>ValuePaper</strong></a>
-    <span class="mast-description">{t('财报研究', 'Financial research')}</span>
-    <nav class="home-section-nav" aria-label="{t('页内导航', 'Page navigation')}"><a href="#home-trends">{t('年度趋势', 'Annual trends')}</a><a href="#screens">{t('财务筛选', 'Financial screens')}</a></nav>
-    <nav class="home-language-switcher" aria-label="{t('语言', 'Language')}">
-      <a href="/?lang=en" lang="en" class="{'active' if language == 'en' else ''}" aria-current="{'page' if language == 'en' else 'false'}">EN</a>
-      <a href="/?lang=zh" lang="zh-CN" class="{'active' if language == 'zh' else ''}" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>
-    </nav>
-  </div></header>
+  {_public_header(language, "/", stock_directory)}
   <main class="home-shell">
     <section class="lookup" aria-labelledby="desk-title">
       <div><h1 id="desk-title">{t('企业财报研究台', 'Company financial research')}</h1>
         <p>{coverage}</p>
       </div>
-      <form class="home-search" id="home-stock-search-form">
-        <select id="report-destination" aria-label="{t('打开报表', 'Choose a statement')}">
-          <option value="balance-sheet">{t('资产负债表', 'Balance sheet')}</option><option value="income-statement">{t('利润表', 'Income statement')}</option>
-          <option value="cash-flow-statement">{t('现金流量表', 'Cash flow statement')}</option><option value="ratio-analysis">{t('财务比率分析', 'Financial ratios')}</option>
-        </select>
-        <div class="query"><input id="home-stock-search" type="search" autocomplete="off" placeholder="{t('股票代码或公司名称', 'Stock code or company name')}" aria-label="{t('搜索股票代码或名称', 'Search by stock code or company name')}" aria-controls="home-stock-suggestions" aria-expanded="false" required>
-        <div class="home-suggestions" id="home-stock-suggestions" hidden></div></div>
-        <button type="submit">{t('查阅', 'Open')} <span aria-hidden="true">→</span></button>
-      </form>
     </section>
     <div class="research-grid">
     <section class="home-trends" id="home-trends" data-random-url="/home-trends/random" aria-label="{t('企业年度财务趋势', 'Annual company financial trends')}">
@@ -2288,7 +2231,7 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
           <p class="home-trend-latest-label" data-latest-label></p>
           <div class="home-trend-latest-value" data-latest-value>—</div>
           <p class="home-trend-change" data-trend-change></p>
-          <div class="home-trend-legend"><span><i style="--series-color: #6854ad"></i>{t('营业收入', 'Revenue')}</span></div>
+          <div class="home-trend-legend"><span><i style="--series-color: var(--accent)"></i>{t('营业收入', 'Revenue')}</span></div>
           <svg class="home-trend-chart" role="img" aria-label="{t('营业收入年度趋势', 'Annual revenue trend')}"></svg>
         </article>
         <article class="home-trend-card" data-trend-card="net_profit">
@@ -2296,7 +2239,7 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
           <p class="home-trend-latest-label" data-latest-label></p>
           <div class="home-trend-latest-value" data-latest-value>—</div>
           <p class="home-trend-change" data-trend-change></p>
-          <div class="home-trend-legend"><span><i style="--series-color: #326fa3"></i>{t('净利润', 'Net profit')}</span></div>
+          <div class="home-trend-legend"><span><i style="--series-color: var(--accent)"></i>{t('净利润', 'Net profit')}</span></div>
           <svg class="home-trend-chart" role="img" aria-label="{t('净利润年度趋势', 'Annual net profit trend')}"></svg>
         </article>
         <article class="home-trend-card" data-trend-card="free_cash_flow">
@@ -2304,7 +2247,7 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
           <p class="home-trend-latest-label" data-latest-label></p>
           <div class="home-trend-latest-value" data-latest-value>—</div>
           <p class="home-trend-change" data-trend-change></p>
-          <div class="home-trend-legend"><span><i style="--series-color: #8ca8c4"></i>{t('经营现金流', 'Operating cash flow')}</span><span><i style="--series-color: #197b66"></i>{t('自由现金流', 'Free cash flow')}</span></div>
+          <div class="home-trend-legend"><span><i style="--series-color: var(--chart-secondary)"></i>{t('经营现金流', 'Operating cash flow')}</span><span><i style="--series-color: var(--accent)"></i>{t('自由现金流', 'Free cash flow')}</span></div>
           <svg class="home-trend-chart" role="img" aria-label="{t('经营与自由现金流年度趋势', 'Annual operating and free cash flow trends')}"></svg>
         </article>
       </div>
@@ -2327,46 +2270,6 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
     </section>
     </div>
   </main>
-  <script>
-    const homeLanguage = '{language}';
-    const stockDirectory = {stock_directory_json};
-    const searchForm = document.getElementById('home-stock-search-form');
-    const searchInput = document.getElementById('home-stock-search');
-    const suggestions = document.getElementById('home-stock-suggestions');
-    function renderSuggestions() {{
-      const query = searchInput.value.trim().toLowerCase();
-      searchInput.setCustomValidity('');
-      suggestions.replaceChildren();
-      Object.entries(stockDirectory).filter(([code, name]) => !query || code.includes(query) || name.toLowerCase().includes(query)).slice(0, 8).forEach(([code, name]) => {{
-        const option = document.createElement('button');
-        option.type = 'button';
-        option.className = 'home-suggestion';
-        const ticker = document.createElement('small');
-        ticker.textContent = code;
-        option.append(document.createTextNode(name), ticker);
-        option.addEventListener('click', () => {{
-          searchInput.value = code;
-          searchForm.requestSubmit();
-        }});
-        suggestions.append(option);
-      }});
-      const open = suggestions.children.length > 0 && document.activeElement === searchInput;
-      suggestions.hidden = !open;
-      searchInput.setAttribute('aria-expanded', String(open));
-    }}
-    searchInput.addEventListener('focus', renderSuggestions);
-    searchInput.addEventListener('input', renderSuggestions);
-    document.addEventListener('click', (event) => {{
-      if (!searchForm.contains(event.target)) {{ suggestions.hidden = true; searchInput.setAttribute('aria-expanded', 'false'); }}
-    }});
-    searchForm.addEventListener('submit', (event) => {{
-      event.preventDefault();
-      const query = searchInput.value.trim();
-      const code = Object.keys(stockDirectory).find((candidate) => candidate === query || stockDirectory[candidate].toLowerCase() === query.toLowerCase());
-      if (code) window.location.href = `/stocks/${{encodeURIComponent(code)}}/${{document.getElementById('report-destination').value}}?lang=${{homeLanguage}}`;
-      else {{ searchInput.setCustomValidity('{t("请输入有效的股票代码或名称", "Enter a valid stock code or company name")}'); searchInput.reportValidity(); }}
-    }});
-  </script>
   <script>{HOME_TREND_SCRIPT}</script>
 </body>
 </html>""")

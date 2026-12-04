@@ -44,6 +44,14 @@ SOURCE_EQUATION_EXCEPTIONS = {
         ("children_sum", COMPREHENSIVE_INCOME_ID),
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
     },
+    # The 2022 Q1 PDF repeats consolidated comprehensive income in the
+    # parent-attribution row and leaves the minority total blank. Parent
+    # profit plus parent OCI is 1,895,794,419.19, exceeding the printed parent
+    # total by 2,052,749.72. Retain the consolidated net-profit-plus-OCI check.
+    "529ac6454b8fbfeda1840f0dfd7e0dbc": {
+        ("children_sum", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
     # This 2025 Q1 source report's parent/minority OCI attributions do not
     # reconcile to its reported ownership-level comprehensive-income totals;
     # the equal and opposite differences preserve the consolidated total.

@@ -13,6 +13,7 @@ from item_ids import (
     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, OTHER_COMPREHENSIVE_INCOME_ID,
     OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID, OTHER_COMPREHENSIVE_TOTAL_ID,
     NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID,
+    NONRECLASSIFIABLE_OCI_FAIR_VALUE_ID, RECLASSIFIABLE_OCI_FAIR_VALUE_ID,
     NET_PROFIT_OWNERSHIP_CURRENT_ID, OPERATING_COST_ID,
     COMPREHENSIVE_INCOME_OWNERS_ID, COMPREHENSIVE_INCOME_NONCONTROLLING_ID,
     INTEREST_INCOME_ID, FINANCE_INCOME_ID,
@@ -105,17 +106,30 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
     def find_item(label, fuzzy=True):
         normalized_label = normalize_label(label)
         matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
+        if (statement == "income_statement" and re.fullmatch(
+                r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
+                matching_label)):
+            # The generic FVOCI caption appears in either OCI group. It can
+            # also be disclosed separately from other debt investments, so
+            # retain its own reclassifiable component when that is its section.
+            item_id = {
+                OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_FAIR_VALUE_ID,
+                OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_FAIR_VALUE_ID,
+            }.get(oci_group)
+            return chart._items_by_id.get(item_id), False, None
         if statement == "cash_flow_statement":
             for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
                 if pattern.fullmatch(matching_label):
                     item = chart._items_by_id.get(item_id)
                     if item is not None:
                         return item, False, 1.0
-        # Tax-effect disclosures also occur outside non-reclassifiable OCI.
-        # Restrict every matching path, including fuzzy matching, to its parent.
+        # Tax effects and generic reclassifiable FVOCI disclosures require
+        # their OCI parent on every matching path, including fuzzy matching.
         eligible_names = [(name, item) for name, item in names.items()
-                          if item.item_id != NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID
-                          or oci_group == OTHER_COMPREHENSIVE_GROUP_CURRENT_ID]
+                          if (item.item_id != NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID
+                              or oci_group == OTHER_COMPREHENSIVE_GROUP_CURRENT_ID)
+                          and (item.item_id != RECLASSIFIABLE_OCI_FAIR_VALUE_ID
+                               or oci_group == OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID)]
         item = next((item for name, item in eligible_names
                      if normalize_label(name) == matching_label), None)
         if item is not None:
@@ -722,6 +736,10 @@ def parse_statement(markdown, chart, statement, reporting_date=None):
                         "存放于金融机构的限制用途资金的净额",
                         "三个月以上到期的未做抵押/质押且未被限制使用的定期存款的增加",
                         "支付其他与投资活动有关的现金",
+                    },
+                    820207: {
+                        "处置子公司及其他业务单位支付的现金净额",
+                        "购买子公司及其他经营单位支付的现金净额",
                     },
                     820109: {
                         "收到已到期于金融机构的定期存款",
