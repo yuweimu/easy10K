@@ -709,8 +709,17 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         if len(cells) <= column:
             state.issues.append(f"Line {number}: missing current amount for {label}")
             continue
+        current_amount_text = statement_amount_text(cells, column, label)
+        if (item_id == 57010303
+                and label == "可供出售金融资产公允价值变动损益"
+                and clean_cell(current_amount_text) in {"不适用", "不适用。"}):
+            # This legacy OCI row can coexist with the current-schema
+            # "其他债权投资公允价值变动" row, both of which map to 57010303.
+            # When the legacy row is explicitly not applicable, it must not
+            # override or conflict with the current-schema amount.
+            continue
         try:
-            amount = parse_amount(statement_amount_text(cells, column, label))
+            amount = parse_amount(current_amount_text)
         except ValueError as error:
             if item_id in (EPS_ID, EPS_DILUTED_ID) and clean_cell(cells[column]) in {"不适用", "不适用。"}:
                 amount = None
@@ -918,7 +927,7 @@ def validate_fuzzy_matches(state, validation_context, equation_builder,
 def check_statement(row, chart, statement, required_ids, equation_builder, *,
                     absolute_tolerance=Decimal("0.01"), relative_tolerance=Decimal("0.0001"),
                     required_numeric_ids=(), required_item_exceptions=(),
-                    source_equation_exceptions=()):
+                    source_equation_exceptions=(), emit_equations=False):
     result = {"pdf_hash": row["pdf_hash"], "statement": statement, "passed": False, "issues": [],
               "checks": [], "unmapped_rows": [], "items": [],
               "tolerance": {"absolute_statement_units": str(absolute_tolerance), "relative": str(relative_tolerance)},
@@ -983,7 +992,7 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
     for equation in equations:
         check = evaluate_equation(equation, state, absolute_tolerance, relative_tolerance)
         result["checks"].append(check)
-        if not check["passed"]:
+        if not check["passed"] or emit_equations:
             expression = " + ".join(f"{sign} × {state.amounts.get(item_id) or 0}({chart._items_by_id[item_id].name}, {item_id})"
                                     for item_id, sign in equation.terms)
             print_equation(
@@ -991,6 +1000,7 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
                 chart._items_by_id[equation.target].name,
                 check["amount"], expression, check["children_sum"],
                 check["difference"], check["tolerance"], check["passed"],
+                show_passed=emit_equations,
             )
         if not check["passed"]:
             result["issues"].append(f"Item {equation.target} ({equation.name}): {check['amount']} differs from {check['children_sum']}"

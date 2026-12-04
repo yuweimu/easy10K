@@ -202,7 +202,9 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
     lines = markdown.splitlines()
     bank_layout = is_bank_balance_sheet(markdown)
     table_width = None
-    asset_section = None
+    # Consolidated balance sheets normally list current assets first, but some
+    # reports omit the section-heading row and begin directly with its items.
+    asset_section = "current"
     liability_section = None
     equity_instruments_context = False
     normalized_chart_labels = sorted(
@@ -295,6 +297,12 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
         if label.startswith("流动资产") and "合计" not in label:
             asset_section = "current"
         elif label.startswith("非流动资产") and "合计" not in label:
+            asset_section = "noncurrent"
+        elif label.startswith("流动资产") and "合计" in label:
+            # Some reports omit the section-heading rows and show only the
+            # current-assets subtotal between the current and non-current
+            # detail. Use that subtotal as the context boundary for ambiguous
+            # labels such as 衍生金融资产.
             asset_section = "noncurrent"
         if label.startswith("流动负债") and "合计" not in label:
             liability_section = "current"
@@ -548,7 +556,8 @@ def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], res
 
 
 def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | None]],
-                        result: dict, absolute_tolerance: Decimal, relative_tolerance: Decimal) -> None:
+                        result: dict, absolute_tolerance: Decimal, relative_tolerance: Decimal,
+                        *, emit_equations: bool = False) -> None:
     """Validate subtotals and print their arithmetic equations."""
     issues, checks = result["issues"], result["checks"]
     amounts = {item_id: amount for item_id, (_, amount) in parsed.items() if amount is not None}
@@ -593,12 +602,47 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
         print_equation(
             row["pdf_hash"], parent_id, parsed[parent_id][0].name,
             parent_amount, expression, total, difference, tolerance, passed,
+            show_passed=emit_equations,
         )
         checks.append({"check": "parent_sum", "item_id": parent_id, "children": sorted(children),
                        "amount": str(parent_amount), "children_sum": str(total),
                        "difference": str(difference), "tolerance": str(tolerance), "passed": passed})
         if not passed:
             issues.append(f"Item {parent_id}: {parent_amount} differs from immediate children sum {total}")
+
+    # Check the balance-sheet identity independently of the asset/liability
+    # subtotal equations: Assets = Liabilities + Equity.
+    identity_ids = (ASSETS_ID, LIABILITIES_ID, EQUITY_ID)
+    missing_ids = [item_id for item_id in identity_ids if item_id not in amounts]
+    if not missing_ids:
+        assets_amount = amounts[ASSETS_ID]
+        total = amounts[LIABILITIES_ID] + amounts[EQUITY_ID]
+        difference = abs(assets_amount - total)
+        tolerance = subtotal_tolerance(
+            assets_amount, total, absolute_tolerance, relative_tolerance)
+        passed = difference <= tolerance
+        expression = (
+            f"{amounts[LIABILITIES_ID]}({parsed[LIABILITIES_ID][0].name}, {LIABILITIES_ID}) + "
+            f"{amounts[EQUITY_ID]}({parsed[EQUITY_ID][0].name}, {EQUITY_ID})"
+        )
+        print_equation(
+            row["pdf_hash"], ASSETS_ID, parsed[ASSETS_ID][0].name,
+            assets_amount, expression, total, difference, tolerance, passed,
+            show_passed=emit_equations,
+        )
+        checks.append({
+            "check": "balance_sheet_equation", "item_id": ASSETS_ID,
+            "children": [LIABILITIES_ID, EQUITY_ID],
+            "coefficients": {str(LIABILITIES_ID): 1, str(EQUITY_ID): 1},
+            "amount": str(assets_amount), "children_sum": str(total),
+            "difference": str(difference), "tolerance": str(tolerance),
+            "missing_item_ids": [], "passed": passed,
+        })
+        if not passed:
+            issues.append(
+                f"Item {ASSETS_ID} (balance_sheet_equation): {assets_amount} "
+                f"differs from liabilities plus equity {total}"
+            )
 
 
 def build_line_items(parsed: dict[int, tuple[LineItem, Decimal | None]], multiplier: int | None) -> list[dict]:
@@ -634,7 +678,8 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
     check_required_items(
         state.items, result, row.get("stock_code"),
         SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()))
-    check_parent_totals(row, state.items, result, absolute_tolerance, relative_tolerance)
+    check_parent_totals(row, state.items, result, absolute_tolerance, relative_tolerance,
+                        emit_equations=emit_equations)
     result["items"] = build_line_items(state.items, multiplier)
     result.pop("_bank_layout", None)
     result["passed"] = not result["issues"]

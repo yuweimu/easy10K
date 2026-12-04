@@ -55,8 +55,8 @@ def _print_result(row: dict, result: dict, storage=None) -> None:
 
 def print_equation(pdf_hash: str, item_id: int, item_name: str,
                    amount, expression: str, total, difference, tolerance,
-                   passed: bool) -> None:
-    if passed:
+                   passed: bool, *, show_passed: bool = False) -> None:
+    if passed and not show_passed:
         return None
     """Print one consistently formatted accounting equation."""
     status = "PASS" if passed else "FAIL"
@@ -77,6 +77,8 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                         help="Process this hash regardless of stage")
     parser.add_argument("--stock_code", help="Process only reports for this stock code")
     parser.add_argument("--retry", action="store_true", help=retry_help)
+    parser.add_argument("--equation", action="store_true",
+                        help="Print every evaluated accounting equation")
     parser.add_argument("--ex", action="store_true",
                         help="Digest externally extracted *_ex Markdown through Ex* stages")
     parser.add_argument("--absolute-tolerance", type=nonnegative_decimal,
@@ -119,6 +121,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                     row, chart,
                     absolute_tolerance=args.absolute_tolerance,
                     relative_tolerance=args.relative_tolerance,
+                    emit_equations=args.equation,
                 )
             except Exception as error:
                 result = {"pdf_hash": row["pdf_hash"], "statement": statement,

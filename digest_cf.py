@@ -130,10 +130,11 @@ def accounting_equations(state, result):
 
 
 def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
-                 relative_tolerance=Decimal("0.00001")):
+                 relative_tolerance=Decimal("0.00001"), emit_equations=False):
     result = check_statement(row, chart, "cash_flow_statement", REQUIRED_IDS, accounting_equations,
                              absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
                              required_numeric_ids=(OPENING_CASH_ID, CLOSING_CASH_ID),
+                             emit_equations=emit_equations,
                              source_equation_exceptions=SOURCE_EQUATION_EXCEPTIONS.get(
                                  row["pdf_hash"], ()))
     return result
