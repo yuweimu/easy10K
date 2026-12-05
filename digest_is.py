@@ -261,10 +261,14 @@ def accounting_equations(state, result):
     # Some reports omit the amount on OCI attribution rows while providing
     # amounts for their children. Derive only missing/blank parents; an
     # explicitly reported amount, including zero, remains authoritative.
-    for parent in (OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID,
-                   OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-                   OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID,
-                   OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID):
+    # Roll up nested OCI groups from the deepest level first. Otherwise an
+    # absent 5701 parent can be filled with zero before its blank 570101/570103
+    # children have themselves been derived from their reported components.
+    for parent in sorted((OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID,
+                          OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
+                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID,
+                          OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+                         key=lambda item_id: len(str(item_id)), reverse=True):
         children = [item_id for item_id in values
                     if str(item_id).startswith(str(parent))
                     and len(str(item_id)) == len(str(parent)) + 2]
@@ -321,9 +325,14 @@ def accounting_equations(state, result):
                 continue
             add("children_sum", parent, [(item_id, 1) for item_id in children])
     revenue = OPERATING_REVENUE_ID if OPERATING_REVENUE_ID in values else OPERATING_REVENUE_DETAIL_ID
+    finance_label = state.labels.get(FINANCE_INCOME_ID, "")
     finance_net_income = (
         FINANCE_INCOME_ID in values
-        and state.labels.get(FINANCE_INCOME_ID) == "财务净收益"
+        and (finance_label == "财务净收益"
+             or (finance_label.startswith("财务费用（收益以")
+                 and "号填列）" in finance_label
+                 and values.get(FINANCE_INCOME_ID) is not None
+                 and values[FINANCE_INCOME_ID] < 0))
     )
     cost_ids = ([OPERATING_COST_ID] if OPERATING_COST_ID in values else [item_id for item_id in values
                 if str(item_id).startswith(str(OPERATING_COST_ID))
@@ -348,9 +357,12 @@ def accounting_equations(state, result):
         result["issues"].append("Missing revenue: expected 营业总收入 or 营业收入")
     if not costs:
         result["issues"].append("Missing operating cost or expense items")
-    bank_income_statement = any(item_id in values for item_id in (410301, 410303, 410701,
-                                                                  410703, 4111, 4113, 4115,
-                                                                  4117, 4119, 4121, 4229))
+    # Blank generic template rows can map to bank-specific IDs. Only treat
+    # the statement as a bank layout when at least one such line has an amount.
+    bank_income_statement = any(values.get(item_id) is not None
+                                for item_id in (410301, 410303, 410701, 410703,
+                                                4111, 4113, 4115, 4117, 4119,
+                                                4121, 4229))
     adjustment_ids = () if bank_income_statement else PROFIT_ADJUSTMENT_IDS
     if credit_impairment_is_cost_child:
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != CREDIT_IMPAIRMENT_ID)
@@ -362,7 +374,10 @@ def accounting_equations(state, result):
     adjustments = [(item_id, state.signs.get(item_id, -1 if item_id in (CREDIT_IMPAIRMENT_ID, ASSET_DISPOSAL_LOSS_ID) else 1))
                    for item_id in adjustment_ids]
     if finance_net_income:
-        adjustments.append((FINANCE_INCOME_ID, 1))
+        # The source's negative amount denotes income, so invert its sign in
+        # the operating-profit equation while preserving the reported amount.
+        adjustments.append((FINANCE_INCOME_ID,
+                            -1 if finance_label.startswith("财务费用（收益以") else 1))
     if (CREDIT_IMPAIRMENT_ID in adjustment_ids and CREDIT_IMPAIRMENT_ID in values
             and values.get(CREDIT_IMPAIRMENT_ID) is not None
             and OPERATING_PROFIT_ID in values and values.get(OPERATING_PROFIT_ID) is not None):

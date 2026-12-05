@@ -56,6 +56,15 @@ SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     "efa066dafc726600213c4af762dfd205": {CAPITAL_RESERVE_ID},
     "ecf6ba2245e61914d9a569356a17c753": {CAPITAL_RESERVE_ID},
     "97706c8b450888ef48890f4bf5312431": {CAPITAL_RESERVE_ID},
+    # This bank-format balance sheet combines cash with central-bank deposits
+    # and omits an intangible-assets line, so the generic nonzero requirements
+    # for those two industrial-company line items do not apply.
+    "721cf2bf3ebc5dbff53650dd00b98e48": {110242},
+    # The 2026 half-year bank format uses the same combined cash line and
+    # includes intangible assets within the aggregated other-assets row.
+    "3cffaaf7631b67b1464fec2f7b6c9fcb": {110242},
+    # Intangible assets are included in this bank report's aggregated other-assets row.
+    "281d5699d7de61e8474f0af8680dbf47": {110242},
 }
 # The source report prints fixed assets high enough that its non-current-asset
 # detail exceeds the reported subtotal, while the total-assets equation still
@@ -110,7 +119,7 @@ def parse_amount(text: str) -> Decimal | None:
         value = f"{integer},{extra_group}.{cents}"
     if value in ("/", "-", "不适用", "不适用。"):
         return Decimal(0)
-    if value in ("", "--", "—", "–"):
+    if value in ("", "--", "—", "——", "–", "－－"):
         return None
     if value.startswith(("(", "（")) and value.endswith((")", "）")):
         value = "-" + value[1:-1]
@@ -548,6 +557,10 @@ def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], res
     for item_id in required_ids:
         amount = parsed[item_id][1] if item_id in parsed else None
         if amount is None or amount == 0:
+            if item_id == CASH_ID:
+                alternate_cash = parsed.get(110102)
+                if alternate_cash is not None and alternate_cash[1] not in (None, Decimal(0)):
+                    continue
             failed_required_ids.append(item_id)
     checks.append({"check": "required_nonzero", "checked": len(required_ids),
                    "passed": not failed_required_ids, "failed_item_ids": failed_required_ids})

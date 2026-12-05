@@ -1039,27 +1039,7 @@ def get_public_statement_page(
   <div class="statement-navigation">
     <nav class="statement-tabs" aria-label="{escape(statement_tabs_label)}">{statement_tab_links}</nav>
     <div class="filter-row">
-      <div class="period-range-controls">
-        <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
-        <div class="coverage">
-          <div class="range-caption">
-            <span class="range-title">{'时间范围' if language == 'zh' else 'Date range'}</span>
-            <div class="range-values">
-              <span class="range-selected-label range-start-label">{escape(dates[-1])}</span>
-              <span class="range-separator" aria-hidden="true">–</span>
-              <span class="range-selected-label range-end-label">{escape(dates[0])}</span>
-            </div>
-            <button class="range-reset" type="button" aria-label="{'重置时间范围' if language == 'zh' else 'Reset date range'}" title="{'重置时间范围' if language == 'zh' else 'Reset date range'}" disabled>
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 7a6 6 0 1 1-.1 5M4 3v4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
-          </div>
-          <div class="range-slider" role="group" aria-label="{'选择报告期范围' if language == 'zh' else 'Select reporting date range'}">
-            <div class="range-track"><span></span></div>
-            <input class="range-input range-start" type="range" min="0" max="{max(0, len(dates) - 1)}" value="0" aria-label="{'开始报告期' if language == 'zh' else 'Start reporting date'}">
-            <input class="range-input range-end" type="range" min="0" max="{max(0, len(dates) - 1)}" value="{max(0, len(dates) - 1)}" aria-label="{'结束报告期' if language == 'zh' else 'End reporting date'}">
-          </div>
-        </div>
-      </div>
+      <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
       <div class="report-tools" {'hidden' if is_ratio else ''}>
         <label class="amount-unit-control" for="amount-unit"><span>{escape(amount_unit_label)}</span>
           <select id="amount-unit">{amount_unit_options}</select>
@@ -1082,23 +1062,16 @@ def get_public_statement_page(
     </div>
   </div>
   {checks}
-  <nav class="recent-companies" aria-label="{'浏览过的公司' if language == 'zh' else 'Recently viewed companies'}" hidden>
-    <strong>{'浏览过的公司' if language == 'zh' else 'Recently viewed companies'}</strong>
+  <nav class="recent-companies" aria-label="{'最近浏览' if language == 'zh' else 'Recently viewed companies'}" hidden>
+    <strong>{'最近浏览' if language == 'zh' else 'Recently viewed companies'}</strong>
     <div class="recent-links"></div>
   </nav>
 </main>
 <script>
   const units = {json.dumps(PUBLIC_AMOUNT_UNITS, ensure_ascii=False)};
-  const datesAscending = {json.dumps(list(reversed(dates)), ensure_ascii=False)};
   const unitSelect = document.getElementById('amount-unit');
   const decimalsToggle = document.getElementById('show-decimals');
   const periodButtons = document.querySelectorAll('.period-filters button');
-  const rangeStartInput = document.querySelector('.range-start');
-  const rangeEndInput = document.querySelector('.range-end');
-  const rangeStartLabel = document.querySelector('.range-start-label');
-  const rangeEndLabel = document.querySelector('.range-end-label');
-  const rangeTrack = document.querySelector('.range-track span');
-  const rangeReset = document.querySelector('.range-reset');
   let activePeriodEnding = '';
   const itemRows = document.querySelectorAll('[data-item-id]');
   const itemToggles = document.querySelectorAll('[data-item-toggle]');
@@ -1112,7 +1085,6 @@ def get_public_statement_page(
   const recentStocksPreferenceKey = 'easy10k.recentStocks';
   const stockDirectory = {stock_directory_json};
   const currentStockCode = '{escape(stock_code, quote=True)}';
-  const periodRangePreferenceKey = `easy10k.periodRange.${{currentStockCode}}`;
   function loadRecentStocks() {{
     try {{
       const stored = JSON.parse(localStorage.getItem(recentStocksPreferenceKey) || '[]');
@@ -1157,54 +1129,13 @@ def get_public_statement_page(
       column.style.width = `${{dateColumnWidth}}px`;
     }});
   }}
-  function renderPeriods(ending, movedHandle = null) {{
+  function renderPeriods(ending) {{
     activePeriodEnding = ending;
-    let startIndex = Number(rangeStartInput.value);
-    let endIndex = Number(rangeEndInput.value);
-    if (ending) {{
-      const matchingIndices = datesAscending
-        .map((date, index) => date.endsWith(ending) ? index : -1)
-        .filter((index) => index >= 0);
-      const rangeHasMatch = matchingIndices.some((index) => index >= startIndex && index <= endIndex);
-      if (matchingIndices.length && !rangeHasMatch) {{
-        const startCandidates = matchingIndices.filter((index) => index <= endIndex);
-        const endCandidates = matchingIndices.filter((index) => index >= startIndex);
-        const nearestTo = (candidates, index) => candidates.reduce((nearest, candidate) =>
-          Math.abs(candidate - index) < Math.abs(nearest - index) ? candidate : nearest
-        );
-        const startCandidate = startCandidates.length ? nearestTo(startCandidates, startIndex) : null;
-        const endCandidate = endCandidates.length ? nearestTo(endCandidates, endIndex) : null;
-        const moveStart = startCandidate !== null && (
-          movedHandle === rangeStartInput
-          || movedHandle !== rangeEndInput && (endCandidate === null || Math.abs(startCandidate - startIndex) <= Math.abs(endCandidate - endIndex))
-        );
-        if (moveStart) {{
-          rangeStartInput.value = String(startCandidate);
-          startIndex = startCandidate;
-        }} else {{
-          rangeEndInput.value = String(endCandidate);
-          endIndex = endCandidate;
-        }}
-      }}
-    }}
-    const rangeStart = datesAscending[startIndex];
-    const rangeEnd = datesAscending[endIndex];
-    const lastIndex = Math.max(1, datesAscending.length - 1);
-    rangeStartLabel.textContent = rangeStart;
-    rangeEndLabel.textContent = rangeEnd;
-    rangeStartInput.setAttribute('aria-valuetext', rangeStart);
-    rangeEndInput.setAttribute('aria-valuetext', rangeEnd);
-    rangeStartInput.style.zIndex = startIndex === datesAscending.length - 1 ? '3' : '2';
-    rangeReset.disabled = startIndex === 0 && endIndex === datesAscending.length - 1;
-    rangeStartInput.disabled = rangeEndInput.disabled = datesAscending.length < 2;
-    rangeTrack.style.left = `${{startIndex / lastIndex * 100}}%`;
-    rangeTrack.style.right = `${{(datesAscending.length - 1 - endIndex) / lastIndex * 100}}%`;
     document.querySelectorAll('[data-reporting-date]').forEach((cell) => {{
       const date = cell.dataset.reportingDate;
-      cell.hidden = date < rangeStart || date > rangeEnd || (Boolean(ending) && !date.endsWith(ending));
+      cell.hidden = Boolean(ending) && !date.endsWith(ending);
     }});
     renderItemHierarchy();
-    localStorage.setItem(periodRangePreferenceKey, JSON.stringify({{ start: rangeStart, end: rangeEnd }}));
     periodButtons.forEach((button) => {{
       const active = button.dataset.periodEnding === ending;
       button.classList.toggle('active', active);
@@ -1718,18 +1649,6 @@ def get_public_statement_page(
       renderPeriods(ending);
     }});
   }});
-  [rangeStartInput, rangeEndInput].forEach((input) => input.addEventListener('input', () => {{
-    if (Number(rangeStartInput.value) > Number(rangeEndInput.value)) {{
-      if (input === rangeStartInput) rangeStartInput.value = rangeEndInput.value;
-      else rangeEndInput.value = rangeStartInput.value;
-    }}
-    renderPeriods(activePeriodEnding, input);
-  }}));
-  rangeReset.addEventListener('click', () => {{
-    rangeStartInput.value = '0';
-    rangeEndInput.value = String(datesAscending.length - 1);
-    renderPeriods(activePeriodEnding);
-  }});
   document.querySelectorAll('.statement-tabs a').forEach((link) => {{
     link.addEventListener('click', () => {{
       sessionStorage.setItem(statementScrollPreferenceKey, String(window.scrollY));
@@ -1772,20 +1691,6 @@ def get_public_statement_page(
   }}
   const storedEnding = localStorage.getItem(periodEndingPreferenceKey);
   const validEnding = Array.from(periodButtons).some((button) => button.dataset.periodEnding === storedEnding);
-  try {{
-    const storedRange = JSON.parse(localStorage.getItem(periodRangePreferenceKey) || 'null');
-    const nearestDateIndex = (date) => datesAscending.reduce((nearest, candidate, index) =>
-      Math.abs(Date.parse(candidate) - Date.parse(date)) < Math.abs(Date.parse(datesAscending[nearest]) - Date.parse(date))
-        ? index : nearest, 0);
-    if (storedRange && typeof storedRange.start === 'string' && typeof storedRange.end === 'string') {{
-      const startIndex = nearestDateIndex(storedRange.start);
-      const endIndex = nearestDateIndex(storedRange.end);
-      rangeStartInput.value = String(Math.min(startIndex, endIndex));
-      rangeEndInput.value = String(Math.max(startIndex, endIndex));
-    }}
-  }} catch (_) {{
-    // Ignore malformed local preferences and use the full available range.
-  }}
   renderPeriods(validEnding ? storedEnding : '');
   renderItemHierarchy();
   renderAmounts();

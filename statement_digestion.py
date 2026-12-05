@@ -96,11 +96,191 @@ def normalize_label(text):
 # Exact-source treatment of separately disclosed deposit cash flows. Keep the
 # report's rows intact and aggregate only these verified components for digestion.
 SOURCE_CASH_FLOW_ROWS = {
+    # Guolian Minsheng's 2025 consolidated cash-flow statement describes the
+    # net increase in brokerage client funds as cash received from brokerage.
+    "1d4f40c8caee1052a5c4bf95ccbdeef5": {
+        "代理买卖证券收到的现金净额": 810121,
+    },
+    # Ping An reports finance-leasing borrowing repayments as an operating
+    # outflow; aggregate this with the other borrowing decrease disclosed in
+    # the same subtotal.
+    "3a87a95a7e237de65566625acba97628": {
+        "融资租赁业务借款净减少额": 810231,
+    },
+    "088bc20d0fd9f3f9e7ee06a9aa3550a7": {"发行永续债收到的现金": 83010102},
+    "a98b7f154a3d84feda05d3213ae113be": {"发行永续债收到的现金": 83010102},
+    # China MCC's financing totals include perpetual bond receipts in the
+    # capital-contribution total for these legacy reports.
+    "e064b3689356256bfaf77c6756203bbd": {"发行永续债收到的现金": 83010102},
+    "041f7f05b40ca75fddef4f4a23e466e1": {"发行永续债收到的现金": 83010102},
+    "b7e43124459bd8f9688dc7c307f90d3d": {"发行永续债收到的现金": 83010102},
+    # China MCC's 2017 financing subtotal includes perpetual-bond proceeds
+    # within capital contributions; keep this detail out of debt proceeds.
+    "05c5fc1b597f9ebeedc67a11d307f6f7": {"发行永续债收到的现金": 83010102},
+    "86e8689f9de05bb2884f2e96bea04c1f": {"发行永续债收到的现金": 83010102},
+    "ccde272bfd97fd64fcfaabbd414ac7d4": {"发行永续债收到的现金": 83010102},
+    # China MCC's consolidated reports include perpetual-bond receipts in
+    # "吸收投资收到的现金"; the separate detail is already contained in that
+    # amount, not an additional 8301 subtotal component.
+    "644a7a1da6766058adba62e54cc17543": {"发行永续债收到的现金": 83010102},
+    "34b8d8da2aa37b070d6ce627f7b62d4a": {"发行永续债收到的现金": 83010102},
+    "2d6d2e4cdbc19943a3b2480891919a5a": {"发行永续债收到的现金": 83010102},
+    "1aed4bc4b697420a1778df495877dd90": {"发行永续债收到的现金": 83010102},
+    "c4aa450f3cd95947c2b8e5a628088176": {"发行永续债收到的现金": 83010102},
+    "635503961b0f75f62791b281e71bda54": {"发行永续债收到的现金": 83010102},
+    "2ef5e91c44dafdb484e8cc0211483116": {
+        "投资支付的现金": 820203,
+        "取得联营及合营企业支付的现金": 820203,
+        "为发行债务证券支付的现金": 830205,
+        "为发行和赎回其他权益工具支付的现金": 830205,
+        "购买子公司少数股东权益支付的现金": 830205,
+    },
+    # ICBC's 2025 annual report uses bank-specific net-cash captions. These
+    # labels identify rows whose amounts are components of the same chart
+    # item and may therefore be safely aggregated during digestion.
+    "721cf2bf3ebc5dbff53650dd00b98e48": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额": 810103,
+        "存放同业及其他金融机构款项净额": 810205,
+        "存放中央银行款项净额": 810205,
+        "投资联营及合营企业支付的现金": 820203,
+        "投资支付的现金": 820203,
+        "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
+        "增加在建工程支付的现金": 820201,
+        "偿还债务证券支付的现金": 830201,
+        "支付的利息、手续费及佣金的现金": 810211,
+        "支付债务证券利息": 830203,
+        "分配普通股股利所支付的现金": 830203,
+        "支付给其他权益工具持有者的股利或利息": 830203,
+        "支付给少数股东的股利": 830203,
+    },
+    "3cffaaf7631b67b1464fec2f7b6c9fcb": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额": 810103,
+        "存放同业及其他金融机构款项净额": 810129,
+        "存放中央银行款项净额": 810129,
+        "投资联营及合营企业支付的现金": 820203,
+        "投资支付的现金": 820203,
+        "支付债务证券利息": 830203,
+        "分配普通股股利支付的现金": 830203,
+        "支付给其他权益工具持有者的股利或利息": 830203,
+        "支付给少数股东的股利": 830203,
+    },
+    "281d5699d7de61e8474f0af8680dbf47": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额": 810103,
+        "投资联营及合营企业支付的现金": 820203,
+        "投资支付的现金": 820203,
+        "支付债务证券利息": 830203,
+        "分配普通股股利所支付的现金": 830203,
+        "支付给其他权益工具持有者的股利或利息": 830203,
+        "支付给少数股东的股利": 830203,
+    },
     "3973ff210ca6ac009b3df710f5b89afd": {
         "收到已到期于金融机构的定期存款": 820109,
         "收回于金融机构的限制用途资金的净额": 820109,
         "存放于金融机构的定期存款": 820209,
         "存放于金融机构的限制用途资金的净额": 820209,
+    },
+    # This source presents acquisition and disposal cash flows for subsidiaries
+    # as separate rows, both of which belong to the chart's combined item 820207.
+    "b237481e52e63b8d1c54d221972f0e1c": {
+        "购买子公司及其他经营单位支付的现金净额": 820207,
+        "处置子公司及其他经营单位支付的现金净额": 820207,
+    },
+    # This report prints the subsidiary disposal cash item with a "收到"
+    # caption inside the investing outflow section; its amount reconciles as
+    # an outflow (820207), not as disposal proceeds (820107).
+    "e1d0ce810c02976624968ad2e808ed35": {
+        "处置子公司收到的现金净额": 820207,
+    },
+    # SAIC 2016 separately presents cash paid to acquire and dispose of
+    # subsidiaries; both detail rows reconcile to the combined investing item.
+    "37a853a5c9a2ba57c52ec7b005cc2640": {
+        "取得子公司支付的现金净额": 820207,
+        "处置子公司支付的现金净额": 820207,
+    },
+    # Guotai Junan Capital reports securities-investment movements in
+    # operating cash flows; preserve the source's separate asset categories.
+    "05b640b1774a03e7285bfc4d12688bf8": {
+        "债权投资净减少额": 810149,
+        "其他债权投资净增加额": 810239,
+        "其他权益工具净增加额": 810243,
+        "返售业务净增加额": 810223,
+    },
+    "264e5fece516306185779b9d1be59d77": {
+        "债权投资净增加额": 810237,
+        "其他债权投资净增加额": 810239,
+        "其他权益工具净增加额": 810243,
+        "融出资金净增加额": 810245,
+        "返售业务净增加额": 810223,
+    },
+    "430c247d061eff1a79e7af375f0b6b2c": {
+        "债权投资净减少额": 810149,
+        "返售业务净增加额": 810141,
+        "其他债券投资净增加额": 810241,
+        "融出资金净增加额": 810245,
+        "回购业务资金净减少额": 810225,
+        "其他权益工具净增加额": 810243,
+    },
+}
+
+# China New Industries' 2025 annual-report PDF text layer substitutes the
+# character "三" for opening parentheses in several income-statement captions.
+# Resolve only those exact source captions; the stored Markdown remains intact.
+SOURCE_INCOME_ROWS = {
+    # This securities company's statement reports gross revenue and expense
+    # subtotals, while the line captions "营业收入" / "营业成本" are broader
+    # totals than the standard industrial chart's corresponding leaf items.
+    # Assign the aggregate revenue/cost captions and source-specific bank-style
+    # revenue details to the source's hierarchy.
+    "1d4f40c8caee1052a5c4bf95ccbdeef5": {
+        "营业收入": 41,
+        "手续费及佣金净收入": 4107,
+        "投资收益": 4111,
+        "其他收益": 4113,
+        "公允价值变动收益": 4115,
+        "汇兑收益": 4117,
+        "其他业务收入": 4119,
+        "资产处置收益": 4121,
+        "营业成本": 42,
+        "税金及附加": 4217,
+        "业务及管理费": 4218,
+        "其他业务成本": 4201,
+        "营业利润": 51,
+        "信用减值损失（收益以“-”号填列）": 4229,
+    },
+    "cb1db7f59a57e3f6390f137cd2a4701c": {
+        "投资收益三损失以“－”号填列": 44,
+        "汇兑收益三损失以“-”号填列": 45,
+        "净敞口套期收益三损失以“－”号填列": 46,
+        "公允价值变动收益三损失以“－”号填列": 47,
+        "信用减值损失三损失以“-”号填列": 48,
+        "资产减值损失三损失以“-”号填列": 49,
+        "资产处置收益三损失以“-”号填列": 50,
+        "营业利润三亏损以“－”号填列": 51,
+        "利润总额三亏损总额以“－”号填列": 54,
+        "净利润三净亏损以“－”号填列": 56,
+        "持续经营净利润三净亏损以“－”号填列": 560101,
+        "终止经营净利润三净亏损以“－”号填列": 560103,
+        "三一不能重分类进损益的其他综合收益": 570101,
+        "三二将重分类进损益的其他综合收益": 570103,
+        "三一基本每股收益": 5901,
+        "三二稀释每股收益": 5903,
+    },
+}
+SOURCE_INCOME_IGNORED_ROWS = {
+    # These details are included in the printed net subtotals above them.
+    "1d4f40c8caee1052a5c4bf95ccbdeef5": {
+        "经纪业务手续费净收入",
+        "投资银行业务手续费净收入",
+        "资产管理业务手续费净收入",
+        "利息收入",
+        "利息支出",
+    },
+    "cb1db7f59a57e3f6390f137cd2a4701c": {
+        "三一按经营持续性分类",
+        "三二按所有权归属分类",
     },
 }
 
@@ -121,6 +301,13 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         if normalized_label in source_rows:
             return chart._items_by_id.get(source_rows[normalized_label]), False, None
         matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
+        if (statement == "income_statement"
+                and matching_label.startswith("财务费用（收益以")
+                and "号填列）" in matching_label):
+            # Some reports disclose net finance income as a negative finance
+            # expense. The chart has one canonical caption, but punctuation
+            # and spacing vary across source reports.
+            return chart._items_by_id.get(FINANCE_INCOME_ID), False, 1.0
         if (statement == "income_statement" and re.fullmatch(
                 r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
                 matching_label)):
@@ -281,20 +468,35 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         statement == "income_statement"
         and str(reporting_date or "").endswith("-09-30")
     )
+    income_statement_text = clean_cell(markdown)
     bank_income_statement = (
         statement == "income_statement"
-        and "利息净收入" in clean_cell(markdown)
-        and "手续费及佣金净收入" in clean_cell(markdown)
+        and "利息净收入" in income_statement_text
+        and "手续费及佣金净收入" in income_statement_text
+        # Brokers and other financial companies also report net interest and
+        # commission income. Require the separate gross bank rows before
+        # applying bank-specific mappings to otherwise generic captions such
+        # as 投资收益, 其他收益, and 信用减值损失.
+        and all(label in income_statement_text for label in (
+            "利息收入", "利息支出", "手续费及佣金收入", "手续费及佣金支出",
+        ))
     )
+    bank_cash_flow_markers = {
+        "客户存款净额",
+        "客户存款和同业存放款项净增加额",
+        "发放贷款及垫款净增加额",
+        "发放贷款和垫款净增加额",
+        "存放中央银行款项净增加额",
+        "吸收存款和同业存放款项净减少额",
+    }
     bank_cash_flow_statement = (
         statement == "cash_flow_statement"
-        and any(label in clean_cell(markdown) for label in (
-            "客户存款和同业存放款项净增加额",
-            "发放贷款及垫款净增加额",
-            "发放贷款和垫款净增加额",
-            "存放中央银行款项净增加额",
-            "吸收存款和同业存放款项净减少额",
-        ))
+        and any(
+            normalize_label(cells[0]) in bank_cash_flow_markers
+            and any(parse_amount(cell) is not None for cell in cells[1:])
+            for line in markdown.splitlines()
+            if (cells := split_cells(line))
+        )
     )
 
     def statement_amount_column(cells):
@@ -418,6 +620,8 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             amount_column = 3
         raw = clean_cell(cells[0])
         label = normalize_label(cells[0])
+        if label in SOURCE_INCOME_IGNORED_ROWS.get(pdf_hash, set()):
+            continue
         blank_first_cell_header = (
             not label and len(cells) >= 4
             and re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
@@ -453,17 +657,19 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             pending_amount_cells = None
 
         if statement == "cash_flow_statement":
-            if "投资活动产生的现金流量" in label:
+            if re.search(r"投资活动(?:产生|使用)的现金流量", label):
                 in_investing_cash_flow_section = True
+                in_financing_cash_flow_section = False
             elif any(section in label for section in (
                     "经营活动产生的现金流量", "筹资活动产生的现金流量",
                     "汇率变动对现金及现金等价物的影响")):
                 in_investing_cash_flow_section = False
             if "筹资活动产生的现金流量" in label:
                 in_financing_cash_flow_section = True
-            elif any(section in label for section in (
-                    "经营活动产生的现金流量", "投资活动产生的现金流量",
-                    "汇率变动对现金及现金等价物的影响")):
+                in_investing_cash_flow_section = False
+            elif ("经营活动产生的现金流量" in label
+                  or re.search(r"投资活动(?:产生|使用)的现金流量", label)
+                  or "汇率变动对现金及现金等价物的影响" in label):
                 in_financing_cash_flow_section = False
 
         if table_width is not None and len(cells) != table_width:
@@ -473,6 +679,12 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             )
             continue
         if not label or re.fullmatch(r"[:\-]+", label):
+            continue
+        if (statement == "cash_flow_statement"
+                and label.endswith(("产生的现金流量", "使用的现金流量"))
+                and not any(clean_cell(cell) for cell in cells[1:])):
+            # Section headings can be prefixes of a chart subtotal alias;
+            # never carry them forward into the first detail row.
             continue
         if (label not in aliases
                 and not any(normalize_label(name) == label for name in names)
@@ -494,7 +706,8 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         if statement == "income_statement" and label == "按所有权属分类":
             continue
         if (statement == "cash_flow_statement"
-                and "将净利润调节为经营活动的现金流量" in label):
+                and ("补充资料" in label
+                     or re.search(r"将净利润调节为经营活动(?:的)?现金流量", label))):
             in_cash_reconciliation = True
             in_cash_reconciliation_totals = False
             continue
@@ -542,9 +755,13 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         # of the corresponding "...现金流量净额" item, but are not rows with
         # an amount. Do not let prefix matching turn their placeholder into 0.
         item, fuzzy_match, fuzzy_score = ((None, False, None)
-                                          if label.endswith("产生的现金流量")
+                                          if label.endswith(("产生的现金流量", "使用的现金流量"))
                                           else find_item(label, fuzzy=label not in aliases))
         item_id = item.item_id if item else aliases.get(label)
+        source_income_item_id = SOURCE_INCOME_ROWS.get(pdf_hash, {}).get(label)
+        if source_income_item_id is not None:
+            item_id = source_income_item_id
+            fuzzy_match = False
         if (statement == "cash_flow_statement"
                 and "筹资活动" in label
                 and "吸收投资收到的现金" in label):
@@ -572,6 +789,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 item_id = 810221
         if (statement == "cash_flow_statement"
                 and in_investing_cash_flow_section
+                and not re.search(r"联营|合营", label)
                 and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
             item_id = 820207
             fuzzy_match = False
@@ -600,9 +818,50 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "卖出回购金融资产款净减少额": 810225,
                 "为交易目的而持有的金融资产净增加额": 810227,
                 "偿还租赁负债支付的现金": 830207,
+                "客户存款净额": 810103,
+                "同业及其他金融机构存放款项净额": 810103,
+                "向中央银行借款净额": 810105,
+                "拆入资金净额": 810117,
+                "拆出资金净额": 810131,
+                "买入返售款项净额": 810141,
+                "卖出回购款项净额": 810119,
+                "以公允价值计量且其变动计入当期损益的金融资产净额": 810133,
+                "以公允价值计量且其变动计入当期损益的金融负债净额": 810143,
+                "存款证净额": 810145,
+                "收取的利息、手续费及佣金的现金": 810115,
+                "支付的利息、手续费及佣金的现金": 810211,
+                "处置抵债资产收到的现金": 810147,
+                "客户贷款及垫款净额": 810203,
+                "存放同业及其他金融机构款项净额": 810205,
+                "存放中央银行款项净额": 810205,
+                "收到的其他与经营活动有关的现金": 810125,
+                "增资子公司所支付的现金": 820207,
+                "发行其他权益工具收到的现金": 830108,
+                "发行债务证券所收到的现金": 830104,
+                "发行永续债收到的现金": 830104,
+                "偿还债务证券所支付的现金": 830201,
+                "支付其他与筹资活动有关的现金": 830205,
             }
             if label in bank_cash_flow_items:
                 item_id = bank_cash_flow_items[label]
+                fuzzy_match = False
+            if in_operating_cash_outflows:
+                bank_outflow_items = {
+                    "向中央银行借款净额": 810229,
+                    "拆入资金净额": 810231,
+                    "拆出资金净额": 810209,
+                    "买入返售款项净额": 810223,
+                    "以公允价值计量且其变动计入当期损益的金融资产净额": 810227,
+                }
+                if label in bank_outflow_items:
+                    item_id = bank_outflow_items[label]
+                    fuzzy_match = False
+            elif label in {"存放同业及其他金融机构款项净额",
+                           "存放中央银行款项净额"}:
+                # The neutral "net amount" caption appears in both
+                # operating sections. Inflow rows are deposit decreases;
+                # outflow rows are deposit increases.
+                item_id = 810129
                 fuzzy_match = False
         if bank_income_statement:
             # Banks report net interest/fee income and total operating
@@ -625,7 +884,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "投资收益": 4111,
                 "其他收益": 4113,
                 "公允价值变动损益": 4115,
+                "公允价值变动收益": 4115,
                 "汇兑损益": 4117,
+                "汇兑收益": 4117,
                 "其他业务收入": 4119,
                 "资产处置收益": 4121,
                 "营业支出": 42,
@@ -786,6 +1047,21 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 if item_id == 57010105 and state.amounts[item_id] == 0:
                     state.amounts[item_id], state.labels[item_id] = amount, label
                     continue
+                if (pdf_hash == "721cf2bf3ebc5dbff53650dd00b98e48"
+                        and item_id == 820201 and "在建工程" in label):
+                    # ICBC separately reports construction-in-progress spend
+                    # alongside its fixed-asset construction payments.
+                    state.amounts[item_id] += amount
+                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    continue
+                if (pdf_hash == "37a853a5c9a2ba57c52ec7b005cc2640"
+                        and item_id == 820207
+                        and label != state.labels.get(item_id)):
+                    # SAIC 2016 reports acquisition and disposal as separate
+                    # subsidiary cash-payment details under combined item 820207.
+                    state.amounts[item_id] += amount
+                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    continue
                 aggregate_rows = {
                     830210: {
                         "偿还债券支付的现金",
@@ -799,8 +1075,20 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                         "支付其他与投资活动有关的现金",
                     },
                     820207: {
+                        "取得子公司及其他营业单位支付的现金净额",
                         "处置子公司及其他业务单位支付的现金净额",
+                        "处置子公司支付的现金净额",
+                        "取得子公司支付的现金净额",
                         "购买子公司及其他经营单位支付的现金净额",
+                    },
+                    820201: {
+                        "购建固定资产、无形资产和其他长期资产支付的现金",
+                        "增加在建工程支付的现金",
+                        "增加在建工程所支付的现金",
+                    },
+                    810205: {
+                        "存放同业及其他金融机构款项净额",
+                        "存放中央银行款项净额",
                     },
                     820109: {
                         "收到已到期于金融机构的定期存款",
@@ -837,6 +1125,16 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                                     -1 if raw.startswith(("减：", "减:")) else
                                     (1 if amount is not None and amount < 0 else -1)
                                     if "损失" in label and "损失以" not in raw else 1)
+            # China MCC's 2025 annual statement presents this row under "加"
+            # and reports a positive amount; the word "损失" alone must not
+            # invert it as it does in the generic loss-caption convention.
+            if pdf_hash == "635503961b0f75f62791b281e71bda54" and label == "投资损失":
+                state.signs[item_id] = 1
+            # A mixed gain/loss caption reports the direction in the amount
+            # itself (positive for gain, negative for loss), unlike a pure
+            # "损失" caption whose sign is presentation-dependent.
+            if item_id == FAIR_VALUE_CHANGE_ID and label == "公允价值变动收益/损失":
+                state.signs[item_id] = 1
         if amount is not None and amount_column == 2 and column == 1:
             state.shifted_items.add(item_id)
         if (amount is not None and amount_column == column == 2 and len(cells) >= 4
