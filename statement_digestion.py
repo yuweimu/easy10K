@@ -105,6 +105,7 @@ SOURCE_CASH_FLOW_ROWS = {
     # outflow; aggregate this with the other borrowing decrease disclosed in
     # the same subtotal.
     "3a87a95a7e237de65566625acba97628": {
+        "银行业务及证券业务拆借资金净减少额": 810231,
         "融资租赁业务借款净减少额": 810231,
     },
     "088bc20d0fd9f3f9e7ee06a9aa3550a7": {"发行永续债收到的现金": 83010102},
