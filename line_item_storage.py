@@ -558,11 +558,14 @@ class LineItemStorage:
             raise ValueError("PDF hash must be a nonblank string")
         payload = json.dumps({key: value for key, value in report.items() if key != "items"}, ensure_ascii=False, allow_nan=False)
         passed = report["passed"]
+        # Apply schema migrations before locking a report row. Running the
+        # schema DDL after SELECT ... FOR UPDATE can deadlock with another
+        # digest transaction attempting the same table-lock upgrade.
+        if not self._report_digestion_ready:
+            self._ensure_schema()
         connection = self._connect()
         try:
             with connection.cursor() as cursor:
-                if not self._report_digestion_ready:
-                    cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
                 cursor.execute("SELECT digestion_stage FROM report_digestion WHERE pdf_hash = %s FOR UPDATE", (pdf_hash,))
                 current = cursor.fetchone()
                 if current is None:
@@ -622,6 +625,27 @@ class LineItemStorage:
         connection.commit()
         self._report_digestion_ready = True
         return dict(zip(("pdf_hash", "digestion_stage", "updated_at"), row)) if row else None
+
+    def delete_report_digestion(self, pdf_hash: str) -> str | None:
+        """Permanently remove one report's enrollment and return its PDF path."""
+        if not pdf_hash or not pdf_hash.strip():
+            raise ValueError("PDF hash is required")
+        connection = self._connect()
+        try:
+            with connection.cursor() as cursor:
+                if not self._report_digestion_ready:
+                    cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+                cursor.execute(
+                    "DELETE FROM report_digestion WHERE pdf_hash = %s RETURNING local_path",
+                    (pdf_hash.strip(),),
+                )
+                row = cursor.fetchone()
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        self._report_digestion_ready = True
+        return row[0] if row else None
 
     def find_duplicate_date_reports(self, stock_code: str | None = None) -> list[dict]:
         """Mark and return report groups sharing a non-null stock code and date."""

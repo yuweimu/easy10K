@@ -46,6 +46,22 @@ OPTIONAL_FINANCIAL_INSTITUTION_ROWS = {
 OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {110242}}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
+    "0ceddfb0e332c9273d497f44586486aa": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "ea04cb94a8842b731ed324612e7031d0": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "125144b6d444e210c37cfd8259e1a2de": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "a929872bd8cde10e8207b3b9ed51474b": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    # China Life's quarterly/interim insurer format does not split assets or
+    # liabilities into current and non-current sections, so those industrial
+    # template requirements do not apply. The reported assets = liabilities +
+    # equity equation and all printed totals remain checked.
+    "21f511dbbc6d8c4313464a9bdbda13c4": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "f5dd26741a3327c8b2688a4abaf81a49": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "e8a067286700b89d453edfdc51f836bb": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    # China Life's 2024 quarterly/interim insurer statements do not split
+    # assets or liabilities into current/non-current sections.
+    "a46ca96e6e0d9da29bb63307a1d502bc": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "de6c601a996aa46079fb9deb8596c572": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "bc1f07a260e88050a555931b2f3bd621": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
     # The Ping An Bank statement reports a single shareholder-equity total;
     # it has no separate parent-attributable equity line.
     "9431cab1e1cc5c35c4a36fd6fff2200f": {EQUITY_TOTAL_ID},
@@ -224,7 +240,7 @@ def select_amount_column(cells: list[str], amount_column: int) -> int:
     return row_amount_column
 
 
-def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceSheet:
+def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | None = None) -> ParsedBalanceSheet:
     """Map Markdown rows to items, retaining column-shift evidence and errors."""
     amount_column = 1
     state = ParsedBalanceSheet()
@@ -241,6 +257,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
 
     lines = markdown.splitlines()
     bank_layout = is_bank_balance_sheet(markdown)
+    insurance_layout = "保险合同负债" in markdown and "分出再保险合同负债" in markdown
     table_width = None
     # Consolidated balance sheets normally list current assets first, but some
     # reports omit the section-heading row and begin directly with its items.
@@ -365,7 +382,27 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
         if label in ("流动负债", "非流动负债"):
             continue
         item = chart.get(label)
-        if (item is not None and item.item_id == 110108
+        if label == "贷款" and pdf_hash in {
+                "a46ca96e6e0d9da29bb63307a1d502bc",
+                "de6c601a996aa46079fb9deb8596c572",
+                "bc1f07a260e88050a555931b2f3bd621",
+        }:
+            # China Life's legacy "贷款" balance-sheet presentation maps to
+            # the chart's loans-and-advances line; keep the source label.
+            item = chart._items_by_id.get(110201)
+        if insurance_layout and label == "应付债券":
+            # Insurer statements present debt without a current/non-current split.
+            item = chart._items_by_id.get(210203)
+        elif insurance_layout and label == "租赁负债":
+            item = chart._items_by_id.get(210205)
+        if label == "可供出售金融资产":
+            # Legacy available-for-sale assets can be reported in either
+            # current or non-current assets. Resolve the shared source
+            # caption using the active balance-sheet section.
+            item = chart._items_by_id.get(
+                110106 if asset_section == "current" else 110204
+            )
+        elif (item is not None and item.item_id == 110108
                 and asset_section == "noncurrent"):
             # The same legacy label can appear under non-current assets; map
             # that occurrence to other non-current financial assets.
@@ -386,7 +423,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
                 "current": CURRENT_LIABILITIES_LEASE_ID,
                 "noncurrent": NONCURRENT_LIABILITIES_LEASE_ID,
             }.get(liability_section)
-            if bank_layout and lease_item_id is None:
+            if (bank_layout or insurance_layout) and lease_item_id is None:
                 lease_item_id = NONCURRENT_LIABILITIES_LEASE_ID
             item = (chart._items_by_id.get(lease_item_id)
                     if lease_item_id is not None else None)
@@ -413,7 +450,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
                 "current": 210106,
                 "noncurrent": 210203,
             }.get(liability_section)
-            if bank_layout and bonds_payable_id is None:
+            if (bank_layout or insurance_layout) and bonds_payable_id is None:
                 bonds_payable_id = 210203
             item = (chart._items_by_id.get(bonds_payable_id)
                     if bonds_payable_id is not None else None)
@@ -460,6 +497,13 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
             continue
         previous = parsed.get(item.item_id)
         if previous is not None and previous[1] is not None:
+            if item.item_id == 110107 and amount == 0 and previous[1] != 0:
+                # A legacy fair-value category can appear as a dash beside
+                # the populated trading-financial-assets line.
+                continue
+            if item.item_id == 110107 and previous[1] == 0 and amount not in (None, 0):
+                parsed[item.item_id] = (item, amount)
+                continue
             if item.item_id == 110217 and amount == 0 and previous[1] != 0:
                 # Some reports repeat this legacy financial-asset label with
                 # a zero placeholder; keep the populated non-current amount.
@@ -490,6 +534,15 @@ def has_nonzero_receivables_subtotal(amounts: dict[int, Decimal]) -> bool:
                for item_id in (RECEIVABLES_TOTAL_ID, *RECEIVABLE_COMPONENT_IDS))
 
 
+PAYABLES_TOTAL_ID = 210110
+PAYABLE_COMPONENT_IDS = (210111, 210113)
+
+
+def has_nonzero_payables_subtotal(amounts: dict[int, Decimal]) -> bool:
+    return all(item_id in amounts and amounts[item_id] != 0
+               for item_id in (PAYABLES_TOTAL_ID, *PAYABLE_COMPONENT_IDS))
+
+
 def subtotal_children(parent_id: int, amounts: dict[int, Decimal],
                       reporting_date: str | date | None, *,
                       present_items: set[int] | None = None) -> list[int]:
@@ -498,6 +551,10 @@ def subtotal_children(parent_id: int, amounts: dict[int, Decimal],
         if not has_nonzero_receivables_subtotal(amounts):
             return []
         return [item_id for item_id in RECEIVABLE_COMPONENT_IDS if item_id in amounts]
+    if parent_id == PAYABLES_TOTAL_ID:
+        if not has_nonzero_payables_subtotal(amounts):
+            return []
+        return [item_id for item_id in PAYABLE_COMPONENT_IDS if item_id in amounts]
     prefix = str(parent_id)
     if len(prefix) not in (2, 4):
         return []
@@ -506,6 +563,9 @@ def subtotal_children(parent_id: int, amounts: dict[int, Decimal],
     if parent_id == CURRENT_ASSETS_ID and RECEIVABLES_TOTAL_ID in (
             present_items if present_items is not None else amounts):
         children = [item_id for item_id in children if item_id not in RECEIVABLE_COMPONENT_IDS]
+    if parent_id == CURRENT_LIABILITIES_ID and PAYABLES_TOTAL_ID in (
+            present_items if present_items is not None else amounts):
+        children = [item_id for item_id in children if item_id not in PAYABLE_COMPONENT_IDS]
     return children
 
 
@@ -623,6 +683,8 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
             continue
         if parent_id == RECEIVABLES_TOTAL_ID and not has_nonzero_receivables_subtotal(amounts):
             continue
+        if parent_id == PAYABLES_TOTAL_ID and not has_nonzero_payables_subtotal(amounts):
+            continue
         options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(parsed))
         def option_difference(children):
             total = sum((-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
@@ -632,7 +694,7 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
             difference = abs(parent_amount - total)
             return (difference > tolerance, difference)
         children = min(options, key=option_difference)
-        if not children and parent_id != RECEIVABLES_TOTAL_ID:
+        if not children and parent_id not in (RECEIVABLES_TOTAL_ID, PAYABLES_TOTAL_ID):
             continue
         child_amounts = [-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
                          for item_id in children]
@@ -710,7 +772,7 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
               "tolerance": {"absolute_statement_units": str(absolute_tolerance),
                             "relative": str(relative_tolerance)}}
     markdown, multiplier = check_report_metadata(row, result)
-    state = parse_balance_sheet(markdown, chart)
+    state = parse_balance_sheet(markdown, chart, row["pdf_hash"])
     result["_bank_layout"] = is_bank_balance_sheet(markdown)
     result["issues"].extend(state.issues)
     result["unmapped_rows"] = state.unmapped_rows

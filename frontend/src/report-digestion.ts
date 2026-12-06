@@ -337,16 +337,17 @@ function render(items: Report[]): void {
     }
     updated.classList.add("updated-at");
     const hashText = document.createElement("div");
+    hashText.className = "pdf-hash-line";
     hashText.textContent = hash.textContent;
     hashText.title = report.pdf_hash;
     const hashCopyControl = document.createElement("span");
     hashCopyControl.className = "copy-control";
     const hashCopy = document.createElement("button");
     hashCopy.type = "button";
-    hashCopy.className = "copy-path";
-    hashCopy.textContent = "Copy";
+    hashCopy.className = "hash-copy-button";
     hashCopy.title = "Copy full PDF hash";
     hashCopy.setAttribute("aria-label", `Copy full PDF hash: ${report.pdf_hash}`);
+    hashCopy.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>';
     const hashFeedback = document.createElement("span");
     hashFeedback.className = "copy-feedback";
     hashFeedback.setAttribute("role", "status");
@@ -367,6 +368,33 @@ function render(items: Report[]): void {
     });
     hashCopyControl.append(hashCopy, hashFeedback);
     hashText.append(hashCopyControl);
+    const deleteControl = document.createElement("span");
+    deleteControl.className = "delete-enrollment-control";
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "delete-enrollment";
+    deleteButton.title = `Permanently delete enrollment for ${report.pdf_hash}`;
+    deleteButton.setAttribute("aria-label", deleteButton.title);
+    deleteButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.5 4h11M6 4V2.5h4V4m2.5 0-.6 9.2a1 1 0 0 1-1 .8H5.1a1 1 0 0 1-1-.8L3.5 4m3 2.2v5m3-5v5"/></svg>';
+    deleteButton.addEventListener("click", async () => {
+      if (!window.confirm(`Permanently delete this report's enrollment and local PDF file?\n\n${report.pdf_hash}\n${report.stock_code || "—"} · ${report.reporting_date || "—"}`)) return;
+      deleteButton.disabled = true;
+      error.hidden = true;
+      try {
+        const response = await fetch(`/api/report-digestion/${encodeURIComponent(report.pdf_hash)}`, { method: "DELETE" });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({})) as { detail?: string };
+          throw new Error(body.detail || `Unable to delete report enrollment (HTTP ${response.status}).`);
+        }
+        await load();
+      } catch (reason) {
+        error.textContent = reason instanceof Error ? reason.message : "Unable to delete report enrollment.";
+        error.hidden = false;
+        deleteButton.disabled = false;
+      }
+    });
+    deleteControl.append(deleteButton);
+    hashText.append(deleteControl);
     hash.classList.add("pdf-hash");
     const stageLine = document.createElement("div");
     stageLine.className = "pdf-stage-line";

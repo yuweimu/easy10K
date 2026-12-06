@@ -97,6 +97,43 @@ def normalize_label(text):
 # Exact-source treatment of separately disclosed deposit cash flows. Keep the
 # report's rows intact and aggregate only these verified components for digestion.
 SOURCE_CASH_FLOW_ROWS = {
+    # Shanghai Silicon 2021 separately reports cash paid to acquire minority
+    # interests in subsidiaries in financing activities; preserve it as the
+    # dedicated purchase-of-non-controlling-interests item.
+    "8b1992fc42da8606389e4ba0b9f65eed": {
+        "购买少数股东股权支付的现金": 830216,
+    },
+    # Shanghai Silicon 2024 Q1 separately reports a third-party loan payment
+    # alongside its general investing payment.
+    "fe85f1f53e362305035ac397a7065c35": {
+        "向第三方贷款支付的现金": 820203,
+    },
+    # Shanghai Silicon reports shareholder loans and bond proceeds as
+    # separate financing receipts. Keep the captions and map each to its
+    # appropriate financing item; shareholder loans aggregate with borrowings.
+    "f8aa8b1a647dd27c38f2498789492a09": {
+        "取得股东借款收到的现金": 830103,
+        "取得发行债券收到的现金": 830104,
+    },
+    "37d982f91ab164a2c4594246a0a80cac": {
+        "取得股东借款收到的现金": 830103,
+        "发行债券收到的现金": 830104,
+    },
+    "84b7db5e17b151dc3b1ac406fb4ecf32": {
+        "取得股东借款收到的现金": 830103,
+        "发行债券收到的现金": 830104,
+    },
+    # The 2024 interim report separately presents a third-party loan payment
+    # within investing activities, alongside the general investment payment.
+    "8809746b5de3116440da40406b1ff3b4": {
+        "向第三方提供借款支付的现金": 820203,
+    },
+    # Shanghai Silicon 2019 separately reports loans to related parties as
+    # investing outflows; classify this source-specific investment payment
+    # under cash paid for investments while retaining the reported caption.
+    "efd09373f33b0e5e9f3b9c212b7638b2": {
+        "向关联方贷款支付的现金": 820203,
+    },
     # Ping An 2020 Q1 and 2019 Q1 report valid bank cash-flow captions that
     # need exact source mappings; 2019 Q1 separates subsidiary disposal cash.
     "af7af8d2a0d8daca4d94492ab5b0e348": {
@@ -349,12 +386,58 @@ SOURCE_CASH_FLOW_ROWS = {
         "回购业务资金净减少额": 810225,
         "其他权益工具净增加额": 810243,
     },
+    # China Railway Rolling Stock classifies the subsidiary minority-interest
+    # acquisition payment within financing outflows in these annual reports.
+    "868e9605b06b975572af4661da816a0b": {
+        "购买子公司少数股东权益支付的现金": 830205,
+    },
+    "f3780df764a49249639762e9f86ab9c0": {
+        "购买子公司少数股东权益支付的现金": 830205,
+        "同一控制下收购子公司支付的现金": 830205,
+    },
+    # China Railway Rolling Stock 2018 statements separately disclose
+    # subsidiary minority-interest purchase payments within financing outflows.
+    "ab184eda0c6f6ef4e2379c81fdaa17d5": {
+        "购买子公司少数股东权益支付的现金": 830205,
+    },
+    "e9d5799e4d801e8715e1b7d30bc26aca": {
+        "购买子公司少数股东权益支付的现金": 830205,
+        "同一控制下收购子公司": 830205,
+    },
+    # China Railway Rolling Stock 2019 H1 separately reports a purchase of
+    # subsidiary non-controlling interests within financing outflows.
+    "316f0cb0630d434f65e96b6a285e0d3b": {
+        "购买子公司少数股东权益支付的现金": 830216,
+    },
+    # The 2019 Q1 PDF places this positive loan movement in operating inflows,
+    # despite the caption saying "net increase". Preserve the row and classify
+    # it by its reported cash-inflow section as customer-loan cash received.
+    "e9a18038b660f40e14f65d1a9a404831": {
+        "客户贷款及垫款净增加额": 810127,
+    },
 }
 
 # China New Industries' 2025 annual-report PDF text layer substitutes the
 # character "三" for opening parentheses in several income-statement captions.
 # Resolve only those exact source captions; the stored Markdown remains intact.
 SOURCE_INCOME_ROWS = {
+    # China Life 2024 insurer OCI rows map to the specific reclassifiable
+    # debt-investment components; keep their original source labels in exports.
+    "a46ca96e6e0d9da29bb63307a1d502bc": {
+        "减：前期计入其他综合收益当期转入损益的净额": 57010305,
+        "前期计入其他综合收益当期转入损益的净额": 57010305,
+        "其他债权投资信用损失准备": 57010307,
+    },
+    "de6c601a996aa46079fb9deb8596c572": {
+        "减：前期计入其他综合收益当期转入损益的净额": 57010305,
+        "前期计入其他综合收益当期转入损益的净额": 57010305,
+        "其他债权投资信用损失准备": 57010307,
+    },
+    "bc1f07a260e88050a555931b2f3bd621": {
+        "减：前期计入其他综合收益当期转入损益的净额": 57010305,
+        "前期计入其他综合收益当期转入损益的净额": 57010305,
+        "其他债权投资信用损失准备": 57010307,
+    },
     "9431cab1e1cc5c35c4a36fd6fff2200f": {"所得税费用": 55},
     "af7af8d2a0d8daca4d94492ab5b0e348": {"所得税": 55},
     "75139aabfb4003a16eb6a08f619a9ab6": {"所得税": 55},
@@ -1264,12 +1347,28 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             continue
         current_amount_text = statement_amount_text(cells, column, label)
         if (item_id == 57010303
-                and label == "可供出售金融资产公允价值变动损益"
+                and label in {"可供出售金融资产公允价值变动损益",
+                              "可供出售金融资产公允价值变动"}
                 and clean_cell(current_amount_text) in {"不适用", "不适用。"}):
             # This legacy OCI row can coexist with the current-schema
             # "其他债权投资公允价值变动" row, both of which map to 57010303.
             # When the legacy row is explicitly not applicable, it must not
             # override or conflict with the current-schema amount.
+            continue
+        if (item_id == 57010305
+                and pdf_hash in {"a46ca96e6e0d9da29bb63307a1d502bc",
+                                 "de6c601a996aa46079fb9deb8596c572",
+                                 "bc1f07a260e88050a555931b2f3bd621"}
+                and clean_cell(current_amount_text) in {"不适用", "不适用。"}):
+            # The source repeats a reclassification row for the legacy
+            # comparative presentation; retain it in Markdown but do not
+            # treat its non-applicable current-period cell as a duplicate zero.
+            continue
+        if (item_id == 4227 and pdf_hash == "bc1f07a260e88050a555931b2f3bd621"
+                and label == "资产减值损失"
+                and clean_cell(current_amount_text) in {"不适用", "不适用。"}):
+            # The 2023 comparative uses the former aggregate impairment row;
+            # the 2024 value is disclosed on the separate other-asset row.
             continue
         try:
             amount = parse_amount(current_amount_text)
@@ -1328,6 +1427,18 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 # two labels, with one presentation explicitly zero. Keep
                 # the reported non-zero amount instead of treating zero as
                 # a conflicting duplicate.
+                if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
+                        and item_id == 810127 and amount == 0):
+                    continue
+                if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
+                        and item_id == 810127 and state.amounts[item_id] == 0):
+                    state.amounts[item_id], state.labels[item_id] = amount, label
+                    continue
+                if (pdf_hash == "e9d5799e4d801e8715e1b7d30bc26aca"
+                        and item_id == 110107 and amount == 0):
+                    # The comparative fair-value category is shown as a dash
+                    # beside the current-year trading-financial-assets row.
+                    continue
                 if item_id in (820107, 820207, 830104) and amount == 0:
                     continue
                 if item_id in (820107, 820207, 830104) and state.amounts[item_id] == 0:
@@ -1408,6 +1519,28 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                         name for name, mapped_id in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}).items()
                         if mapped_id == item_id
                     )
+                    if item_id == 830103 and pdf_hash in {
+                        "f8aa8b1a647dd27c38f2498789492a09",
+                        "37d982f91ab164a2c4594246a0a80cac",
+                        "84b7db5e17b151dc3b1ac406fb4ecf32",
+                    }:
+                        allowed_aggregate_labels.add("取得借款收到的现金")
+                    if (item_id == 820203
+                            and pdf_hash == "8809746b5de3116440da40406b1ff3b4"):
+                        allowed_aggregate_labels.add("投资支付的现金")
+                    if (item_id == 820203
+                            and pdf_hash == "fe85f1f53e362305035ac397a7065c35"):
+                        allowed_aggregate_labels.add("投资支付的现金")
+                    if (item_id == 830205
+                            and pdf_hash == "8b1992fc42da8606389e4ba0b9f65eed"):
+                        allowed_aggregate_labels.add("支付其他与筹资活动有关的现金")
+                    if (item_id == 830205 and pdf_hash in {
+                            "868e9605b06b975572af4661da816a0b",
+                            "f3780df764a49249639762e9f86ab9c0",
+                            "ab184eda0c6f6ef4e2379c81fdaa17d5",
+                            "e9d5799e4d801e8715e1b7d30bc26aca",
+                    }):
+                        allowed_aggregate_labels.add("支付其他与筹资活动有关的现金")
                 previous_aggregate_labels = set(state.labels.get(item_id, "").split("、"))
                 if (label in allowed_aggregate_labels
                         and previous_aggregate_labels

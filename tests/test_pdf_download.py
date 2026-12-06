@@ -25,6 +25,13 @@ class PDFDownloadTests(unittest.TestCase):
         patcher = patch("sina_download.record_download", return_value="test-hash")
         self.record = patcher.start()
         self.addCleanup(patcher.stop)
+        storage_patcher = patch("sina_download.LineItemStorage")
+        self.storage_class = storage_patcher.start()
+        self.addCleanup(storage_patcher.stop)
+        self.storage = self.storage_class.return_value.__enter__.return_value
+        self.storage.database_url = "postgresql://unit-test"
+        self.storage.get_report_digestion_stage.return_value = None
+        self.storage.find_duplicate_date_reports.return_value = []
 
     def test_startup_loads_project_dotenv(self):
         def load_environment(path, *, override):
@@ -69,15 +76,36 @@ class PDFDownloadTests(unittest.TestCase):
         def download(url, destination, timeout, referer):
             destination.write_bytes(b"complete PDF")
             return {}
-        self.record.side_effect = [RuntimeError("database unavailable"), "recovered-hash"]
+        self.storage.store_downloaded_report.side_effect = [RuntimeError("database unavailable"), None]
         with tempfile.TemporaryDirectory() as directory, redirect_stderr(io.StringIO()), patch("sina_download.download_pdf", side_effect=download) as fetch:
             first = download_reports("600519", {"annual": [link]}, Path(directory))
             self.assertEqual(first["downloads"][-1]["status"], "ERROR")
             self.assertIn("database unavailable", first["downloads"][-1]["error"])
             second = download_reports("600519", {"annual": [link]}, Path(directory))
             self.assertEqual(second["downloads"][-1]["status"], "SKIPPED")
-            self.assertEqual(second["downloads"][-1]["pdf_hash"], "recovered-hash")
+            self.assertEqual(second["downloads"][-1]["pdf_hash"], hashlib.md5(
+                b"complete PDF", usedforsecurity=False).hexdigest())
             fetch.assert_called_once()
+
+    def test_cash_flow_complete_local_report_is_skipped_unless_reenrolled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "600519" / "2025年年度报告.pdf"
+            destination.parent.mkdir()
+            destination.write_bytes(b"not a parseable PDF, but enough for hashing")
+            entry = {"status": "SKIPPED", "file": destination.name}
+            self.storage.get_report_digestion_stage.return_value = "CashFlowOK"
+
+            self.assertFalse(sina_download.register_local_pdf(
+                self.storage, entry, destination, "local://600519/report.pdf",
+            ))
+            self.assertEqual(entry["skip_reason"], "Already CashFlowOK")
+            self.storage.store_downloaded_report.assert_not_called()
+
+            entry = {"status": "SKIPPED", "file": destination.name}
+            self.assertTrue(sina_download.register_local_pdf(
+                self.storage, entry, destination, "local://600519/report.pdf", reenroll=True,
+            ))
+            self.storage.store_downloaded_report.assert_called_once()
 
     def test_failed_download_is_not_registered(self):
         link = {"title": "report", "url": BASE_URL, "download_url": "https://files.example/report.pdf"}
@@ -106,8 +134,10 @@ class PDFDownloadTests(unittest.TestCase):
     def test_download_cli_delay_default_and_custom(self):
         for args, expected in [([], (1, 5)), (["--delay", "2.5,8"], (2.5, 8))]:
             with self.subTest(args=args), patch("sina_download.fetch_report_download_links", return_value={}), patch("sina_download.download_reports", return_value={}) as download, patch("builtins.print"):
-                main(["600519", *args])
-                self.assertEqual(download.call_args.kwargs, {"delay_min": expected[0], "delay_max": expected[1]})
+                main(["600519", "--fetch", *args])
+                self.assertEqual(download.call_args.kwargs, {
+                    "delay_min": expected[0], "delay_max": expected[1], "reenroll": False,
+                })
         with patch("sina_download.fetch_report_download_links") as fetch, redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as error:
                 main(["600519", "--delay", "5,1"])
@@ -237,19 +267,23 @@ class PDFDownloadTests(unittest.TestCase):
             result = download_reports("600519", listings, Path(directory))
             self.assertEqual(events, ["https://files.example/a.pdf", 3, "https://files.example/b.pdf"])
             uniform.assert_called_once_with(1, 5)
-            self.assertEqual([entry["status"] for entry in result["downloads"]], ["DONE", "DONE"])
+            self.assertEqual([entry["status"] for entry in result["downloads"]], ["DONE", "DUPLICATE"])
             self.assertTrue(all(entry["downloaded_at"].endswith("+00:00") for entry in result["downloads"]))
-            log = Path(directory) / "600519/downloads.json"
+            log = Path(directory) / "19/600519/downloads.json"
             self.assertEqual(json.loads(log.read_text()), result)
             result = download_reports("600519", listings, Path(directory))
-            self.assertEqual(fetch.call_count, 2)
-            sleep.assert_called_once_with(3)
-            self.assertEqual([entry["status"] for entry in result["downloads"][-2:]], ["SKIPPED", "SKIPPED"])
+            self.assertEqual(fetch.call_count, 3)
+            self.assertEqual([entry["status"] for entry in result["downloads"][-2:]], ["SKIPPED", "DUPLICATE"])
 
     def test_failed_file_logged_and_next_attempt_delayed(self):
         link = {"title": "报告", "url": BASE_URL, "download_url": "https://files.example/a.pdf"}
         other = {**link, "download_url": "https://files.example/b.pdf"}
-        with tempfile.TemporaryDirectory() as directory, redirect_stderr(io.StringIO()), patch("sina_download.download_pdf", side_effect=[TimeoutError("timeout"), {"size_bytes": 5}]), patch("sina_download.time.sleep") as sleep:
+        def download(url, destination, timeout, referer):
+            if url.endswith("a.pdf"):
+                raise TimeoutError("timeout")
+            destination.write_bytes(b"%PDF-valid")
+            return {"size_bytes": 10}
+        with tempfile.TemporaryDirectory() as directory, redirect_stderr(io.StringIO()), patch("sina_download.download_pdf", side_effect=download), patch("sina_download.time.sleep") as sleep:
             result = download_reports("600519", {"annual": [link, other]}, Path(directory))
             self.assertEqual([entry["status"] for entry in result["downloads"]], ["ERROR", "DONE"])
             self.assertIn("timeout", result["downloads"][0]["error"])
@@ -285,7 +319,7 @@ class PDFDownloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             result = download_reports("000568", {}, Path(directory))
             self.assertEqual(result["downloads"], [])
-            self.assertTrue((Path(directory) / "000568/downloads.json").exists())
+            self.assertTrue((Path(directory) / "68/000568/downloads.json").exists())
             with self.assertRaises(ValueError):
                 download_reports("../bad", {}, Path(directory))
 
@@ -335,7 +369,10 @@ class PDFDownloadTests(unittest.TestCase):
                   "download_url": "", "error": "No 下载公告 link found"},
                  {"title": "年度报告", "url": BASE_URL + "/valid",
                   "download_url": "https://files.example/report.pdf"}]
-        with tempfile.TemporaryDirectory() as directory, patch("sina_download.download_pdf", return_value={}) as fetch, patch("sina_download.time.sleep") as sleep, redirect_stderr(io.StringIO()):
+        def download(url, destination, timeout, referer):
+            destination.write_bytes(b"%PDF-valid")
+            return {}
+        with tempfile.TemporaryDirectory() as directory, patch("sina_download.download_pdf", side_effect=download) as fetch, patch("sina_download.time.sleep") as sleep, redirect_stderr(io.StringIO()):
             result = download_reports("601318", {"annual": links}, Path(directory))
             self.assertEqual([entry["status"] for entry in result["downloads"]], ["SKIPPED", "DONE"])
             self.assertEqual(result["downloads"][0]["skip_reason"], "NO_DOWNLOAD_LINK")

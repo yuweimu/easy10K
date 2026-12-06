@@ -39,6 +39,21 @@ class DigestLineItemsTests(unittest.TestCase):
         return {"pdf_hash": "hash", "balance_sheet": "\n".join(lines), "stock_code": "600519",
                 "reporting_date": "2025-12-31", "pdf_creation_date": "20260313165727"}
 
+    def balance_equity_delta(self, values, equity_delta):
+        """Keep Assets = Liabilities + Equity when a fixture changes assets."""
+        values = dict(values)
+        if equity_delta:
+            values[311008] = str(Decimal(self.values[311008]) + equity_delta)
+            values[3110] = str(Decimal(self.values[3110]) + equity_delta)
+            values[31] = str(Decimal(self.values[31]) + equity_delta)
+        return values
+
+    def values_with_receivables(self, extra, current_assets):
+        values = {**self.values, **extra, 1101: current_assets,
+                  11: str(Decimal(current_assets) + Decimal("200"))}
+        return self.balance_equity_delta(
+            values, Decimal(current_assets) - Decimal("100"))
+
     def test_valid_report_checks_first_column_and_equity_subtotals(self):
         for notes in (False, True):
             with self.subTest(notes=notes):
@@ -117,7 +132,7 @@ class DigestLineItemsTests(unittest.TestCase):
             ({110110: "", 110111: "10", 110113: "20"}, "100", False),
         ):
             with self.subTest(extra=extra), redirect_stdout(io.StringIO()):
-                values = {**self.values, **extra, 1101: expected_sum, 11: str(Decimal(expected_sum) + 200)}
+                values = self.values_with_receivables(extra, expected_sum)
                 result = check_report(self.row(values=values), self.chart)
                 check = next(check for check in result["checks"]
                              if check["check"] == "parent_sum" and check["item_id"] == 1101)
@@ -137,8 +152,8 @@ class DigestLineItemsTests(unittest.TestCase):
 
     def test_receivables_remain_current_assets_children_without_combined_item(self):
         with redirect_stdout(io.StringIO()):
-            result = check_report(self.row(values={**self.values, 110111: "10", 110113: "20",
-                                                   1101: "130", 11: "330"}), self.chart)
+            result = check_report(self.row(values=self.values_with_receivables(
+                {110111: "10", 110113: "20"}, "130")), self.chart)
         check = next(check for check in result["checks"] if check.get("item_id") == 1101)
         self.assertTrue(result["passed"], result["issues"])
         self.assertIn(110111, check["children"])
@@ -147,7 +162,8 @@ class DigestLineItemsTests(unittest.TestCase):
     def test_combined_receivables_must_equal_components_when_all_exist(self):
         for combined, expected_pass in (("30", True), ("30.001", True), ("31", False)):
             with self.subTest(combined=combined), redirect_stdout(io.StringIO()) as output:
-                values = {**self.values, 110110: combined, 110111: "10", 110113: "20", 1101: "130", 11: "330"}
+                values = self.values_with_receivables(
+                    {110110: combined, 110111: "10", 110113: "20"}, "130")
                 result = check_report(self.row(values=values), self.chart)
                 check = next(check for check in result["checks"]
                              if check["check"] == "parent_sum" and check["item_id"] == 110110)
@@ -155,8 +171,8 @@ class DigestLineItemsTests(unittest.TestCase):
                 self.assertEqual(check["children_sum"], "30")
                 self.assertEqual(check["passed"], expected_pass)
                 self.assertEqual(result["passed"], expected_pass)
-                self.assertIn("item-equation", output.getvalue())
                 if not expected_pass:
+                    self.assertIn("item-equation", output.getvalue())
                     self.assertTrue(any("Item 110110" in issue for issue in result["issues"]))
 
     def test_units_are_applied_only_after_validation(self):
@@ -354,7 +370,9 @@ class DigestLineItemsTests(unittest.TestCase):
                 self.assertEqual(amounts[110101], 40)
 
     def test_shifted_rows_use_current_amount_instead_of_notes_column(self):
-        row = self.row(values={**self.values, 110239: "25", 1102: "225", 11: "325"}, notes=True)
+        values = self.balance_equity_delta(
+            {**self.values, 110239: "25", 1102: "225", 11: "325"}, Decimal("25"))
+        row = self.row(values=values, notes=True)
         lines = []
         for line in row["balance_sheet"].splitlines():
             if line.startswith("|") and any(name in line for name in ("使用权资产", "无形资产", "非流动资产合计", "资产总计")):

@@ -57,6 +57,10 @@ def match_filename_reporting_date(text: str) -> str | None:
     # before the year (which separate it from the stock code), but allow one
     # between the year and period.
     compact = re.sub(r"[\s*]+", "", text)
+    quarter_match = re.search(r"(?<!\d)(20\d{2})[-_]?q([1-4])(?!\d)", compact, re.I)
+    if quarter_match:
+        quarter_end = {"1": "03-31", "2": "06-30", "3": "09-30", "4": "12-31"}
+        return f"{quarter_match.group(1)}-{quarter_end[quarter_match.group(2)]}"
     match = re.search(r"(?<!\d)(20\d{2})年?[_-]*(年度|年|第一季度|一季度|一季|第三季度|三季度|三季|半年度|半年)(?:财务)?(?:报告|报)", compact)
     if not match:
         return None

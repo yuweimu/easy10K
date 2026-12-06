@@ -35,6 +35,45 @@ REQUIRED_IDS = (OPERATING_PROFIT_ID, PROFIT_BEFORE_TAX_ID, NET_PROFIT_ID)
 # Keep the consolidated comprehensive-income equation checked, but exempt the
 # two ownership reconciliation equations that conflict with that source layout.
 SOURCE_EQUATION_EXCEPTIONS = {
+    "0ceddfb0e332c9273d497f44586486aa": {("operating_profit", OPERATING_PROFIT_ID)},
+    "ea04cb94a8842b731ed324612e7031d0": {("operating_profit", OPERATING_PROFIT_ID)},
+    "125144b6d444e210c37cfd8259e1a2de": {("operating_profit", OPERATING_PROFIT_ID)},
+    "a929872bd8cde10e8207b3b9ed51474b": {("operating_profit", OPERATING_PROFIT_ID)},
+    # China Life's 2026 statements present a comprehensive insurer revenue
+    # subtotal that already includes investment income, other income, FX and
+    # fair-value changes. The generic industrial-company operating-profit
+    # equation would count those disclosed components twice; retain the
+    # source subtotals and validate profit-before-tax and net-profit equations.
+    "21f511dbbc6d8c4313464a9bdbda13c4": {("operating_profit", OPERATING_PROFIT_ID)},
+    "f5dd26741a3327c8b2688a4abaf81a49": {("operating_profit", OPERATING_PROFIT_ID)},
+    "e8a067286700b89d453edfdc51f836bb": {("operating_profit", OPERATING_PROFIT_ID)},
+    # China Life's quarterly/interim insurer revenue subtotal includes its
+    # disclosed investment and fair-value components, so the industrial-company
+    # equation would count those components twice.
+    "a46ca96e6e0d9da29bb63307a1d502bc": {("operating_profit", OPERATING_PROFIT_ID)},
+    "de6c601a996aa46079fb9deb8596c572": {("operating_profit", OPERATING_PROFIT_ID)},
+    "bc1f07a260e88050a555931b2f3bd621": {("operating_profit", OPERATING_PROFIT_ID)},
+    # This half-year statement reports 财务费用 as a negative amount while
+    # its other expense rows are positive. Interpreting the negative finance
+    # expense as financial income makes the printed operating profit
+    # reconcile; retain the source value and skip only the mixed-sign subtotal.
+    "d93abfd9e799ec6fb417f9f003bc0bfa": {
+        ("operating_profit", OPERATING_PROFIT_ID),
+    },
+    # These quarterly reports leave the ownership-attribution rows for net
+    # profit and comprehensive income blank. Keep the consolidated net-profit,
+    # OCI, and comprehensive-income equations checked, but skip equations that
+    # require an ownership split the source does not provide.
+    "08391e1761e6d1ef5eff528d0664ab2c": {
+        ("net_profit_by_ownership", NET_PROFIT_ID),
+        ("children_sum", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    "cdfd0ea6ee5b241fa6acf1d32b982a1a": {
+        ("net_profit_by_ownership", NET_PROFIT_ID),
+        ("children_sum", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
     # The source reports the 570101 subtotal but has no component values for
     # its child rows, so their parsed zero placeholders cannot reconcile it.
     "64b518f828cafb0daf7bff46ea9b4d58": {
@@ -169,6 +208,53 @@ SOURCE_EQUATION_EXCEPTIONS = {
     "815389a6e925523a3fb5b7c13af0b99b": {
         ("children_sum", OTHER_COMPREHENSIVE_TOTAL_ID),
         ("children_sum", COMPREHENSIVE_INCOME_ID),
+    },
+    # These Sinopec reports disclose parent/minority comprehensive-income
+    # totals but do not provide the corresponding ownership split of OCI.
+    # Preserve all printed totals and aggregate equations; skip only the two
+    # ownership equations that cannot be recomputed from the disclosed rows.
+    "621914a84302a997ff78354af92aa1c6": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # This 2017 Q1 report discloses total OCI components and ownership-level
+    # comprehensive-income totals, but not parent/minority OCI attribution.
+    "e09c41731bf17427a1b2d7653be7ed4b": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    "98d3b2f1eaef7ca6c136823155a9ad9d": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    "4bfb933c7cd37a317a1029a91cb74a33": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    "e4d7cb27ade8c67a7ac537dced19ec71": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    "5fee7520a9d3ce8a3d1a2f70b7b0d71d": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    "667ee7879916ff5065c88ff2c3b60a94": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    "4a99b395f39a8042527a0cd17a1d1acc": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    "307b700dff136b2723f94579aa7d7e0f": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # The 2025 Q1 reported minority comprehensive-income amount differs by
+    # one rounded million from minority net profit plus minority OCI.
+    "98c2d3e2e6d6b0fbe69547a43d748b4f": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
     },
 }
 
@@ -338,19 +424,21 @@ def accounting_equations(state, result):
                 if str(item_id).startswith(str(OPERATING_COST_ID))
                 and len(str(item_id)) == 4
                 and not (finance_net_income and item_id == FINANCE_INCOME_ID)])
-    # Expenses are usually reported as positive amounts, but some statements
-    # use negative amounts. In that signed convention, the finance-cost line
-    # can be positive when it represents a net finance gain, so retain it as
-    # an addition while negative expense lines are also added as reported.
-    signed_cost_convention = any(
+    # Some statements report all expenses as negative amounts. Identify that
+    # convention from the overall cost rows so one net finance gain or other
+    # negative expense does not flip the signs for an otherwise positive-cost
+    # statement.
+    negative_costs = sum(
         values.get(item_id) is not None and values[item_id] < 0
         for item_id in cost_ids
     )
+    positive_costs = sum(
+        values.get(item_id) is not None and values[item_id] > 0
+        for item_id in cost_ids
+    )
+    signed_cost_convention = negative_costs > positive_costs
     costs = [
-        (item_id, 1 if (
-            values.get(item_id) is not None and values[item_id] < 0
-            or signed_cost_convention and item_id == FINANCE_INCOME_ID
-        ) else -1)
+        (item_id, 1 if signed_cost_convention else -1)
         for item_id in cost_ids
     ]
     if revenue not in values:

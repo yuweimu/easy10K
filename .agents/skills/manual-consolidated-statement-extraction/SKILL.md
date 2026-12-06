@@ -10,8 +10,9 @@ Use this skill when automatic table extraction cannot produce reliable consolida
 ## 1. Identify and inspect the registered source
 
 - Read `pdf_hash`, local PDF path, stock code, reporting date, current `digestion_stage`, existing statement fields, and `extraction_report` from `report_digestion` using `LineItemStorage` or a read-only query.
+- **Always ignore existing extraction results for statement content.** Do not use, copy, compare against, or repair the report's existing database statement fields, `extraction_report`, extracted Markdown/JSON, OCR output, or earlier automatic extraction results when transcribing. The registered PDF (or its verified hash-matched review copy) is the sole source for statement rows, labels, values, periods, and units. Database fields may be read only for identifying the report and checking its workflow stage. Rebuild all three statements from the PDF even when prior extraction results look complete or correct.
 - Compute the PDF's MD5 and confirm it matches the registered hash before reading or rendering statement pages. Stop on a mismatch.
-- Inspect any existing exported Markdown files and legacy exact-hash overrides. Reuse correct reviewed content; do not create duplicate transcripts or alter a later digestion stage when the validated result is already stored.
+- Inspect any existing exported Markdown files and legacy exact-hash overrides before writing only to preserve user-authored edits. Do not treat their existing statement rows as transcription evidence or carry them forward without verifying each retained row against the PDF; rebuild all statement content from the PDF. Preserve existing files and user edits, making focused corrections where possible. Do not alter a later digestion stage when the validated result is already stored.
 - If `run.py` created `reports/ai-extract/manual-extraction-requests/<pdf_hash>.md`, read it and use its copied PDF as the review source. Verify its hash.
 - Locate all pages of each consolidated statement. Prefer titles containing `合并`; exclude `母公司`, notes-only tables, and historical summaries.
 

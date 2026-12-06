@@ -122,6 +122,35 @@ def update_report_digestion_stage(pdf_hash: str, data: ReportStageUpdate) -> dic
         return result
 
 
+@app.delete("/report-digestion/{pdf_hash}")
+def delete_report_digestion(pdf_hash: str) -> dict:
+    """Permanently remove a report's enrollment and its local PDF file."""
+    with LineItemStorage() as storage:
+        if not storage.database_url:
+            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+        try:
+            registered_path = storage.get_digestion_pdf_path(pdf_hash)
+            if registered_path is None:
+                raise HTTPException(status_code=404, detail="Report not found")
+            path = (PROJECT_DIR / registered_path).resolve()
+            if not path.is_relative_to((PROJECT_DIR / "reports").resolve()) or path.suffix.lower() != ".pdf":
+                raise HTTPException(status_code=403, detail="PDF is outside report directories")
+            local_path = storage.delete_report_digestion(pdf_hash)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning("Unable to delete report digestion enrollment", exc_info=True)
+            raise HTTPException(status_code=503, detail="Unable to delete report enrollment") from exc
+        if local_path is None:
+            raise HTTPException(status_code=404, detail="Report not found")
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Report enrollment was deleted but its PDF could not be removed", exc_info=True)
+            raise HTTPException(status_code=500, detail="Enrollment deleted, but unable to delete report PDF") from exc
+        return {"pdf_hash": pdf_hash, "deleted": True, "pdf_deleted": True}
+
+
 @app.get("/report-digestion")
 def get_report_digestion(
     page: int = Query(default=1, ge=1),
