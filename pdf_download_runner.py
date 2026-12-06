@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 from sina_download import DEFAULT_REPORTS_DIR, download_reports, fetch_report_download_links, is_expected_missing_download, validate_delay_range, parse_delay
+from report_download_common import stock_download_dir
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -105,7 +106,7 @@ def run_downloads(stock_list: Path = PROJECT_DIR / "stock_list.txt",
         print(f"Downloading reports for {code}", file=sys.stderr, flush=True)
         try:
             listings = fetch_report_download_links(code, timeout)
-            log_path = reports_dir / code / "downloads.json"
+            log_path = stock_download_dir(reports_dir, code) / "downloads.json"
             previous_count = (len(json.loads(log_path.read_text(encoding="utf-8"))["downloads"])
                               if log_path.is_file() else 0)
             result = download_reports(code, listings, reports_dir, timeout,

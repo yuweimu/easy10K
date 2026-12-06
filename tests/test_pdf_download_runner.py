@@ -93,9 +93,9 @@ class DownloadRunnerTests(unittest.TestCase):
             root = Path(directory)
             path = root / "stocks.txt"
             path.write_text("600519 A # ERROR\n")
-            (root / "reports/600519").mkdir(parents=True)
+            (root / "reports/19/600519").mkdir(parents=True)
             history = [{"status": "ERROR", "error": "old network failure"}]
-            (root / "reports/600519/downloads.json").write_text(json.dumps({"downloads": history}))
+            (root / "reports/19/600519/downloads.json").write_text(json.dumps({"downloads": history}))
             with patch("pdf_download_runner.fetch_report_download_links", return_value={}) as fetch, patch("pdf_download_runner.download_reports", return_value={"downloads": history + [{"status": "SKIPPED"}, {"status": "DONE"}]}):
                 run_downloads(path, root / "reports", retry_errors=True)
             fetch.assert_called_once_with("600519", 30)

@@ -20,6 +20,13 @@ from report_metadata import match_filename_reporting_date
 SINA_REFERER = "https://vip.stock.finance.sina.com.cn"
 
 
+def stock_download_dir(output_dir: Path, stock_code: str) -> Path:
+    """Return a stock's download directory grouped by its final two digits."""
+    if not isinstance(stock_code, str) or not re.fullmatch(r"\d{6}", stock_code):
+        raise ValueError("stock_code must be a six-digit string")
+    return Path(output_dir) / stock_code[-2:] / stock_code
+
+
 def download_pdf(download_url: str, destination: Path, timeout: float = 30,
                  referer: str = SINA_REFERER, *, opener=urlopen) -> dict:
     """Fetch and atomically publish a complete PDF."""

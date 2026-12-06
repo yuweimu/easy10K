@@ -39,6 +39,9 @@ MINORITY_INTEREST_REPORT_EXCEPTIONS = {
     # This report's subsidiary minority-interest receipt disclosure exceeds
     # the corresponding parent receipt amount in the source statement.
     ("852d32f9a0b399b2380b09f334ad0123", 83010101, 830101),
+    # This report discloses subsidiary minority-investor receipts as an
+    # included detail; the disclosed detail may exceed the parent line.
+    ("fa87f679f56715635c5aad826f4930ad", 83010101, 830101),
 }
 # The original 2023 annual report prints investing outflows 10,000.00 above
 # the sum of its three populated detail rows. Preserve the source amounts
@@ -130,10 +133,11 @@ def accounting_equations(state, result):
 
 
 def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
-                 relative_tolerance=Decimal("0.00001")):
+                 relative_tolerance=Decimal("0.00001"), emit_equations=False):
     result = check_statement(row, chart, "cash_flow_statement", REQUIRED_IDS, accounting_equations,
                              absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
                              required_numeric_ids=(OPENING_CASH_ID, CLOSING_CASH_ID),
+                             emit_equations=emit_equations,
                              source_equation_exceptions=SOURCE_EQUATION_EXCEPTIONS.get(
                                  row["pdf_hash"], ()))
     return result

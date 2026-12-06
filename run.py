@@ -2,16 +2,21 @@
 
 Usage:
     python run.py 300750
+    python run.py 300750 --reextract
 
 Each report is advanced from its current digestion stage. Deprecated reports are
 ignored. Pass --copy to copy reports ending at ExtractErr or AuditErr to the
 AI review directory after processing. Pass --deep-copy to also include reports
 ending at BalanceErr, IncomeErr, or CashFlowErr. Original PDFs
 are copied to reports/ai-extract with their PDF hashes in the filenames.
+Extraction or persistent audit failures for reports dated after November 2025
+also create a hash-specific manual extraction request and PDF under
+reports/ai-extract/manual-extraction-requests for the project skill workflow.
 """
 
 import argparse
 from collections import Counter
+from datetime import date
 from pathlib import Path
 import shutil
 import sys
@@ -26,6 +31,9 @@ from line_item_storage import LineItemStorage
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_AI_EXTRACT_DIR = PROJECT_DIR / "reports" / "ai-extract"
+MANUAL_EXTRACTION_CUTOFF = date(2025, 11, 30)
+MANUAL_EXTRACTION_SKILL = Path(".agents/skills/manual-consolidated-statement-extraction/SKILL.md")
+MANUAL_EXTRACTION_REQUEST_DIR = DEFAULT_AI_EXTRACT_DIR / "manual-extraction-requests"
 TERMINAL_STAGES = {"CashFlowOK", "ExCashFlowOK", "FileErr", "DuplicateDate"}
 REPORT_STAGES = (
     "FileOK", "FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
@@ -52,6 +60,35 @@ def _run_digest(module, pdf_hash: str) -> int:
     return module.main(["--hash", pdf_hash])
 
 
+def _run_report_digest(module, report: dict) -> int:
+    """Run a digester and include the full PDF path in any failure message."""
+    pdf_hash = report["pdf_hash"]
+    path_value = report.get("local_path")
+    pdf_path = Path(path_value) if path_value else None
+    if pdf_path is not None and not pdf_path.is_absolute():
+        pdf_path = PROJECT_DIR / pdf_path
+    full_path = str(pdf_path.resolve()) if pdf_path is not None else "<unavailable>"
+
+    try:
+        return_code = _run_digest(module, pdf_hash)
+    except Exception as error:
+        print(
+            f"{pdf_hash}: {module.__name__} raised an error for PDF {full_path}: {error}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 1
+
+    if return_code:
+        print(
+            f"{pdf_hash}: {module.__name__} failed for PDF {full_path} "
+            f"(exit code {return_code})",
+            file=sys.stderr,
+            flush=True,
+        )
+    return return_code
+
+
 def _release_storage_connection(storage: LineItemStorage) -> None:
     """Release the runner's read transaction before opening a worker connection.
 
@@ -64,7 +101,56 @@ def _release_storage_connection(storage: LineItemStorage) -> None:
     storage.close()
 
 
-def _process_report(storage: LineItemStorage, report: dict, stock_code: str) -> None:
+def _queue_manual_extraction_fallback(report: dict, error: Exception | str) -> Path | None:
+    """Create a manual-skill handoff for extraction or audit failures after Nov 2025."""
+    raw_date = report.get("reporting_date")
+    try:
+        reporting_date = date.fromisoformat(str(raw_date)[:10])
+    except (TypeError, ValueError):
+        return None
+    if reporting_date <= MANUAL_EXTRACTION_CUTOFF:
+        return None
+
+    pdf_hash = report["pdf_hash"]
+    source_value = report.get("local_path")
+    source = Path(source_value) if source_value else None
+    if source is not None and not source.is_absolute():
+        source = PROJECT_DIR / source
+    copied_pdf = None
+    if source is not None and source.is_file():
+        MANUAL_EXTRACTION_REQUEST_DIR.mkdir(parents=True, exist_ok=True)
+        copied_pdf = MANUAL_EXTRACTION_REQUEST_DIR / f"{pdf_hash}_{source.name}"
+        if source.resolve() != copied_pdf.resolve():
+            shutil.copy2(source, copied_pdf)
+
+    MANUAL_EXTRACTION_REQUEST_DIR.mkdir(parents=True, exist_ok=True)
+    request_path = MANUAL_EXTRACTION_REQUEST_DIR / f"{pdf_hash}.md"
+    pdf_path = copied_pdf or source
+    request_path.write_text(
+        "\n".join([
+            "# Manual consolidated-statement extraction requested",
+            "",
+            f"- PDF hash: `{pdf_hash}`",
+            f"- Stock code: `{report.get('stock_code') or 'unknown'}`",
+            f"- Reporting date: `{reporting_date.isoformat()}`",
+            f"- Original PDF: `{source or 'unavailable'}`",
+            f"- Review PDF: `{pdf_path or 'unavailable'}`",
+            f"- Automatic extraction error: `{error}`",
+            f"- Skill: `{MANUAL_EXTRACTION_SKILL.as_posix()}`",
+            "",
+            "Use the project manual-consolidated-statement-extraction skill for this hash. "
+            "Visually transcribe and validate all available consolidated statements, "
+            "including each statement's amount unit and reporting date, then persist "
+            "the verified extraction in `report_digestion`.",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+    return request_path
+
+
+def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
+                    reextract: bool = False) -> None:
     """Advance one report, stopping after a stage remains in an error state."""
     attempted_stages: set[str] = set()
     while True:
@@ -81,8 +167,66 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str) -> 
             return
         attempted_stages.add(stage)
 
+        if stage == "ExtractErr" and not reextract:
+            reporting_date = report.get("reporting_date")
+            report_label = f"{pdf_hash}({str(reporting_date)[:10] if reporting_date else ''})"
+            try:
+                request_path = _queue_manual_extraction_fallback(
+                    report, "Report is at ExtractErr; extraction retry was skipped"
+                )
+            except Exception as error:
+                request_path = None
+                print(
+                    f"{pdf_hash}: unable to queue manual extraction request: {error}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            if request_path:
+                print(
+                    f"{report_label}: skipping extraction retry at ExtractErr (use --reextract); "
+                    f"queued for manual extraction: {request_path}",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"{report_label}: skipping extraction retry at ExtractErr (use --reextract); "
+                    "no manual request was queued",
+                    flush=True,
+                )
+            return
+
         if stage in {"FileOK", "ExtractErr"}:
             print(f"{pdf_hash}: extracting {path}", flush=True)
+            try:
+                _extract_one_report(storage, report, None, PROJECT_DIR)
+            except Exception as error:
+                print(f"{pdf_hash}: extraction failed: {error}", file=sys.stderr)
+                storage.close()
+                try:
+                    storage.update_report_digestion_stage(pdf_hash, "ExtractErr")
+                except Exception as stage_error:
+                    print(f"{pdf_hash}: unable to save ExtractErr: {stage_error}", file=sys.stderr)
+                try:
+                    request_path = _queue_manual_extraction_fallback(report, error)
+                    if request_path:
+                        print(
+                            f"{pdf_hash}: queued manual extraction fallback "
+                            f"for reporting date {report['reporting_date']}: {request_path}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                except Exception as fallback_error:
+                    print(
+                        f"{pdf_hash}: unable to queue manual extraction fallback: "
+                        f"{fallback_error}",
+                        file=sys.stderr,
+                    )
+                return
+            report = _refresh_report(storage, stock_code, pdf_hash)
+            continue
+
+        if stage == "AuditErr" and reextract:
+            print(f"{pdf_hash}: re-extracting after AuditErr (--reextract)", flush=True)
             try:
                 _extract_one_report(storage, report, None, PROJECT_DIR)
             except Exception as error:
@@ -99,19 +243,42 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str) -> 
         if stage in {"ExtractOK", "AuditErr"}:
             print(f"{pdf_hash}: auditing extraction", flush=True)
             _release_storage_connection(storage)
-            audit_extraction.audit_extracted_reports(
+            audit_results = audit_extraction.audit_extracted_reports(
                 PROJECT_DIR / "extracted" / "pdf",
                 pdf_hash=pdf_hash,
                 stock_code=stock_code,
                 retry=stage == "AuditErr",
             )
             report = _refresh_report(storage, stock_code, pdf_hash)
+            if stage == "AuditErr" and report["digestion_stage"] == "AuditErr":
+                audit_result = next(
+                    (item for item in audit_results if item.get("pdf_hash") == pdf_hash),
+                    {},
+                )
+                audit_reason = "; ".join(audit_result.get("issues", []))
+                if not audit_reason:
+                    audit_reason = audit_result.get("error") or "AuditErr remained after retry"
+                try:
+                    request_path = _queue_manual_extraction_fallback(report, audit_reason)
+                    if request_path:
+                        print(
+                            f"{pdf_hash}: queued manual extraction fallback after audit retry "
+                            f"for reporting date {report['reporting_date']}: {request_path}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                except Exception as fallback_error:
+                    print(
+                        f"{pdf_hash}: unable to queue manual extraction fallback after audit: "
+                        f"{fallback_error}",
+                        file=sys.stderr,
+                    )
             continue
 
         if stage in {"AuditOK", "ManualPass", "BalanceErr"}:
             print(f"{pdf_hash}: digesting balance sheet", flush=True)
             _release_storage_connection(storage)
-            return_code = _run_digest(digest_bs, pdf_hash)
+            return_code = _run_report_digest(digest_bs, report)
             report = _refresh_report(storage, stock_code, pdf_hash)
             if return_code:
                 return
@@ -120,7 +287,7 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str) -> 
         if stage in {"BalanceOK", "IncomeErr"}:
             print(f"{pdf_hash}: digesting income statement", flush=True)
             _release_storage_connection(storage)
-            return_code = _run_digest(digest_is, pdf_hash)
+            return_code = _run_report_digest(digest_is, report)
             report = _refresh_report(storage, stock_code, pdf_hash)
             if return_code:
                 return
@@ -129,7 +296,7 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str) -> 
         if stage in {"IncomeOK", "CashFlowErr"}:
             print(f"{pdf_hash}: digesting cash-flow statement", flush=True)
             _release_storage_connection(storage)
-            return_code = _run_digest(digest_cf, pdf_hash)
+            return_code = _run_report_digest(digest_cf, report)
             report = _refresh_report(storage, stock_code, pdf_hash)
             if return_code:
                 return
@@ -196,6 +363,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Copy ExtractErr/AuditErr original PDFs to reports/ai-extract")
     parser.add_argument("--deep-copy", action="store_true",
                         help="Also copy BalanceErr/IncomeErr/CashFlowErr original PDFs (and ExtractErr/AuditErr)")
+    parser.add_argument("--reextract", action="store_true",
+                        help="Re-run extraction for reports currently at ExtractErr or AuditErr")
     args = parser.parse_args(argv)
 
     with LineItemStorage() as storage:
@@ -209,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"Found {len(reports)} non-deprecated reports for {args.stock_code}.", flush=True)
         for report in reports:
-            _process_report(storage, report, args.stock_code)
+            _process_report(storage, report, args.stock_code, reextract=args.reextract)
         final_reports = storage.get_report_pipeline_rows(args.stock_code)
 
     copied = _copy_error_reports(final_reports, DEFAULT_AI_EXTRACT_DIR,

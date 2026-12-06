@@ -70,7 +70,8 @@ The range must satisfy `0 <= MIN <= MAX`; equal bounds give a fixed
 delay. Successful lines receive a trailing
 `# DOWNLOADED` marker, saved atomically after each completed stock. Blank lines
 and comments are ignored; `# DOWNLOADED` lines are skipped. Existing
-`reports/download/{stock_code}` directories are reused, and already downloaded PDFs are
+`reports/download/{last_two_digits}/{stock_code}` directories are reused (for example,
+`reports/download/19/600519`), and already downloaded PDFs are
 skipped individually by the downloader. Running either downloader with a stock code
 only enrolls and audits PDFs already in the local directory, without contacting the
 source. Pass `--fetch` to query the latest listing and download PDFs, for example

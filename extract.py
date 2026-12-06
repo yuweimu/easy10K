@@ -65,209 +65,17 @@ REPORTING_DATE_OVERRIDES = {
     "c65b86440a39365c0f991ab3632f1d4b": "2016-12-31",
 }
 STOCK_CODE_OVERRIDES = {
+    "4094d19f97de6eac9ad1558070f3a11f": "600030",  # CITIC Securities cover and company information verified visually.
     "a7dbe0881d204c5d480add84c35dcdd5": "002179",
 }
-# Page 62 of this report is a scanned image, so its consolidated liabilities
-# and equity are absent from the PDF text layer. These rows were transcribed
-# from the rendered source page; pages 63-64 contain the separate company-only
-# statement and must not be used as a continuation of the consolidated one.
-MANUAL_BALANCE_SHEET_CONTINUATIONS = {
-    "a52c70c40f6fef399dd80e608c770588": (62, [
-        ["流动负债", "", "", ""],
-        ["短期借款", "(六)20", "1,369,538,625.00", "12,799,966,582.00"],
-        ["应付票据", "(六)21", "7,445,585,943.06", "4,205,233,491.00"],
-        ["应付账款", "(六)22", "16,591,354,270.89", "25,196,407,749.32"],
-        ["合同负债", "(六)23", "2,990,342,473.92", "3,433,904,092.43"],
-        ["应付职工薪酬", "(六)24", "404,105,699.93", "2,060,853,914.65"],
-        ["应交税费", "(六)25", "604,644,510.13", "2,551,412,583.25"],
-        ["其他应付款", "(六)26", "2,562,529,001.18", "2,916,697,689.61"],
-        ["一年内到期的非流动负债", "(六)27", "72,504,625.27", "-"],
-        ["其他流动负债", "(六)28", "2,931,463,591.49", "1,214,941,169.33"],
-        ["流动负债合计", "", "34,972,068,740.87", "54,379,417,271.59"],
-        ["非流动负债", "", "", ""],
-        ["长期借款", "(六)20", "3,198,591,372.80", "2,157,805,500.00"],
-        ["租赁负债", "(六)29", "63,570,634.64", ""],
-        ["递延收益", "(六)30", "2,609,782,412.88", "2,321,651,768.28"],
-        ["递延所得税负债", "(六)19", "513,114,581.64", "252,949,267.07"],
-        ["非流动负债合计", "", "6,385,059,001.96", "4,732,406,535.35"],
-        ["负债合计", "", "41,357,127,742.83", "59,111,823,806.94"],
-        ["股东权益", "", "", ""],
-        ["股本", "(六)31", "9,127,269,000.00", "9,127,269,000.00"],
-        ["资本公积", "(六)32", "1,411,231,014.42", "1,411,231,014.42"],
-        ["其他综合收益", "(六)52", "(180,488,886.10)", "(262,321,113.07)"],
-        ["盈余公积", "(六)33", "5,557,197,193.12", "5,628,946,670.54"],
-        ["未分配利润", "(六)34", "35,561,697,381.48", "36,619,705,509.19"],
-        ["归属于本公司股东权益合计", "", "51,476,905,702.92", "52,524,831,081.08"],
-        ["少数股东权益", "", "-", "163,756,409.79"],
-        ["股东权益合计", "", "51,476,905,702.92", "52,688,587,490.87"],
-        ["负债和股东权益总计", "", "92,834,033,445.75", "111,800,411,297.81"],
-    ]),
-}
-
-# China Shenhua's 2025 consolidated balance sheet spans five pages whose PDF
-# text layer is flattened into prose and yields no table rows. These rows were
-# transcribed from a visual review of physical pages 147–151. Amounts are in
-# RMB millions; the source's "*" marker means less than RMB 0.5 million and is
-# preserved as printed. The comparative 2024 column is marked as restated.
-MANUAL_BALANCE_SHEET_TRANSCRIPTIONS = {
-    "e4dba343dd80233849f751418215d718": (147, 151, [
-        ["项目", "附注", "2025年12月31日", "2024年12月31日（已重述）"],
-        ["流动资产", "", "", ""],
-        ["货币资金", "五、1", "96,772", "143,845"],
-        ["其中：存放财务公司款项", "", "41,247", "76,258"],
-        ["交易性金融资产", "五、2", "-*", "17,302"],
-        ["应收票据", "五、3", "5,618", "3,036"],
-        ["应收账款", "五、4", "13,225", "12,569"],
-        ["应收款项融资", "", "1,495", "1,174"],
-        ["预付款项", "五、5", "6,509", "6,544"],
-        ["其他应收款", "五、6", "2,910", "2,302"],
-        ["存货", "五、7", "11,850", "12,666"],
-        ["其他流动资产", "五、8", "8,590", "7,701"],
-        ["流动资产合计", "", "146,969", "207,139"],
-        ["非流动资产", "", "", ""],
-        ["长期股权投资", "五、9", "62,044", "59,842"],
-        ["其他权益工具投资", "五、10", "3,175", "2,787"],
-        ["其他非流动金融资产", "", "113", "60"],
-        ["固定资产", "五、11", "272,172", "261,820"],
-        ["在建工程", "五、12", "33,262", "28,721"],
-        ["使用权资产", "五、13", "1,548", "1,566"],
-        ["无形资产", "五、14", "69,857", "66,663"],
-        ["长期待摊费用", "", "5,849", "4,175"],
-        ["递延所得税资产", "五、15", "6,696", "6,367"],
-        ["其他非流动资产", "五、16", "26,076", "28,882"],
-        ["非流动资产合计", "", "480,792", "460,883"],
-        ["资产总计", "", "627,761", "668,022"],
-        ["流动负债", "", "", ""],
-        ["短期借款", "五、17", "409", "4,812"],
-        ["应付票据", "五、18", "337", "146"],
-        ["应付账款", "五、19", "41,176", "38,815"],
-        ["预收款项", "", "28", "75"],
-        ["合同负债", "五、20", "3,810", "4,001"],
-        ["应付职工薪酬", "五、21", "8,199", "8,253"],
-        ["应交税费", "五、22", "9,145", "9,125"],
-        ["其他应付款", "五、23", "12,948", "17,219"],
-        ["一年内到期的非流动负债", "五、24", "9,364", "18,519"],
-        ["其他流动负债", "五、25", "3,846", "4,151"],
-        ["流动负债合计", "", "89,262", "105,116"],
-        ["非流动负债", "", "", ""],
-        ["长期借款", "五、26", "28,268", "31,682"],
-        ["租赁负债", "五、13", "971", "1,133"],
-        ["长期应付款", "五、27", "14,250", "20,420"],
-        ["预计负债", "五、28", "9,960", "10,323"],
-        ["递延所得税负债", "五、15", "1,760", "1,348"],
-        ["其他非流动负债", "五、20", "1,839", "1,355"],
-        ["非流动负债合计", "", "57,048", "66,261"],
-        ["负债合计", "", "146,310", "171,377"],
-        ["股东权益", "", "", ""],
-        ["股本", "五、29", "19,869", "19,869"],
-        ["资本公积", "五、30", "81,319", "81,276"],
-        ["其他综合收益", "五、31", "1,677", "1,583"],
-        ["专项储备", "五、32", "24,828", "23,892"],
-        ["盈余公积", "五、33", "11,433", "11,433"],
-        ["未分配利润", "五、34", "269,981", "281,506"],
-        ["归属于母公司股东权益合计", "", "409,107", "419,559"],
-        ["少数股东权益", "", "72,344", "77,086"],
-        ["股东权益合计", "", "481,451", "496,645"],
-        ["负债和股东权益总计", "", "627,761", "668,022"],
-    ]),
-}
-
-MANUAL_INCOME_STATEMENT_TRANSCRIPTIONS = {
-    "e4dba343dd80233849f751418215d718": (155, 157, [23, 16, 5], [
-        ["项目", "附注", "2025年度", "2024年度（已重述）"],
-        ["一、营业收入", "五、35", "294,916", "339,788"],
-        ["减：营业成本", "五、35", "191,465", "223,923"],
-        ["税金及附加", "五、36", "16,978", "18,217"],
-        ["销售费用", "五、37", "527", "574"],
-        ["管理费用", "五、38", "11,380", "10,924"],
-        ["研发费用", "六、1", "2,854", "2,740"],
-        ["财务费用", "五、39", "445", "382"],
-        ["其中：利息费用", "", "2,385", "2,953"],
-        ["利息收入", "", "2,270", "2,755"],
-        ["加：其他收益", "五、40", "297", "336"],
-        ["投资收益（损失以“-”号填列）", "五、41", "4,155", "4,872"],
-        ["其中：对联营企业的投资收益", "", "3,762", "4,345"],
-        ["公允价值变动损益（损失以“-”号填列）", "", "1", "2"],
-        ["信用减值损失（损失以“-”号填列）", "五、42", "(4)", "(131)"],
-        ["资产减值损失（损失以“-”号填列）", "五、43", "(191)", "(1,132)"],
-        ["资产处置收益（损失以“-”号填列）", "", "7", "107"],
-        ["二、营业利润", "", "75,532", "87,082"],
-        ["加：营业外收入", "五、44", "685", "833"],
-        ["减：营业外支出", "五、45", "(3,122)", "4,987"],
-        ["三、利润总额", "", "79,339", "82,928"],
-        ["减：所得税费用", "五、46", "16,556", "16,929"],
-        ["四、净利润", "", "62,783", "65,999"],
-        ["（一）按经营持续性分类", "", "", ""],
-        ["1、持续经营净利润", "", "62,783", "65,999"],
-        ["2、终止经营净利润", "", "-", "-"],
-        ["（二）按所有权归属分类", "", "", ""],
-        ["1、归属于母公司股东的净利润", "", "52,849", "55,805"],
-        ["2、少数股东损益", "", "9,934", "10,194"],
-        ["五、其他综合收益的税后净额", "五、31", "", ""],
-        ["归属于母公司股东的其他综合收益的税后净额", "", "", ""],
-        ["（一）不能重分类进损益的其他综合收益", "", "", ""],
-        ["1、权益法下不能转损益的其他综合收益", "", "121", "(13)"],
-        ["2、其他权益工具投资公允价值变动", "", "294", "225"],
-        ["（二）将重分类进损益的其他综合收益", "", "", ""],
-        ["1、权益法下可转损益的其他综合收益", "", "(123)", "219"],
-        ["2、外币财务报表折算差额", "", "(198)", "126"],
-        ["归属于母公司股东的其他综合收益的税后净额合计", "", "94", "557"],
-        ["归属于少数股东的其他综合收益的税后净额", "", "(78)", "63"],
-        ["六、综合收益总额", "", "62,799", "66,619"],
-        ["归属于母公司股东的综合收益总额", "", "52,943", "56,362"],
-        ["归属于少数股东的综合收益总额", "", "9,856", "10,257"],
-        ["七、每股收益", "", "", ""],
-        ["基本及稀释每股收益（人民币元）", "", "2.660", "2.809"],
-    ]),
-}
-
-MANUAL_CASH_FLOW_STATEMENT_TRANSCRIPTIONS = {
-    "e4dba343dd80233849f751418215d718": (160, 163, [12, 15, 12, 4], [
-        ["项目", "附注", "2025年度", "2024年度（已重述）"],
-        ["一、经营活动产生的现金流量", "", "", ""],
-        ["销售商品、提供劳务收到的现金", "", "296,161", "356,763"],
-        ["收到的税费返还", "", "358", "536"],
-        ["收到其他与经营活动有关的现金", "", "14,325", "15,155"],
-        ["经营活动现金流入小计", "", "310,844", "372,454"],
-        ["购买商品、接受劳务支付的现金", "", "(132,813)", "(173,077)"],
-        ["支付给职工以及为职工支付的现金", "", "(51,500)", "(49,205)"],
-        ["支付的各项税费", "", "(37,637)", "(40,297)"],
-        ["支付其他与经营活动有关的现金", "", "(13,835)", "(18,789)"],
-        ["经营活动现金流出小计", "", "(235,785)", "(281,368)"],
-        ["经营活动产生的现金流量净额", "五、47(1)", "75,059", "91,086"],
-        ["二、投资活动产生的现金流量", "", "", ""],
-        ["收回投资收到的现金", "", "48,339", "410"],
-        ["取得投资收益收到的现金", "", "4,487", "3,488"],
-        ["处置固定资产、无形资产和其他长期资产收回的现金净额", "", "2,398", "1,242"],
-        ["收到已到期于金融机构的定期存款", "", "22,564", "24,619"],
-        ["收到其他与投资活动有关的现金", "", "-", "161"],
-        ["投资活动现金流入小计", "", "77,788", "29,920"],
-        ["购建固定资产、无形资产和其他长期资产支付的现金", "", "(48,398)", "(37,708)"],
-        ["投资支付的现金", "", "(31,529)", "(18,085)"],
-        ["收购子公司支付的现金", "", "(853)", "-"],
-        ["存放于金融机构的定期存款", "", "(15,259)", "(53,257)"],
-        ["存放于金融机构的限制用途资金的净额", "", "(3,357)", "(6,951)"],
-        ["支付其他与投资活动有关的现金", "", "(186)", "(14)"],
-        ["投资活动现金流出小计", "", "(99,582)", "(116,015)"],
-        ["投资活动产生的现金流量净额", "", "(21,794)", "(86,095)"],
-        ["三、筹资活动产生的现金流量", "", "", ""],
-        ["吸收投资收到的现金", "", "2,630", "1,015"],
-        ["其中：子公司吸收少数股东投资收到的现金", "", "2,630", "1,015"],
-        ["取得借款收到的现金", "", "9,697", "15,363"],
-        ["收到的其他与筹资活动有关的现金", "", "2,152", "2,821"],
-        ["筹资活动现金流入小计", "", "14,479", "19,199"],
-        ["偿还债务支付的现金", "", "(22,913)", "(13,138)"],
-        ["分配股利、利润或偿付利息支付的现金", "", "(87,204)", "(53,980)"],
-        ["其中：子公司支付给少数股东的股利、利润", "", "(20,588)", "(6,809)"],
-        ["支付的其他与筹资活动有关的现金", "", "(604)", "(671)"],
-        ["筹资活动现金流出小计", "", "(110,721)", "(67,789)"],
-        ["筹资活动产生的现金流量净额", "", "(96,242)", "(48,590)"],
-        ["四、汇率变动对现金及现金等价物的影响", "", "(148)", "84"],
-        ["五、现金及现金等价物净减少额", "五、47(1)", "(43,125)", "(43,515)"],
-        ["加：年初现金及现金等价物余额", "", "66,413", "109,928"],
-        ["六、年末现金及现金等价物余额", "五、47(2)", "23,288", "66,413"],
-    ]),
-}
+# Manual source rows are stored in export_edit. Keep the empty registries as
+# compatibility hooks for focused extraction fixtures; do not add report data here.
+MANUAL_BALANCE_SHEET_PAGE_ROW_COUNTS = {}
+MANUAL_STATEMENT_TITLES = {}
+MANUAL_STATEMENT_METADATA = {}
+MANUAL_BALANCE_SHEET_TRANSCRIPTIONS = {}
+MANUAL_INCOME_STATEMENT_TRANSCRIPTIONS = {}
+MANUAL_CASH_FLOW_STATEMENT_TRANSCRIPTIONS = {}
 
 
 class DuplicateDateError(ValueError):
@@ -717,6 +525,8 @@ class Statement:
     rows: list[list[str]] = field(default_factory=list)
     text: str = ""
     source_rows: list[dict] = field(default_factory=list)
+    amount_unit: str | None = None
+    reporting_date: str | None = None
 
     def markdown(self) -> str:
         """Include the caption (notably currency units) and extracted tables."""
@@ -734,6 +544,10 @@ class Statement:
         amount_unit = AMOUNT_UNIT_PATTERN.search(self.text)
         if amount_unit:
             captions.append(amount_unit.group(0))
+        if self.reporting_date:
+            captions.insert(0, self.reporting_date)
+        if self.amount_unit:
+            captions.append(self.amount_unit)
         caption = "\n".join(dict.fromkeys(captions))
         parts = [f"# {self.title}", caption if self.rows else self.text.strip()]
         if self.rows:
@@ -1188,69 +1002,55 @@ def extract_report(pdf_path: str | Path) -> ReportExtraction:
                             result.balance_sheet_reporting_date = heading_dates[0]
                 top = bbox[3]
             active = _collect_statement_region(page, page_number, lines, active, result, top, page.rect.height)
-    manual_continuation = MANUAL_BALANCE_SHEET_CONTINUATIONS.get(result.pdf_hash)
-    if manual_continuation:
-        page_number, rows = manual_continuation
-        statement = result.balance_sheet
-        asset_total = next((row for row in statement.rows
-                            if row and normalize_label(row[0]) == "资产总计"), None) if statement else None
-        if (statement is not None and statement.title == "合并资产负债表"
-                and asset_total is not None
-                and len(asset_total) >= 4
-                and asset_total[2:4] == ["92,834,033,445.75", "111,800,411,297.81"]):
-            statement.rows.extend([row[:] for row in rows])
-            statement.pages = sorted({page for page in statement.pages
-                                      if page < page_number} | {page_number})
-            statement.source_rows.extend(
-                {"page_number": page_number, "bbox": None, "cells": row[:],
-                 "extraction_method": "manual_visual_transcription"}
-                for row in rows
-            )
-            result.warnings.append(
-                f"page {page_number}: manually transcribed scanned continuation "
-                "of the consolidated balance sheet; company-only statement excluded"
-            )
-        else:
-            result.warnings.append(
-                f"page {page_number}: scanned balance-sheet continuation override "
-                "did not match expected consolidated asset total"
-            )
+    for name, (reporting_date, amount_unit) in MANUAL_STATEMENT_METADATA.get(result.pdf_hash, {}).items():
+        transcriptions = {
+            "balance_sheet": MANUAL_BALANCE_SHEET_TRANSCRIPTIONS,
+            "income_statement": MANUAL_INCOME_STATEMENT_TRANSCRIPTIONS,
+            "cash_flow_statement": MANUAL_CASH_FLOW_STATEMENT_TRANSCRIPTIONS,
+        }[name]
+        if result.pdf_hash not in transcriptions:
+            continue
+        first_page = transcriptions[result.pdf_hash][0]
+        expected_title = {
+            "balance_sheet": "合并资产负债表", "income_statement": "合并利润表",
+            "cash_flow_statement": "合并现金流量表",
+        }[name]
+        expected_title = MANUAL_STATEMENT_TITLES.get(result.pdf_hash, {}).get(name, expected_title)
+        with pymupdf.open(path) as document:
+            source_text = document[first_page - 1].get_text(sort=True)
+        if expected_title not in re.sub(r"\s+", "", source_text):
+            raise ValueError(f"Manual {name} source page lacks its consolidated title")
+        statement = getattr(result, name)
+        if statement is None:
+            statement = Statement(expected_title)
+            setattr(result, name, statement)
+        if statement.title == expected_title:
+            statement.text = source_text
+            if not AMOUNT_UNIT_PATTERN.search(statement.text):
+                statement.text += f"\n金额单位：{amount_unit}"
+            if name == "balance_sheet":
+                result.balance_sheet_reporting_date = reporting_date
+                result.balance_sheet_table_reporting_date = reporting_date
     manual_transcription = MANUAL_BALANCE_SHEET_TRANSCRIPTIONS.get(result.pdf_hash)
     if manual_transcription:
         first_page, last_page, rows = manual_transcription
         statement = result.balance_sheet
-        if statement is not None and statement.title == "合并资产负债表":
+        expected_title = MANUAL_STATEMENT_TITLES.get(result.pdf_hash, {}).get(
+            "balance_sheet", "合并资产负债表")
+        if statement is not None and statement.title == expected_title:
             statement.rows = [row[:] for row in rows]
             statement.pages = list(range(first_page, last_page + 1))
+            counts = MANUAL_BALANCE_SHEET_PAGE_ROW_COUNTS[result.pdf_hash]
+            page_numbers = [page for page, count in zip(
+                range(first_page, last_page + 1), counts) for _ in range(count)]
+            if len(page_numbers) != len(rows):
+                raise ValueError("Manual balance-sheet page counts do not match its rows")
             statement.source_rows = [
-                source_row for source_row in statement.source_rows
-                if source_row.get("page_number") not in range(first_page, last_page + 1)
-            ]
-            statement.source_rows.extend(
-                {"page_number": page_number, "bbox": None, "cells": row[:],
+                {"page_number": page, "bbox": None, "cells": row[:],
                  "extraction_method": "manual_visual_transcription"}
-                for page_number, row in zip(
-                    [first_page] * 13 + [first_page + 1] * 13
-                    + [first_page + 2] * 12 + [first_page + 3] * 9
-                    + [last_page] * 11,
-                    rows,
-                )
-            )
-            if not statement.text or not AMOUNT_UNIT_PATTERN.search(statement.text):
-                statement.text = (
-                    "合并资产负债表\n2025年12月31日\n"
-                    "2024年12月31日（已重述）\n（金额单位：人民币百万元）"
-                )
-            result.warnings.append(
-                f"pages {first_page}-{last_page}: balance sheet rows manually "
-                "transcribed from the consolidated report; 2024 comparative is restated"
-            )
-        else:
-            result.warnings.append(
-                f"pages {first_page}-{last_page}: manual balance-sheet transcription "
-                "was not applied because the consolidated statement title was not detected"
-            )
-    for statement_name, transcriptions, expected_title in (
+                for page, row in zip(page_numbers, rows)
+            ]
+    for name, transcriptions, default_title in (
         ("income_statement", MANUAL_INCOME_STATEMENT_TRANSCRIPTIONS, "合并利润表"),
         ("cash_flow_statement", MANUAL_CASH_FLOW_STATEMENT_TRANSCRIPTIONS, "合并现金流量表"),
     ):
@@ -1258,38 +1058,26 @@ def extract_report(pdf_path: str | Path) -> ReportExtraction:
         if not manual_rows:
             continue
         first_page, last_page, page_row_counts, rows = manual_rows
-        page_numbers = [
-            page_number
-            for page_number, count in zip(range(first_page, last_page + 1), page_row_counts)
-            for _ in range(count)
-        ]
-        statement = getattr(result, statement_name)
-        if statement is not None and statement.title == expected_title and len(page_numbers) == len(rows):
+        page_numbers = [page for page, count in zip(
+            range(first_page, last_page + 1), page_row_counts) for _ in range(count)]
+        statement = getattr(result, name)
+        expected_title = MANUAL_STATEMENT_TITLES.get(result.pdf_hash, {}).get(name, default_title)
+        if statement is not None and statement.title == expected_title:
+            if len(page_numbers) != len(rows):
+                raise ValueError(f"Manual {name} page counts do not match its rows")
             statement.rows = [row[:] for row in rows]
             statement.pages = list(range(first_page, last_page + 1))
             statement.source_rows = [
-                source_row for source_row in statement.source_rows
-                if source_row.get("page_number") not in range(first_page, last_page + 1)
-            ]
-            statement.source_rows.extend(
-                {"page_number": page_number, "bbox": None, "cells": row[:],
+                {"page_number": page, "bbox": None, "cells": row[:],
                  "extraction_method": "manual_visual_transcription"}
-                for page_number, row in zip(page_numbers, rows)
-            )
-            if not statement.text or not AMOUNT_UNIT_PATTERN.search(statement.text):
-                statement.text = (
-                    f"{expected_title}\n2025年度\n2024年度（已重述）\n"
-                    "（金额单位：人民币百万元）"
-                )
-            result.warnings.append(
-                f"pages {first_page}-{last_page}: {expected_title} rows manually "
-                "transcribed from the consolidated report; parent-company statement excluded"
-            )
-        else:
-            result.warnings.append(
-                f"pages {first_page}-{last_page}: manual {statement_name} transcription "
-                "was not applied because its expected title or row/page count did not match"
-            )
+                for page, row in zip(page_numbers, rows)
+            ]
+    if result.pdf_hash in {'9cd49b0ac1ced1e745b2f110c4599946', '6a28ef4148a44c3a4388cfe5618fc3e8', 'be8164bd29635d0870b42bf5a56dc4be', '62fe0d118a5796a5b29e3be9c8af91f0', '5734a4d7260aedd240d4752838a386ec', 'a6de30a0492a48e1c424517219308d54', '1986eee1c434c0ec1918020e8c18d3ac'}:
+        result.warnings.append(
+            "Manual source arithmetic reconciles for both periods. The line-item chart "
+            "has unsupported bank/combined-statement labels; preserve the source rows "
+            "and do not interpret extraction success as digestion approval."
+        )
     # Some reports omit the currency unit from the income statement or cash
     # flow statement even though it is stated on the balance sheet. Inherit
     # it only when that statement has no unit of its own.
@@ -1303,6 +1091,20 @@ def extract_report(pdf_path: str | Path) -> ReportExtraction:
             statement = getattr(result, statement_name)
             if statement is not None and not AMOUNT_UNIT_PATTERN.search(statement.text):
                 statement.text += "\n" + balance_sheet_unit.group(0)
+                result.warnings.append(
+                    f"{statement_name}: amount unit inherited from the report's balance-sheet caption"
+                )
+    for statement in (result.balance_sheet, result.income_statement, result.cash_flow_statement):
+        if statement is None:
+            continue
+        unit = AMOUNT_UNIT_PATTERN.search(statement.text)
+        statement.amount_unit = unit.group(0) if unit else None
+        dates = match_reporting_dates(statement.text)
+        statement.reporting_date = dates[0] if dates else None
+    for name, (reporting_date, amount_unit) in MANUAL_STATEMENT_METADATA.get(result.pdf_hash, {}).items():
+        statement = getattr(result, name)
+        statement.reporting_date = reporting_date
+        statement.amount_unit = amount_unit
     _reconcile_income_tax_benefit(result.income_statement)
     result.balance_sheet_reporting_date = (
         result.balance_sheet_table_reporting_date or result.balance_sheet_reporting_date

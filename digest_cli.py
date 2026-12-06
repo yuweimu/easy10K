@@ -3,6 +3,7 @@
 import argparse
 from decimal import Decimal, InvalidOperation
 import json
+from pathlib import Path
 import re
 import sys
 
@@ -23,18 +24,39 @@ def pdf_hash_argument(value: str) -> str:
     return value.strip().lower()
 
 
-def _print_result(row: dict, result: dict) -> None:
+def _print_result(row: dict, result: dict, storage=None) -> None:
     if result["passed"]:
         print(f"{row['pdf_hash']}: PASS", flush=True)
     else:
+        local_path = row.get("local_path")
+        if not local_path and storage is not None:
+            try:
+                local_path = storage.get_digestion_pdf_path(row["pdf_hash"])
+            except Exception:
+                local_path = None
+        if local_path:
+            pdf_path = Path(local_path)
+            if not pdf_path.is_absolute():
+                pdf_path = Path(__file__).resolve().parent / pdf_path
+            print(
+                f"{row['pdf_hash']}: digestion failed for PDF: {pdf_path.resolve()}",
+                file=sys.stderr,
+                flush=True,
+            )
+        else:
+            print(
+                f"{row['pdf_hash']}: digestion failed; PDF file path unavailable",
+                file=sys.stderr,
+                flush=True,
+            )
         print(json.dumps({key: value for key, value in result.items()
                           if key != "items"}, ensure_ascii=False), flush=True)
 
 
 def print_equation(pdf_hash: str, item_id: int, item_name: str,
                    amount, expression: str, total, difference, tolerance,
-                   passed: bool) -> None:
-    if passed:
+                   passed: bool, *, show_passed: bool = False) -> None:
+    if passed and not show_passed:
         return None
     """Print one consistently formatted accounting equation."""
     status = "PASS" if passed else "FAIL"
@@ -55,6 +77,8 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                         help="Process this hash regardless of stage")
     parser.add_argument("--stock_code", help="Process only reports for this stock code")
     parser.add_argument("--retry", action="store_true", help=retry_help)
+    parser.add_argument("--equation", action="store_true",
+                        help="Print every evaluated accounting equation")
     parser.add_argument("--ex", action="store_true",
                         help="Digest externally extracted *_ex Markdown through Ex* stages")
     parser.add_argument("--absolute-tolerance", type=nonnegative_decimal,
@@ -97,6 +121,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                     row, chart,
                     absolute_tolerance=args.absolute_tolerance,
                     relative_tolerance=args.relative_tolerance,
+                    emit_equations=args.equation,
                 )
             except Exception as error:
                 result = {"pdf_hash": row["pdf_hash"], "statement": statement,
@@ -121,7 +146,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                 succeeded += 1
             else:
                 failures += 1
-            _print_result(row, result)
+            _print_result(row, result, storage)
 
     print(f"Summary: {succeeded} succeeded, {failures} failed", flush=True)
     return int(failures > 0)

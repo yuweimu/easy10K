@@ -722,9 +722,12 @@ class LineItemStorage:
             total = cursor.fetchone()[0]
             total_pages = max(1, (total + page_size - 1) // page_size)
             page = min(page, total_pages)
+            order_by = ("reporting_date DESC NULLS LAST, pdf_hash"
+                        if report_group == "Search"
+                        else "updated_at DESC NULLS LAST, pdf_hash")
             cursor.execute(
                 "SELECT " + ", ".join(fields) + " FROM report_digestion " + where +
-                "ORDER BY updated_at DESC NULLS LAST, pdf_hash LIMIT %s OFFSET %s",
+                "ORDER BY " + order_by + " LIMIT %s OFFSET %s",
                 parameters + (page_size, (page - 1) * page_size),
             )
             items = [dict(zip(fields, row)) for row in cursor.fetchall()]

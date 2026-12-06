@@ -54,4 +54,6 @@ markdown/
 preprocessed/
 extracted/
 tmp/
+.review-pages/
+.generated_images/
 

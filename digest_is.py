@@ -261,10 +261,14 @@ def accounting_equations(state, result):
     # Some reports omit the amount on OCI attribution rows while providing
     # amounts for their children. Derive only missing/blank parents; an
     # explicitly reported amount, including zero, remains authoritative.
-    for parent in (OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID,
-                   OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-                   OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID,
-                   OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID):
+    # Roll up nested OCI groups from the deepest level first. Otherwise an
+    # absent 5701 parent can be filled with zero before its blank 570101/570103
+    # children have themselves been derived from their reported components.
+    for parent in sorted((OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID,
+                          OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
+                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID,
+                          OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+                         key=lambda item_id: len(str(item_id)), reverse=True):
         children = [item_id for item_id in values
                     if str(item_id).startswith(str(parent))
                     and len(str(item_id)) == len(str(parent)) + 2]
@@ -321,29 +325,47 @@ def accounting_equations(state, result):
                 continue
             add("children_sum", parent, [(item_id, 1) for item_id in children])
     revenue = OPERATING_REVENUE_ID if OPERATING_REVENUE_ID in values else OPERATING_REVENUE_DETAIL_ID
+    finance_label = state.labels.get(FINANCE_INCOME_ID, "")
     finance_net_income = (
         FINANCE_INCOME_ID in values
-        and state.labels.get(FINANCE_INCOME_ID) == "财务净收益"
+        and (finance_label == "财务净收益"
+             or (finance_label.startswith("财务费用（收益以")
+                 and "号填列）" in finance_label
+                 and values.get(FINANCE_INCOME_ID) is not None
+                 and values[FINANCE_INCOME_ID] < 0))
     )
     cost_ids = ([OPERATING_COST_ID] if OPERATING_COST_ID in values else [item_id for item_id in values
                 if str(item_id).startswith(str(OPERATING_COST_ID))
                 and len(str(item_id)) == 4
                 and not (finance_net_income and item_id == FINANCE_INCOME_ID)])
-    reported_costs = [values[item_id] for item_id in cost_ids if values.get(item_id) is not None]
-    # Some statements present expenses as negative amounts. In that convention,
-    # subtracting the cost subtotal reverses its sign and breaks the profit equation.
-    cost_coefficient = (
-        1 if reported_costs and all(amount <= 0 for amount in reported_costs)
-        and any(amount < 0 for amount in reported_costs) else -1
+    # Expenses are usually reported as positive amounts, but some statements
+    # use negative amounts. In that signed convention, the finance-cost line
+    # can be positive when it represents a net finance gain, so retain it as
+    # an addition while negative expense lines are also added as reported.
+    signed_cost_convention = any(
+        values.get(item_id) is not None and values[item_id] < 0
+        for item_id in cost_ids
     )
-    costs = [(item_id, cost_coefficient) for item_id in cost_ids]
+    costs = [
+        (item_id, 1 if (
+            values.get(item_id) is not None and values[item_id] < 0
+            or signed_cost_convention and item_id == FINANCE_INCOME_ID
+        ) else -1)
+        for item_id in cost_ids
+    ]
     if revenue not in values:
         result["issues"].append("Missing revenue: expected 营业总收入 or 营业收入")
     if not costs:
         result["issues"].append("Missing operating cost or expense items")
-    bank_income_statement = any(item_id in values for item_id in (410301, 410303, 410701,
-                                                                  410703, 4111, 4113, 4115,
-                                                                  4117, 4119, 4121, 4229))
+    # Blank generic template rows can map to bank-specific IDs. Only treat
+    # the statement as a bank layout when at least one such line has an amount.
+    # These IDs have aliases shared by ordinary industrial statements
+    # (investment income, fair-value changes, and asset disposals). They do
+    # not establish a bank presentation by themselves. Use only disclosures
+    # that are specific to the banking layout.
+    bank_income_statement = any(values.get(item_id) is not None
+                                for item_id in (410301, 410303, 410701, 410703,
+                                                4113, 4229))
     adjustment_ids = () if bank_income_statement else PROFIT_ADJUSTMENT_IDS
     if credit_impairment_is_cost_child:
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != CREDIT_IMPAIRMENT_ID)
@@ -355,7 +377,10 @@ def accounting_equations(state, result):
     adjustments = [(item_id, state.signs.get(item_id, -1 if item_id in (CREDIT_IMPAIRMENT_ID, ASSET_DISPOSAL_LOSS_ID) else 1))
                    for item_id in adjustment_ids]
     if finance_net_income:
-        adjustments.append((FINANCE_INCOME_ID, 1))
+        # The source's negative amount denotes income, so invert its sign in
+        # the operating-profit equation while preserving the reported amount.
+        adjustments.append((FINANCE_INCOME_ID,
+                            -1 if finance_label.startswith("财务费用（收益以") else 1))
     if (CREDIT_IMPAIRMENT_ID in adjustment_ids and CREDIT_IMPAIRMENT_ID in values
             and values.get(CREDIT_IMPAIRMENT_ID) is not None
             and OPERATING_PROFIT_ID in values and values.get(OPERATING_PROFIT_ID) is not None):
@@ -471,10 +496,11 @@ def accounting_equations(state, result):
 
 
 def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
-                 relative_tolerance=Decimal("0.00001")):
+                 relative_tolerance=Decimal("0.00001"), emit_equations=False):
     return check_statement(row, chart, "income_statement", REQUIRED_IDS, accounting_equations,
                            absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
                            required_numeric_ids=REQUIRED_IDS,
+                           emit_equations=emit_equations,
                            source_equation_exceptions=SOURCE_EQUATION_EXCEPTIONS.get(
                                row["pdf_hash"], ()))
 

@@ -1,57 +1,65 @@
 ---
 name: manual-consolidated-statement-extraction
-description: Manually transcribe difficult consolidated financial statements into the hash-scoped extraction overrides in this project, validate them, and persist the extraction to report_digestion.
+description: Manually transcribe difficult consolidated financial statements into the report's three exported Markdown files, validate them, and run the extraction and digestion workflow.
 ---
 
 # Manual consolidated statement extraction
 
-Use this skill when a registered report is readable but automatic table extraction cannot produce reliable rows for its consolidated balance sheet, income statement, or cash flow statement. The completed workflow includes writing the report-specific override and storing the verified Markdown and extraction JSON in `report_digestion`.
+Use this skill when automatic table extraction cannot produce reliable consolidated balance-sheet, income-statement, or cash-flow rows. Save reviewed manual statements as three files under `export_edit/<last_two_digits>/<stock_code>/`; do not add report transcripts to `extract.py`'s `MANUAL_*_TRANSCRIPTIONS` maps.
 
 ## 1. Identify and inspect the registered source
 
-- Obtain the report's `pdf_hash`, local PDF path, stock code, reporting date, and current `digestion_stage` from `report_digestion` using `LineItemStorage.get_report_by_hash` or a read-only query.
-- Compute the source PDF's MD5 and confirm it matches `pdf_hash` before reading or rendering statement pages. Stop if the bytes do not match the registered report.
-- Inspect existing statement fields and `extraction_report` so a partial extraction is understood before changing anything. Keep the existing source row and metadata intact.
-- Locate each consolidated statement and all continuation pages. Prefer titles containing `合并`; exclude `母公司` pages, notes-only tables, and historical summary tables.
+- Read `pdf_hash`, local PDF path, stock code, reporting date, current `digestion_stage`, existing statement fields, and `extraction_report` from `report_digestion` using `LineItemStorage` or a read-only query.
+- Compute the PDF's MD5 and confirm it matches the registered hash before reading or rendering statement pages. Stop on a mismatch.
+- Inspect any existing exported Markdown files and legacy exact-hash overrides. Reuse correct reviewed content; do not create duplicate transcripts or alter a later digestion stage when the validated result is already stored.
+- If `run.py` created `reports/ai-extract/manual-extraction-requests/<pdf_hash>.md`, read it and use its copied PDF as the review source. Verify its hash.
+- Locate all pages of each consolidated statement. Prefer titles containing `合并`; exclude `母公司`, notes-only tables, and historical summaries.
 
-## 2. Visually transcribe the complete statements
+## 2. Review and transcribe the statements
 
-- Render every selected page and compare the transcription against the page images. Use the PDF text layer or OCR to assist, but resolve clipped, joined, or misaligned values visually.
-- Preserve the source labels, note references, current and comparative periods, unit, signs, parentheses, dashes, asterisks, and blank cells. Join wrapped labels with their values. Do not turn a blank or source marker into zero.
-- For each consolidated statement, capture its own `amount_unit` and `reporting_date` when available. Use the balance-sheet date for the balance sheet and the current period end for the income and cash-flow statements. Record unavailable values as `null`; do not silently substitute another statement's date. A per-share unit such as `人民币元` in an EPS row is not the statement-wide amount unit.
-- Keep each statement's unit and date in its Markdown caption and in its serialized statement result. The report-level `reporting_date` is not a replacement for statement-level metadata.
-- Keep each row's page provenance. For multi-page tables, make page counts sum exactly to the number of rows, including the table header row.
-- Use consistent row widths. For the current manual override format, rows include the item label, note column, current-period value, and comparative-period value.
+- Render every selected page. Compare each row with the page image; use PDF text or OCR only as aids. Resolve clipped, joined, or misaligned values visually.
+- Preserve source labels, notes, reporting periods, units, signs, parentheses, dashes, asterisks, and blanks. Join wrapped labels to their values. Never replace a blank or source marker with zero.
+- Capture each statement's own `amount_unit` and `reporting_date`. Use the balance-sheet date for the balance sheet and the current period end for income and cash flow. Use `null` when unavailable; do not borrow another statement's date. A per-share EPS unit is not the statement-wide unit.
+- Put statement date and unit in the Markdown caption. Use consistent-width tables; each row should contain label, note, current-period value, and comparative-period value where the source has those columns. Preserve continuation pages and their page provenance in the review notes.
+- For every income statement whose reporting date is September 30 (`20xx-09-30`), use the **nine-month year-to-date** columns: amounts for the period beginning January 1 and ending September 30, typically captioned `截至9月30日止9个月`. Do not use the three-month July–September columns, typically captioned `截至9月30日止3个月`, even when they appear first or are easier to select. Use the matching prior-year nine-month comparative column as well. Choose columns from their printed period captions and confirm them visually; do not infer the period from column order. This special rule is for the income statement only; select balance-sheet and cash-flow periods from their own statement captions.
 
-## 3. Add a report-specific override in `extract.py`
+## 3. Save the three exported Markdown files
 
-Add data only under the exact lowercase MD5 key. Use the existing statement-specific maps and follow their tuple layout:
+Use `exported_markdown.exported_markdown_paths(stock_code, reporting_date, pdf_hash)` to derive the canonical paths:
 
-- [MANUAL_BALANCE_SHEET_TRANSCRIPTIONS](../../extract.py#sym:MANUAL_BALANCE_SHEET_TRANSCRIPTIONS): `(first_page, last_page, rows)`.
-- [MANUAL_INCOME_STATEMENT_TRANSCRIPTIONS](../../extract.py#sym:MANUAL_INCOME_STATEMENT_TRANSCRIPTIONS): `(first_page, last_page, page_row_counts, rows)`.
-- [MANUAL_CASH_FLOW_STATEMENT_TRANSCRIPTIONS](../../extract.py#sym:MANUAL_CASH_FLOW_STATEMENT_TRANSCRIPTIONS): `(first_page, last_page, page_row_counts, rows)`.
-- [extract_report](../../extract.py#sym:extract_report) applies a mapping only when the corresponding consolidated title matches. Preserve that guard and the `manual_visual_transcription` provenance and warning.
+```text
+export_edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.bs.md
+export_edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.is.md
+export_edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.cf.md
+```
 
-For income and cash flow overrides, `page_row_counts` must have one count per page and its sum must equal `len(rows)`. Include the four-cell header as the first row so amount columns and notes are identified correctly. Use the same header and widths across continuation pages. Keep one exact-hash mapping per report; do not add company-specific row aliases to a global extraction rule based on one document.
+- Save the complete reviewed balance sheet, income statement, and cash-flow statement Markdown to the corresponding files. Create the directory as needed. These files are the manual extraction record; do not add their rows to Python transcription maps.
+- Preserve existing files in `export_edit/`, including user edits. Inspect them before writing; do not overwrite or delete existing content. If a correction is needed, make a focused edit that retains the user's changes.
+- Before proceeding, confirm all three canonical files exist, are non-empty, have the expected statement title, and contain their own date and unit captions. A partial set does not activate the exported-Markdown path. Files using the prior extra-leading-zero convention remain readable for compatibility; create new manual results using the canonical names above.
+- Keep all manual result files even when validation or digestion checks fail. Record the failure and any needed correction in the report or review notes; never delete unvalidated drafts to reset a report.
+- When a corresponding request file exists at `reports/ai-extract/manual-extraction-requests/<pdf_hash>.md`, remove that request file after all three canonical manual result files have been saved and confirmed present, whether or not the checks pass. Keep the copied source PDF unless separately instructed. Do not remove the request file if the three result files are missing or incomplete.
+- The extractor detects the complete three-file set. When all three exist, `extract.py` skips PDF extraction and marks the report `ExtractOK`. Downstream digest commands load these files as the statement source. Do not expect this skip path to rewrite `extraction_report` or the statement Markdown columns in the database.
 
-If the current `Statement` result model does not expose `amount_unit` and `reporting_date`, add these optional per-statement fields in `extract.py` and populate them from that statement's own title, period headers, and unit caption. Include them in the `ReportExtraction` JSON serialization stored as `extraction_report`, and render them in that statement's Markdown caption. When a statement omits its unit but the report explicitly establishes one shared unit, the verified inherited unit may be recorded; preserve the original statement text and document the inheritance in a warning. Do not infer a statement date from a different statement.
+## 4. Validate the exported files before digestion
 
-## 4. Validate in memory before persisting
+- Confirm the source PDF hash, stock code, and report-level reporting date.
+- Use the report row plus each exported Markdown value as input to `digest_bs.check_report`, `digest_is.check_report`, and `digest_cf.check_report`, with `LineItemChart`. Resolve transcription errors and accounting mismatches before running the workflow. A genuine disclosure that has no chart item may remain unmapped; preserve it and explain the limitation instead of inventing a mapping or amount.
+- Check applicable totals, including assets = liabilities + equity, income subtotals, cash-flow subtotals, and closing cash. Inspect all three Markdown files row by row against the rendered pages.
+- Do not add source-specific row aliases to a global extraction rule based on one document.
 
-Call `extract_report(pdf_path)` without writing to the database. Confirm the resulting hash, stock code, report-level reporting date, and each statement's own `reporting_date` and `amount_unit`, plus statement titles, page numbers, and row counts. Inspect `Statement.markdown()` for all three statements and compare it row-by-row against the rendered pages. Confirm statement-level metadata is serialized in each statement object in the extraction JSON, not only held in a temporary local variable.
+## 5. Run the targeted extraction and digestion workflow
 
-Run the applicable in-memory checkers from `digest_bs.check_report`, `digest_is.check_report`, and `digest_cf.check_report` with `LineItemChart`. Resolve transcription errors and accounting mismatches before database persistence. A real disclosure that has no chart item (for example, an EPS row or a non-additive detail) may remain unmapped; preserve it and report it clearly rather than fabricating a mapping or amount. Check applicable totals, including assets = liabilities + equity, income subtotals, and cash-flow subtotals and closing cash.
-
-## 5. Store the validated extraction in `report_digestion`
-
-After the source hash, transcription, and validation are confirmed, run the normal extractor for this report only with the project's configured Python environment and `DATABASE_URL` set:
+After all three files exist, run the targeted extractor with the configured environment and `DATABASE_URL`, even if validation found issues, so the saved manual results are available to the workflow:
 
 ```sh
 .venv/bin/python extract.py --hash <pdf_hash>
 ```
 
-The targeted CLI path invokes [_extract_one_report](../../extract.py#sym:_extract_one_report), which serializes the report and all available Markdown statements, then calls [store_extracted_report](../../line_item_storage.py#sym:store_extracted_report). This upserts `extraction_report`, `balance_sheet`, `income_statement`, and `cash_flow_statement` in `report_digestion` and marks the row `ExtractOK`. It also checks the registered PDF hash and metadata before storing. Do not write the statement fields through ad hoc SQL or run the entire extraction queue for a single manual report.
+The targeted command recognizes the complete exported Markdown set, skips PDF extraction, and marks the report `ExtractOK`. Then run the project's normal targeted audit/digestion workflow for this report so the checker and persistence stages consume the exported files. Do not run the whole extraction queue for a single report.
 
-Confirm the command reports all three consolidated statements and expected page spans. Then read the row back by hash and confirm the report JSON contains each statement's `amount_unit` and `reporting_date` when available, the three statement columns contain the corresponding unit/date captions, and `digestion_stage` is `ExtractOK`. The report-level `reporting_date` column remains report metadata; preserve per-statement dates in the serialized statement results. If persistence fails, report the database error and leave the hand-authored override in place; do not claim the database was updated.
+Finally, verify the files remain present and that the targeted workflow reports the statement checks and digestion stage. Report any checker failures or database errors accurately; file creation alone does not mean the database digestion passed.
 
-If standalone Markdown or JSON files are also wanted, pass `--output-dir <directory>` to the same targeted command. The database persistence remains the primary requested output of this workflow.
+## Final summary
+
+- Include the report's `stock_code` and `reporting_date` in the completion summary. For batch runs, list both fields for every processed report.
+- Also state whether all three statements passed validation and the final digestion stage, along with any remaining checker failure or database error.

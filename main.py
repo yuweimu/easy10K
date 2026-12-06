@@ -26,6 +26,7 @@ from exported_markdown import exported_markdown_paths
 from ratio_analysis import ratio_rows
 from report_renderer import render_report
 from report_sources import locate_source, render_page
+from suggest.stock_suggest import SearchEngine as StockSearchEngine
 
 # 1. Initialize the FastAPI application
 app = FastAPI()
@@ -33,6 +34,10 @@ logger = logging.getLogger(__name__)
 line_item_chart = LineItemChart()
 REPORTS_DIR = Path(__file__).resolve().parent / "preprocessed"
 PROJECT_DIR = Path(__file__).resolve().parent
+stock_search_engine = StockSearchEngine(
+    PROJECT_DIR / "suggest" / "stock_list.txt",
+    PROJECT_DIR / "suggest" / "pinyin_dict.txt",
+)
 VALUEPAPER_MARK = (PROJECT_DIR / "report_view" / "valuepaper.svg").read_text(encoding="utf-8").strip()
 VALUEPAPER_FAVICON = "data:image/svg+xml," + quote(VALUEPAPER_MARK, safe="")
 PUBLIC_STYLES = (PROJECT_DIR / "report_view" / "public.css").read_text(encoding="utf-8")
@@ -69,6 +74,23 @@ class ReportStageUpdate(BaseModel):
 
 class StockEnrollmentUpdate(BaseModel):
     enrollment: StockEnrollment
+
+
+@app.get("/stock-search")
+def search_stocks(
+    text: str = Query(default="", max_length=128),
+    count: int = Query(default=8, ge=1, le=100),
+    recent: str = Query(default="", max_length=128),
+) -> dict:
+    """Search the checked-in stock snapshot for the public stock search bar."""
+    if not text.strip() and recent:
+        recent_codes = tuple(
+            code for code in recent.split(",") if re.fullmatch(r"\d{6}", code)
+        )
+        stocks = stock_search_engine.recent(recent_codes, count=count)
+    else:
+        stocks = stock_search_engine.search(text, count=count)
+    return {"stocks": [stock.output() for stock in stocks]}
 
 
 @app.patch("/stock-metadata/{stock_code}/enrollment")
@@ -148,22 +170,36 @@ def export_report_markdown(pdf_hash: str) -> dict:
     if not result["items"]:
         raise HTTPException(status_code=404, detail="Report not found")
     report = result["items"][0]
-    if not str(report.get("digestion_stage") or "").endswith("Err"):
-        raise HTTPException(status_code=409, detail="Markdown export is available only for error stages")
     paths = exported_markdown_paths(report.get("stock_code"), report.get("reporting_date"), pdf_hash)
     if paths is None:
         raise HTTPException(status_code=400, detail="Report needs a valid stock code and reporting date")
     contents = {"balance_sheet": report.get("balance_sheet"),
                 "income_statement": report.get("income_statement"),
                 "cash_flow_statement": report.get("cash_flow_statement")}
+    created_paths: list[Path] = []
+    skipped_paths: list[Path] = []
     try:
         next(iter(paths.values())).parent.mkdir(parents=True, exist_ok=True)
         for statement, path in paths.items():
-            path.write_text(contents[statement] or "", encoding="utf-8")
+            # Exclusive creation prevents a concurrent export from clobbering an
+            # existing file, even if it appears during this export.
+            try:
+                with path.open("x", encoding="utf-8") as markdown_file:
+                    created_paths.append(path)
+                    markdown_file.write(contents[statement] or "")
+            except FileExistsError:
+                skipped_paths.append(path)
     except OSError as exc:
+        for path in created_paths:
+            path.unlink(missing_ok=True)
         logger.warning("Unable to export statement Markdown", exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to write statement Markdown files") from exc
-    return {"md_exported": True, "files": [str(path.relative_to(PROJECT_DIR)) for path in paths.values()]}
+    return {
+        "md_exported": True,
+        "files": [str(path.relative_to(PROJECT_DIR)) for path in paths.values()],
+        "created": [str(path.relative_to(PROJECT_DIR)) for path in created_paths],
+        "skipped": [str(path.relative_to(PROJECT_DIR)) for path in skipped_paths],
+    }
 
 
 @app.get("/report-digestion/file")
@@ -800,12 +836,11 @@ def _add_missing_balance_sheet_subtotals(items: list[dict]) -> list[dict]:
     return calculated
 
 
-def _public_header(language: str, page_url: str, directory: dict[str, str]) -> str:
+def _public_header(language: str, page_url: str) -> str:
     def t(zh: str, en: str) -> str:
         return en if language == "en" else zh
 
     home = f"/?lang={language}"
-    directory_json = json.dumps(directory, ensure_ascii=False).replace("<", "\\u003c")
     search_label = t("股票代码或公司名称", "Stock code or company name")
     return f"""<header class="site-header"><div class="site-header-inner">
       <a class="site-brand" href="{home}" aria-label="{t('ValuePaper 首页', 'ValuePaper home')}">{VALUEPAPER_MARK}ValuePaper</a>
@@ -820,7 +855,6 @@ def _public_header(language: str, page_url: str, directory: dict[str, str]) -> s
         <a href="{page_url}?lang=zh" lang="zh-CN" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>
       </nav>
     </div></header>
-    <script type="application/json" id="stock-search-directory">{directory_json}</script>
     <script>{PUBLIC_SEARCH_SCRIPT}</script>"""
 
 
@@ -994,7 +1028,7 @@ def get_public_statement_page(
   </style>
 </head>
 <body>
-  {_public_header(language, page_url, _load_public_stock_directory() or stock_directory)}
+  {_public_header(language, page_url)}
   <main>
     {stock_navigation}
     <header class="report-heading">
@@ -1005,27 +1039,7 @@ def get_public_statement_page(
   <div class="statement-navigation">
     <nav class="statement-tabs" aria-label="{escape(statement_tabs_label)}">{statement_tab_links}</nav>
     <div class="filter-row">
-      <div class="period-range-controls">
-        <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
-        <div class="coverage">
-          <div class="range-caption">
-            <span class="range-title">{'时间范围' if language == 'zh' else 'Date range'}</span>
-            <div class="range-values">
-              <span class="range-selected-label range-start-label">{escape(dates[-1])}</span>
-              <span class="range-separator" aria-hidden="true">–</span>
-              <span class="range-selected-label range-end-label">{escape(dates[0])}</span>
-            </div>
-            <button class="range-reset" type="button" aria-label="{'重置时间范围' if language == 'zh' else 'Reset date range'}" title="{'重置时间范围' if language == 'zh' else 'Reset date range'}" disabled>
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 7a6 6 0 1 1-.1 5M4 3v4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
-          </div>
-          <div class="range-slider" role="group" aria-label="{'选择报告期范围' if language == 'zh' else 'Select reporting date range'}">
-            <div class="range-track"><span></span></div>
-            <input class="range-input range-start" type="range" min="0" max="{max(0, len(dates) - 1)}" value="0" aria-label="{'开始报告期' if language == 'zh' else 'Start reporting date'}">
-            <input class="range-input range-end" type="range" min="0" max="{max(0, len(dates) - 1)}" value="{max(0, len(dates) - 1)}" aria-label="{'结束报告期' if language == 'zh' else 'End reporting date'}">
-          </div>
-        </div>
-      </div>
+      <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
       <div class="report-tools" {'hidden' if is_ratio else ''}>
         <label class="amount-unit-control" for="amount-unit"><span>{escape(amount_unit_label)}</span>
           <select id="amount-unit">{amount_unit_options}</select>
@@ -1048,23 +1062,16 @@ def get_public_statement_page(
     </div>
   </div>
   {checks}
-  <nav class="recent-companies" aria-label="{'浏览过的公司' if language == 'zh' else 'Recently viewed companies'}" hidden>
-    <strong>{'浏览过的公司' if language == 'zh' else 'Recently viewed companies'}</strong>
+  <nav class="recent-companies" aria-label="{'最近浏览' if language == 'zh' else 'Recently viewed companies'}" hidden>
+    <strong>{'最近浏览' if language == 'zh' else 'Recently viewed companies'}</strong>
     <div class="recent-links"></div>
   </nav>
 </main>
 <script>
   const units = {json.dumps(PUBLIC_AMOUNT_UNITS, ensure_ascii=False)};
-  const datesAscending = {json.dumps(list(reversed(dates)), ensure_ascii=False)};
   const unitSelect = document.getElementById('amount-unit');
   const decimalsToggle = document.getElementById('show-decimals');
   const periodButtons = document.querySelectorAll('.period-filters button');
-  const rangeStartInput = document.querySelector('.range-start');
-  const rangeEndInput = document.querySelector('.range-end');
-  const rangeStartLabel = document.querySelector('.range-start-label');
-  const rangeEndLabel = document.querySelector('.range-end-label');
-  const rangeTrack = document.querySelector('.range-track span');
-  const rangeReset = document.querySelector('.range-reset');
   let activePeriodEnding = '';
   const itemRows = document.querySelectorAll('[data-item-id]');
   const itemToggles = document.querySelectorAll('[data-item-toggle]');
@@ -1078,7 +1085,6 @@ def get_public_statement_page(
   const recentStocksPreferenceKey = 'easy10k.recentStocks';
   const stockDirectory = {stock_directory_json};
   const currentStockCode = '{escape(stock_code, quote=True)}';
-  const periodRangePreferenceKey = `easy10k.periodRange.${{currentStockCode}}`;
   function loadRecentStocks() {{
     try {{
       const stored = JSON.parse(localStorage.getItem(recentStocksPreferenceKey) || '[]');
@@ -1123,54 +1129,13 @@ def get_public_statement_page(
       column.style.width = `${{dateColumnWidth}}px`;
     }});
   }}
-  function renderPeriods(ending, movedHandle = null) {{
+  function renderPeriods(ending) {{
     activePeriodEnding = ending;
-    let startIndex = Number(rangeStartInput.value);
-    let endIndex = Number(rangeEndInput.value);
-    if (ending) {{
-      const matchingIndices = datesAscending
-        .map((date, index) => date.endsWith(ending) ? index : -1)
-        .filter((index) => index >= 0);
-      const rangeHasMatch = matchingIndices.some((index) => index >= startIndex && index <= endIndex);
-      if (matchingIndices.length && !rangeHasMatch) {{
-        const startCandidates = matchingIndices.filter((index) => index <= endIndex);
-        const endCandidates = matchingIndices.filter((index) => index >= startIndex);
-        const nearestTo = (candidates, index) => candidates.reduce((nearest, candidate) =>
-          Math.abs(candidate - index) < Math.abs(nearest - index) ? candidate : nearest
-        );
-        const startCandidate = startCandidates.length ? nearestTo(startCandidates, startIndex) : null;
-        const endCandidate = endCandidates.length ? nearestTo(endCandidates, endIndex) : null;
-        const moveStart = startCandidate !== null && (
-          movedHandle === rangeStartInput
-          || movedHandle !== rangeEndInput && (endCandidate === null || Math.abs(startCandidate - startIndex) <= Math.abs(endCandidate - endIndex))
-        );
-        if (moveStart) {{
-          rangeStartInput.value = String(startCandidate);
-          startIndex = startCandidate;
-        }} else {{
-          rangeEndInput.value = String(endCandidate);
-          endIndex = endCandidate;
-        }}
-      }}
-    }}
-    const rangeStart = datesAscending[startIndex];
-    const rangeEnd = datesAscending[endIndex];
-    const lastIndex = Math.max(1, datesAscending.length - 1);
-    rangeStartLabel.textContent = rangeStart;
-    rangeEndLabel.textContent = rangeEnd;
-    rangeStartInput.setAttribute('aria-valuetext', rangeStart);
-    rangeEndInput.setAttribute('aria-valuetext', rangeEnd);
-    rangeStartInput.style.zIndex = startIndex === datesAscending.length - 1 ? '3' : '2';
-    rangeReset.disabled = startIndex === 0 && endIndex === datesAscending.length - 1;
-    rangeStartInput.disabled = rangeEndInput.disabled = datesAscending.length < 2;
-    rangeTrack.style.left = `${{startIndex / lastIndex * 100}}%`;
-    rangeTrack.style.right = `${{(datesAscending.length - 1 - endIndex) / lastIndex * 100}}%`;
     document.querySelectorAll('[data-reporting-date]').forEach((cell) => {{
       const date = cell.dataset.reportingDate;
-      cell.hidden = date < rangeStart || date > rangeEnd || (Boolean(ending) && !date.endsWith(ending));
+      cell.hidden = Boolean(ending) && !date.endsWith(ending);
     }});
     renderItemHierarchy();
-    localStorage.setItem(periodRangePreferenceKey, JSON.stringify({{ start: rangeStart, end: rangeEnd }}));
     periodButtons.forEach((button) => {{
       const active = button.dataset.periodEnding === ending;
       button.classList.toggle('active', active);
@@ -1206,7 +1171,8 @@ def get_public_statement_page(
         return;
       }}
       let parentId = Number(row.dataset.parentId || Math.floor(Number(row.dataset.itemId) / 100));
-      let hidden = allVisibleAmountsEmpty;
+      const alwaysVisible = Number(row.dataset.itemId) === 59;
+      let hidden = allVisibleAmountsEmpty && !alwaysVisible;
       while (parentId > 0) {{
         if (collapsedItems.has(parentId)) {{
           hidden = true;
@@ -1683,18 +1649,6 @@ def get_public_statement_page(
       renderPeriods(ending);
     }});
   }});
-  [rangeStartInput, rangeEndInput].forEach((input) => input.addEventListener('input', () => {{
-    if (Number(rangeStartInput.value) > Number(rangeEndInput.value)) {{
-      if (input === rangeStartInput) rangeStartInput.value = rangeEndInput.value;
-      else rangeEndInput.value = rangeStartInput.value;
-    }}
-    renderPeriods(activePeriodEnding, input);
-  }}));
-  rangeReset.addEventListener('click', () => {{
-    rangeStartInput.value = '0';
-    rangeEndInput.value = String(datesAscending.length - 1);
-    renderPeriods(activePeriodEnding);
-  }});
   document.querySelectorAll('.statement-tabs a').forEach((link) => {{
     link.addEventListener('click', () => {{
       sessionStorage.setItem(statementScrollPreferenceKey, String(window.scrollY));
@@ -1737,20 +1691,6 @@ def get_public_statement_page(
   }}
   const storedEnding = localStorage.getItem(periodEndingPreferenceKey);
   const validEnding = Array.from(periodButtons).some((button) => button.dataset.periodEnding === storedEnding);
-  try {{
-    const storedRange = JSON.parse(localStorage.getItem(periodRangePreferenceKey) || 'null');
-    const nearestDateIndex = (date) => datesAscending.reduce((nearest, candidate, index) =>
-      Math.abs(Date.parse(candidate) - Date.parse(date)) < Math.abs(Date.parse(datesAscending[nearest]) - Date.parse(date))
-        ? index : nearest, 0);
-    if (storedRange && typeof storedRange.start === 'string' && typeof storedRange.end === 'string') {{
-      const startIndex = nearestDateIndex(storedRange.start);
-      const endIndex = nearestDateIndex(storedRange.end);
-      rangeStartInput.value = String(Math.min(startIndex, endIndex));
-      rangeEndInput.value = String(Math.max(startIndex, endIndex));
-    }}
-  }} catch (_) {{
-    // Ignore malformed local preferences and use the full available range.
-  }}
   renderPeriods(validEnding ? storedEnding : '');
   renderItemHierarchy();
   renderAmounts();
@@ -2205,7 +2145,7 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
   </style>
 </head>
 <body>
-  {_public_header(language, "/", stock_directory)}
+  {_public_header(language, "/")}
   <main class="home-shell">
     <section class="lookup" aria-labelledby="desk-title">
       <div><h1 id="desk-title">{t('企业财报研究台', 'Company financial research')}</h1>
