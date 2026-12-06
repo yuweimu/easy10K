@@ -101,7 +101,7 @@ class PDFDownloadTests(unittest.TestCase):
             "sina_download.DEFAULT_REPORTS_DIR", Path(directory) / "reports" / "download",
         ):
             download_reports("600519", {})
-            self.assertTrue((Path(directory) / "reports/download/600519/downloads.json").is_file())
+            self.assertTrue((Path(directory) / "reports/download/19/600519/downloads.json").is_file())
 
     def test_download_cli_delay_default_and_custom(self):
         for args, expected in [([], (1, 5)), (["--delay", "2.5,8"], (2.5, 8))]:
@@ -190,7 +190,7 @@ class PDFDownloadTests(unittest.TestCase):
             names = [entry["file"] for entry in result["downloads"]]
             self.assertEqual(names[0], "贵州茅台2020年第三季度报告.pdf")
             self.assertNotEqual(names[0], names[1])
-            self.assertTrue(all((Path(directory) / "600519" / name).exists() for name in names))
+            self.assertTrue(all((Path(directory) / "19" / "600519" / name).exists() for name in names))
             repeated = download_reports("600519", {"third_quarter": links}, Path(directory))
             self.assertEqual(fetch.call_count, 2)
             self.assertEqual([entry["file"] for entry in repeated["downloads"][-2:]], names)
@@ -269,7 +269,7 @@ class PDFDownloadTests(unittest.TestCase):
                 with self.subTest(low=low, high=high), self.assertRaisesRegex(ValueError, "delay range"):
                     download_reports("600519", {}, Path(directory), delay_min=low, delay_max=high)
             download.assert_not_called()
-            self.assertFalse((Path(directory) / "600519").exists())
+            self.assertFalse((Path(directory) / "19" / "600519").exists())
 
     def test_duplicate_urls_and_english_versions_are_not_downloaded(self):
         link = {"title": "报告", "url": BASE_URL, "download_url": "https://files.example/a.pdf"}

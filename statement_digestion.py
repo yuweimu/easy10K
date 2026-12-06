@@ -13,7 +13,8 @@ from item_ids import (
     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, OTHER_COMPREHENSIVE_INCOME_ID,
     OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID, OTHER_COMPREHENSIVE_TOTAL_ID,
     NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID,
-    NONRECLASSIFIABLE_OCI_FAIR_VALUE_ID, RECLASSIFIABLE_OCI_FAIR_VALUE_ID,
+    NONRECLASSIFIABLE_OCI_FAIR_VALUE_ID, NONRECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
+    RECLASSIFIABLE_OCI_FAIR_VALUE_ID, RECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
     NET_PROFIT_OWNERSHIP_CURRENT_ID, OPERATING_COST_ID,
     COMPREHENSIVE_INCOME_OWNERS_ID, COMPREHENSIVE_INCOME_NONCONTROLLING_ID,
     INTEREST_INCOME_ID, FINANCE_INCOME_ID,
@@ -96,11 +97,130 @@ def normalize_label(text):
 # Exact-source treatment of separately disclosed deposit cash flows. Keep the
 # report's rows intact and aggregate only these verified components for digestion.
 SOURCE_CASH_FLOW_ROWS = {
+    # Ping An 2020 Q1 and 2019 Q1 report valid bank cash-flow captions that
+    # need exact source mappings; 2019 Q1 separates subsidiary disposal cash.
+    "af7af8d2a0d8daca4d94492ab5b0e348": {
+        "保险业务拆入资金净变动额": 830107,
+    },
+    "75139aabfb4003a16eb6a08f619a9ab6": {
+        "收购子公司收到的现金净额": 820113,
+    },
+    "a91abdfb50609f4a72b0448352d23d7b": {
+        "为交易目的而持有的金融资产的净增加额": 810227,
+        "处置子公司减少的现金净额": 820215,
+    },
+    # Ping An Bank 2017 Q3 splits dividend/bond-interest payments and reports
+    # repayment of previously issued other equity instruments separately.
+    "9431cab1e1cc5c35c4a36fd6fff2200f": {
+        "偿付债券利息支付的现金": 830203,
+        "分配股利支付的现金": 830203,
+        "为已发行其他权益工具支付的现金": 830213,
+    },
+    # Ping An 2019 presents the minority-interest acquisition payment as a
+    # separate investing cash-flow component under its acquisition subtotal.
+    "5ee42414804ed0fc723d71b8d7794678": {
+        "购买子公司部分少数股权支付的现金净额": 820207,
+        "收购子公司支付的现金净额": 820207,
+    },
+    # Ping An 2020 reports several valid bank/insurance cash-flow captions
+    # that have no generic exact-name match; map only these source rows.
+    "0d01e862ae857acbc9cbb38217e9f07e": {
+        "银行业务及证券业务拆借资金净增加额": 810107,
+        "再保业务产生的现金净额": 810204,
+        "保户质押贷款净增加额": 820205,
+        "保险业务拆入资金净变动额": 830107,
+        "回购股份支付的现金": 830205,
+        "支付的其他与筹资活动有关的现金": 830205,
+    },
+    # Ping An 2020 Q3 uses the same separately disclosed insurance borrowing
+    # inflow as its annual report; include it in financing cash inflows.
+    "d7e2bec26009576a9cb3e9d0349a8970": {
+        "保险业务拆入资金净变动额": 830107,
+    },
+    # Ping An 2018 uses bank-specific deposit/borrowing captions; its
+    # borrowing inflow is the standard net increase in funds borrowed. The
+    # minority-stake purchase is a general investment payment in this source.
+    "bbe3abfde36c1f098c58ab22becfd663": {
+        "银行业务及证券业务拆借资金净增加额": 810107,
+        "购买子公司部分少数股权支付的现金": 820207,
+        "收购子公司支付的现金净额": 820207,
+    },
+    # Ping An 2016 reports a banking-business borrowing inflow and two
+    # subsidiary acquisition/disposal rows under investing activities.
+    "c2cec08565f4f592e650949a71dd9f0c": {
+        "银行业务及证券业务拆借资金净增加额": 810107,
+        "购买子公司部分少数股权支付的现金净额": 820207,
+        "收购和处置子公司支付的现金净额": 820207,
+    },
+    # Ping An quarterly cash-flow tables separately disclose policyholder
+    # pledge-loan increases and bank loan advances; combine them under the
+    # chart's single loans-and-advances outflow item for these reports.
+    "8ecbc67e849d7ecb8e66a92d1c7e2dbd": {
+        "保单质押贷款净增加额": 810203,
+        "发放贷款及垫款净增加额": 810203,
+    },
+    "1ba2ea70215692efaa7f93dd5d8dd872": {
+        "保单质押贷款净增加额": 810203,
+        "发放贷款及垫款净增加额": 810203,
+    },
+    "fb302691645f5bc03f7d8feebab45cb3": {
+        "保单质押贷款净增加额": 810203,
+        "发放贷款及垫款净增加额": 810203,
+    },
+    "5472dc792394bcc760e8d48020e87c6e": {
+        "客户存款和银行同业存放款项净减少额": 810221,
+        "购买子公司部分少数股权支付的现金净额": 820213,
+        "收购和处置子公司支付的现金净额": 820207,
+    },
+    "81eb477336b6d18972c3ebd6be09758e": {
+        "收购子公司收到的现金净额": 820107,
+        "处置子公司收到的现金净额": 820107,
+    },
+    "ae396d3d1197c7e4d72c89c49921e36a": {
+        "购买子公司部分少数股权支付的现金净额": 820213,
+        "收购和处置子公司支付的现金净额": 820207,
+        "保险业务卖出回购资金净增加额": 830109,
+    },
+    "5e35e38302b85f17ca3a9db0277ec564": {
+        "购买子公司部分少数股权支付的现金净额": 820213,
+        "收购和处置子公司支付的现金净额": 820207,
+    },
+    "38c6f0bc56cd5f9193a4e3aee43c109e": {
+        "购买子公司部分少数股权支付的现金净额": 820213,
+        "收购和处置子公司支付的现金净额": 820207,
+        "客户存款和银行同业存放款项净减少额": 810221,
+        "保险业务卖出回购资金净减少额": 830219,
+    },
+    "c68f6bb2df03fe97f755140de007d56a": {
+        "收购子公司支付的现金净额": 820207,
+        "处置子公司支付的现金净额": 820207,
+        "保险业务拆入资金净变动额": 830107,
+    },
+    "32122b26f5bcde29ca6cb161af08eb95": {
+        "投资活动（使用）╱产生的现金流量净额": 82,
+        "收购子公司支付的现金净额": 820207,
+    },
+    "8a1a6132c56308e3f42e07288f290b20": {
+        "投资活动产生╱（使用）的现金流量净额": 82,
+        "筹资活动（使用）╱产生的现金流量净额": 83,
+    },
+    # Postal Savings Bank 2022 Q3 discloses three separate financing costs
+    # for issuing shares, bonds, and perpetual debt. Retain the rows in the
+    # manual statement and aggregate the first two under other financing
+    # payments, whose chart item has no finer split.
+    "74d74c636b9fea39f719ab4d02ccbd5a": {
+        "为发行股票所支付的现金": 830205,
+        "为发行债券所支付的现金": 830205,
+        "为发行股票支付的现金": 830205,
+        "为发行债券支付的现金": 830205,
+    },
     # Guolian Minsheng's 2025 consolidated cash-flow statement describes the
     # net increase in brokerage client funds as cash received from brokerage.
     "1d4f40c8caee1052a5c4bf95ccbdeef5": {
         "代理买卖证券收到的现金净额": 810121,
     },
+    # Ping An's 2017 annual report uses the separate finance-leasing
+    # outflow item; keep it distinct from the bank's account receivable flow.
     # Ping An reports finance-leasing borrowing repayments as an operating
     # outflow; aggregate this with the other borrowing decrease disclosed in
     # the same subtotal.
@@ -201,6 +321,11 @@ SOURCE_CASH_FLOW_ROWS = {
         "取得子公司支付的现金净额": 820207,
         "处置子公司支付的现金净额": 820207,
     },
+    # Ping An 2017 presents a minority-interest purchase and the net cash
+    # from subsidiary acquisitions/disposals as separate details of 820207.
+    "25adfef7f624057fb755889a67f86ac2": {
+        "购买子公司部分少数股权支付的现金净额": 820207,
+    },
     # Guotai Junan Capital reports securities-investment movements in
     # operating cash flows; preserve the source's separate asset categories.
     "05b640b1774a03e7285bfc4d12688bf8": {
@@ -230,6 +355,119 @@ SOURCE_CASH_FLOW_ROWS = {
 # character "三" for opening parentheses in several income-statement captions.
 # Resolve only those exact source captions; the stored Markdown remains intact.
 SOURCE_INCOME_ROWS = {
+    "9431cab1e1cc5c35c4a36fd6fff2200f": {"所得税费用": 55},
+    "af7af8d2a0d8daca4d94492ab5b0e348": {"所得税": 55},
+    "75139aabfb4003a16eb6a08f619a9ab6": {"所得税": 55},
+    "a91abdfb50609f4a72b0448352d23d7b": {
+        "所得税": 55,
+        "债权投资终止确认产生的损益": 411103,
+    },
+    "6b078f775e0653f85ba7733a7014821e": {"所得税": 55},
+    "3a7aed6956e0caed348a0c0aaea81fff": {"所得税": 55},
+    "b8bc6ba7d90573cd14f8988b7f0d6db5": {"所得税": 55},
+    "46bfc8f840c81b94542922e5b3f4f3b6": {"所得税": 55},
+    "d7e2bec26009576a9cb3e9d0349a8970": {"所得税": 55},
+    # Ping An's 2017 statement presents income tax as a separate loss-side row.
+    "25adfef7f624057fb755889a67f86ac2": {
+        "所得税": 55,
+    },
+    "32122b26f5bcde29ca6cb161af08eb95": {
+        "所得税": 55,
+    },
+    "8a1a6132c56308e3f42e07288f290b20": {
+        "所得税": 55,
+    },
+    "fb302691645f5bc03f7d8feebab45cb3": {
+        "所得税": 55,
+    },
+    "5472dc792394bcc760e8d48020e87c6e": {
+        "所得税": 55,
+    },
+    "4283272c9f516dc260f967cf9f12efcd": {
+        "所得税": 55,
+        "以摊余成本计量的金融资产终止确认产生的（损失）／收益": 411103,
+        "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 57010303,
+        "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": 57010307,
+    },
+    "81eb477336b6d18972c3ebd6be09758e": {
+        "所得税": 55,
+        "以摊余成本计量的金融资产终止确认产生的损失": 411103,
+        "债务工具公允价值变动": 57010303,
+        "债务工具信用损失准备": 57010307,
+        "影子会计调整（将重分类进损益）": 57010325,
+        "影子会计调整（不能重分类进损益）": 57010111,
+    },
+    "ae396d3d1197c7e4d72c89c49921e36a": {
+        "所得税": 55,
+        "债务工具公允价值变动": 57010303,
+        "债务工具信用减值准备": 57010307,
+        "其他综合收益中享有的份额": 57010301,
+        "权益工具公允价值变动": 57010105,
+        "以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动": 57010105,
+        "影子会计调整（将重分类进损益）": 57010325,
+        "影子会计调整（不能重分类进损益）": 57010111,
+    },
+    "5e35e38302b85f17ca3a9db0277ec564": {
+        "所得税": 55,
+        "权益法下在被投资单位以后将重分类进损益的其他综合收益中享有的份额": 57010301,
+        "以公允价值计量且其变动计入其他综合收益的债务工具的公允价值变动": 57010303,
+        "可供出售金融资产变动": 57010323,
+        "影子会计调整（将重分类进损益）": 57010325,
+        "以公允价值计量且其变动计入其他综合收益的权益工具的公允价值变动": 57010105,
+        "影子会计调整（不能重分类进损益）": 57010111,
+    },
+    "38c6f0bc56cd5f9193a4e3aee43c109e": {
+        "所得税": 55,
+    },
+    "c68f6bb2df03fe97f755140de007d56a": {
+        "所得税": 55,
+        "收益╱": 411103,
+        "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 57010303,
+        "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": 57010307,
+    },
+    "5ee42414804ed0fc723d71b8d7794678": {
+        "所得税": 55,
+    },
+    # Ping An 2016 reports income tax separately and presents the shadow-
+    # accounting adjustment within reclassifiable OCI.
+    "c2cec08565f4f592e650949a71dd9f0c": {
+        "退保金": 4207,
+        "所得税": 55,
+        "可供出售金融资产变动": 57010303,
+        "影子会计调整": 57010325,
+    },
+    # Ping An 2018 has loss-side revenue captions and OCI rows whose
+    # source hierarchy identifies the appropriate chart item.
+    "bbe3abfde36c1f098c58ab22becfd663": {
+        "汇兑损失": 4117,
+        "资产处置损失": 4121,
+        "所得税": 55,
+        "2018年度三、营业利润": 51,
+        "其他债权投资公允价值变动": 57010303,
+        "可供出售金融资产变动": 57010323,
+        "影子会计调整（将重分类进损益）": 57010325,
+        "影子会计调整（不能重分类进损益）": 57010111,
+        "其他权益工具投资公允价值变动": 57010105,
+    },
+    # Ping An's 2020 statement has explicit insurance and OCI captions which
+    # need exact source-specific chart assignments.
+    "0d01e862ae857acbc9cbb38217e9f07e": {
+        "退保金": 4207,
+        "所得税": 55,
+        "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 57010303,
+        "影子会计调整（将重分类进损益）": 57010325,
+        "其他": 57010399,
+        "影子会计调整（不能重分类进损益）": 57010111,
+        "其他权益工具投资公允价值变动": 57010105,
+    },
+    # Ping An 2021 labels shadow-accounting OCI adjustments under the
+    # reclassifiable/non-reclassifiable headings. Treat each as the
+    # corresponding insurance-contract finance-change category within that OCI subsection.
+    "4397eefe6134bc688c3dc4eda6580d57": {
+        "营业收入合计": 41,
+        "影子会计调整（将重分类进损益）": 57010325,
+        "影子会计调整（不能重分类进损益）": 57010111,
+    },
     # This securities company's statement reports gross revenue and expense
     # subtotals, while the line captions "营业收入" / "营业成本" are broader
     # totals than the standard industrial chart's corresponding leaf items.
@@ -271,6 +509,13 @@ SOURCE_INCOME_ROWS = {
     },
 }
 SOURCE_INCOME_IGNORED_ROWS = {
+    # Ping An Bank's pre-provision presentation reports operating expenses
+    # and pre-provision profit before the impairment loss. They are intermediate
+    # subtotals; the detail rows and final operating-profit row reconcile.
+    "9431cab1e1cc5c35c4a36fd6fff2200f": {"营业支出", "准备前营业利润"},
+    # This breakdown is disclosed within investment income and is not an
+    # additional component of the revenue subtotal.
+    "bbe3abfde36c1f098c58ab22becfd663": {"债权投资终止确认产生的收益"},
     # These details are included in the printed net subtotals above them.
     "1d4f40c8caee1052a5c4bf95ccbdeef5": {
         "经纪业务手续费净收入",
@@ -320,6 +565,17 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_FAIR_VALUE_ID,
             }.get(oci_group)
             return chart._items_by_id.get(item_id), False, None
+        if statement == "income_statement" and matching_label == "影子会计调整":
+            # Shadow-accounting adjustments inherit the reclassification
+            # treatment of the OCI group in which the source discloses them.
+            # The chart's insurance-contract finance-change items represent
+            # the liability-side adjustment described by shadow accounting.
+            item_id = {
+                OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
+                OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
+            }.get(oci_group)
+            if item_id is not None:
+                return chart._items_by_id.get(item_id), False, None
         if statement == "cash_flow_statement":
             for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
                 if pattern.fullmatch(matching_label):
@@ -469,17 +725,33 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         statement == "income_statement"
         and str(reporting_date or "").endswith("-09-30")
     )
+    # Some Q3 reports put consolidated and parent-company periods side by
+    # side (合并, 合并, 公司, 公司). In that layout the first amount column is
+    # the consolidated year-to-date value; column 3 is only correct for the
+    # separate quarter/YTD layout without these group labels.
+    consolidated_company_columns = (
+        statement == "income_statement"
+        and any(
+            len(cells) == 5
+            and not clean_cell(cells[0])
+            and [normalize_label(cell) for cell in cells[1:]] ==
+                ["合并", "合并", "公司", "公司"]
+            for line in markdown.splitlines()
+            if (cells := split_cells(line))
+        )
+    )
     income_statement_text = clean_cell(markdown)
     bank_income_statement = (
         statement == "income_statement"
-        and "利息净收入" in income_statement_text
+        and any(label in income_statement_text
+                for label in ("利息净收入", "利息净支出"))
         and "手续费及佣金净收入" in income_statement_text
         # Brokers and other financial companies also report net interest and
-        # commission income. Require the separate gross bank rows before
-        # applying bank-specific mappings to otherwise generic captions such
+        # commission income. The gross interest rows distinguish this layout
+        # before applying section-specific mappings to generic captions such
         # as 投资收益, 其他收益, and 信用减值损失.
         and all(label in income_statement_text for label in (
-            "利息收入", "利息支出", "手续费及佣金收入", "手续费及佣金支出",
+            "利息收入", "利息支出",
         ))
     )
     bank_cash_flow_markers = {
@@ -617,7 +889,8 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         # Some statement Markdown starts at its first data row and has no
         # repeated ``项目`` header.  September income statements with five
         # columns still use the year-to-date column (index 3) in that layout.
-        if third_quarter_report and len(cells) == 5:
+        if (third_quarter_report and len(cells) == 5
+                and not consolidated_company_columns):
             amount_column = 3
         raw = clean_cell(cells[0])
         label = normalize_label(cells[0])
@@ -641,7 +914,8 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                                            and len(cells) == 4
                                            and not clean_cell(cells[1]))
             amount_column = (
-                3 if third_quarter_report and len(cells) == 5 else
+                3 if (third_quarter_report and len(cells) == 5
+                      and not consolidated_company_columns) else
                 2 if has_note_column or has_blank_note_placeholder else 1
             )
             continue
@@ -790,7 +1064,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 item_id = 810221
         if (statement == "cash_flow_statement"
                 and in_investing_cash_flow_section
+                and label not in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {})
                 and not re.search(r"联营|合营", label)
+                and not re.search(r"部分少数股权", label)
                 and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
             item_id = 820207
             fuzzy_match = False
@@ -870,12 +1146,16 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # their section context rather than the standard industrial chart.
             bank_items = {
                 "营业收入": 41,
+                "营业总收入": 41,
                 # Broker statements may label the total operating expense
                 # section this way. Keep it on the expense subtotal instead
                 # of allowing the fuzzy matcher to confuse it with
                 # non-operating expenses (53).
                 "营业总支出": 42,
                 "利息净收入": 4103,
+                "利息净支出": 4103,
+                "利息净收入／（支出）": 4103,
+                "利息净收入/（支出）": 4103,
                 "利息收入": 410301,
                 "息收入": 410301,
                 "利息支出": 410303,
@@ -883,6 +1163,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "手续费及佣金收入": 410701,
                 "手续费及佣金支出": 410703,
                 "投资收益": 4111,
+                "对联营企业和合营企业投资收益": 411101,
                 "其他收益": 4113,
                 "公允价值变动损益": 4115,
                 "公允价值变动收益": 4115,
@@ -893,6 +1174,8 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "营业支出": 42,
                 "业务及管理费": 4221,
                 "信用减值损失": 4229,
+                "信用减值（转回）／损失": 4229,
+                "资产减值损失": 4227,
                 "其他资产减值损失": 4227,
                 "其他业务成本": 4201,
             }
@@ -917,21 +1200,29 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             item_id = None
         if statement == "income_statement":
             if label == "资产减值损失" and in_operating_costs:
-                item_id = ASSET_IMPAIRMENT_LOSS_ID
+                item_id = 4227 if bank_income_statement else ASSET_IMPAIRMENT_LOSS_ID
             if label in ("利息收入", "息收入"):
                 if bank_income_statement:
                     item_id = 410301
                 else:
                     item_id = INTEREST_INCOME_ID if finance_details else 4103
-            elif label == "其他" and oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
+            elif label.lstrip("－-–—−") == "其他" and oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
                                                     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
                 item_id = dynamic_other_item(oci_group)
             if item_id in (FINANCE_INCOME_ID, FINANCE_INCOME_DETAIL_ID, INTEREST_INCOME_ID):
                 finance_details = True
             elif item_id is not None:
                 finance_details = False
-            if item_id in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-                           OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
+            normalized_oci_heading = normalize_label(label)
+            if "不能重分类进损益的其他综合收益" in normalized_oci_heading:
+                # Some OCR/manual tables join an OCI subsection heading to
+                # the first detail row; retain that subsection for following
+                # context-sensitive disclosures such as shadow accounting.
+                oci_group = OTHER_COMPREHENSIVE_GROUP_CURRENT_ID
+            elif "将重分类进损益的其他综合收益" in normalized_oci_heading:
+                oci_group = OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID
+            elif item_id in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
+                             OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
                 oci_group = item_id
             elif (oci_group is not None and item_id is not None
                   and not str(item_id).startswith(str(oci_group))):
@@ -989,6 +1280,14 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 state.issues.append(f"Line {number}: {label}: {error}")
                 continue
         if item_id in state.amounts and state.amounts[item_id] is not None:
+            if (pdf_hash == "0d01e862ae857acbc9cbb38217e9f07e"
+                    and item_id == 57010399
+                    and label in {"影子会计调整（将重分类进损益）", "其他"}
+                    and all(previous in {"影子会计调整（将重分类进损益）", "其他"}
+                            for previous in state.labels.get(item_id, "").split("、"))):
+                state.amounts[item_id] += amount
+                state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                continue
             if item_id == 820202 and amount is not None:
                 development_label = "购建开发支出支付的现金"
                 previous_label = state.labels.get(item_id, "")
@@ -1060,6 +1359,12 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                         and label != state.labels.get(item_id)):
                     # SAIC 2016 reports acquisition and disposal as separate
                     # subsidiary cash-payment details under combined item 820207.
+                    state.amounts[item_id] += amount
+                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    continue
+                if (pdf_hash == "25adfef7f624057fb755889a67f86ac2"
+                        and item_id == 820207
+                        and label != state.labels.get(item_id)):
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
                     continue

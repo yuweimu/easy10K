@@ -38,6 +38,7 @@ from report_download_common import (
     remove_duplicate_pdfs as _remove_duplicate_pdfs,
     report_filename as _report_filename,
     save_download_log as _save_download_log,
+    stock_download_dir as _stock_download_dir,
     validate_delay_range as _validate_delay_range,
 )
 
@@ -295,12 +296,22 @@ def is_deprecated_report(storage: LineItemStorage, pdf_hash: str) -> bool:
 
 
 def register_local_pdf(storage: LineItemStorage, entry: dict, destination: Path,
-                       download_url: str) -> bool:
+                       download_url: str, *, reenroll: bool = False) -> bool:
     """Hash, validate, and enroll a completed or pre-existing local PDF."""
     was_existing = entry.get("status") == "SKIPPED"
+    logged_reporting_date = entry.get("reporting_date")
     local_stock_code, reporting_date, _, warnings = populate_local_report_metadata(entry, destination)
+    reporting_date = reporting_date or logged_reporting_date
+    entry["reporting_date"] = reporting_date
+    if logged_reporting_date and reporting_date:
+        warnings = [warning for warning in warnings
+                    if warning != "reporting_date unavailable from local file name"]
     for warning in warnings:
         print(f"Warning: {destination}: {warning}", flush=True)
+
+    if not reenroll and storage.get_report_digestion_stage(entry["pdf_hash"]) == "CashFlowOK":
+        entry.update(status="SKIPPED", skip_reason="Already CashFlowOK")
+        return False
 
     if is_deprecated_report(storage, entry["pdf_hash"]):
         entry.update(status="DEPRECATED", skip_reason="Already Deprecated")
@@ -342,7 +353,8 @@ def register_local_pdf(storage: LineItemStorage, entry: dict, destination: Path,
 
 def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
                      output_dir: Path | None = None, timeout: float = 30,
-                     *, delay_min: float = 1, delay_max: float = 5) -> dict:
+                     *, delay_min: float = 1, delay_max: float = 5,
+                     reenroll: bool = False) -> dict:
     """Download unique PDFs serially, preserve existing files, and log attempts.
 
     downloads.json is updated after each file; previous runs are retained. A
@@ -353,7 +365,10 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be a positive finite number")
     validate_delay_range(delay_min, delay_max)
-    directory = (Path(output_dir) if output_dir is not None else DEFAULT_REPORTS_DIR) / stock_code
+    directory = _stock_download_dir(
+        Path(output_dir) if output_dir is not None else DEFAULT_REPORTS_DIR,
+        stock_code,
+    )
     directory.mkdir(parents=True, exist_ok=True)
     log_path = directory / "downloads.json"
     metadata = json.loads(log_path.read_text(encoding="utf-8")) if log_path.exists() else {"stock_code": stock_code, "downloads": []}
@@ -429,7 +444,7 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
                     with LineItemStorage() as storage:
                         if not storage.database_url:
                             raise RuntimeError("DATABASE_URL is not configured")
-                        register_local_pdf(storage, entry, destination, url)
+                        register_local_pdf(storage, entry, destination, url, reenroll=reenroll)
                     if entry.get("status") == "ERROR":
                         failed_count += 1
                         print(_red(entry["error"]), file=sys.stderr, flush=True)
@@ -437,6 +452,9 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
                         if entry.get("downloaded_at"):
                             skipped_count += 1
                         print(f"Skipping Deprecated PDF: {destination}", flush=True)
+                    elif entry.get("skip_reason") == "Already CashFlowOK":
+                        skipped_count += 1
+                        print(f"Skipping already completed CashFlowOK PDF: {destination}", flush=True)
                 except Exception as error:
                     entry["status"] = "ERROR"
                     entry["error_stage"] = "enrollment"
@@ -463,7 +481,10 @@ def download_reports(stock_code: str, listings: dict[str, list[dict[str, str]]],
 
 def completed_downloads(stock_code: str, output_dir: Path | None = None) -> list[dict] | None:
     """Return a completed cached listing when every downloaded PDF is present."""
-    directory = (Path(output_dir) if output_dir is not None else DEFAULT_REPORTS_DIR) / stock_code
+    directory = _stock_download_dir(
+        Path(output_dir) if output_dir is not None else DEFAULT_REPORTS_DIR,
+        stock_code,
+    )
     log_path = directory / "downloads.json"
     if not log_path.is_file():
         return None
@@ -486,11 +507,15 @@ def completed_downloads(stock_code: str, output_dir: Path | None = None) -> list
     return entries
 
 
-def enroll_local_reports(stock_code: str, output_dir: Path | None = None) -> int:
+def enroll_local_reports(stock_code: str, output_dir: Path | None = None, *,
+                         reenroll: bool = False) -> int:
     """Enroll/reconcile existing files without contacting Sina."""
     if not re.fullmatch(r"\d{6}", stock_code):
         raise ValueError("Stock code must contain exactly six digits")
-    directory = (Path(output_dir) if output_dir is not None else DEFAULT_REPORTS_DIR) / stock_code
+    directory = _stock_download_dir(
+        Path(output_dir) if output_dir is not None else DEFAULT_REPORTS_DIR,
+        stock_code,
+    )
     if not directory.is_dir():
         print("Summary: 0 enrolled, 0 failed, 0 duplicate files removed", flush=True)
         return 0
@@ -520,9 +545,11 @@ def enroll_local_reports(stock_code: str, output_dir: Path | None = None) -> int
                 continue
             try:
                 url = entry.get("download_url") or f"local://{stock_code}/{destination.name}"
-                if register_local_pdf(storage, entry, destination, url):
+                if register_local_pdf(storage, entry, destination, url, reenroll=reenroll):
                     enrolled_count += 1
                     print(f"Enrolled local PDF: {destination}", flush=True)
+                elif entry.get("skip_reason") == "Already CashFlowOK":
+                    print(f"Skipping already completed CashFlowOK PDF: {destination}", flush=True)
                 elif entry.get("status") == "ERROR":
                     failed_count += 1
                     print(_red(entry.get("error", f"Unable to enroll {destination}")),
@@ -553,13 +580,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--output-dir", type=Path, help="PDF root directory (default: project reports/download/)")
     parser.add_argument("--links-only", action="store_true", help="List download URLs without downloading PDFs")
     parser.add_argument("--fetch", action="store_true", help="Fetch the latest Sina listing and download PDFs")
+    parser.add_argument("--reenroll", action="store_true",
+                        help="Re-enroll reports already at CashFlowOK, resetting them to FileOK")
     args = parser.parse_args(argv)
     try:
         if not re.fullmatch(r"\d{6}", args.stock_code):
             raise ValueError("Stock code must contain exactly six digits")
         if not args.fetch and not args.links_only:
-            parser.exit(enroll_local_reports(args.stock_code, args.output_dir))
-        local_directory = (args.output_dir or DEFAULT_REPORTS_DIR) / args.stock_code
+            parser.exit(enroll_local_reports(args.stock_code, args.output_dir, reenroll=args.reenroll))
+        local_directory = _stock_download_dir(args.output_dir or DEFAULT_REPORTS_DIR, args.stock_code)
         local_log = local_directory / "downloads.json"
         if args.fetch and local_directory.is_dir():
             logged_files = set()
@@ -570,9 +599,9 @@ def main(argv: list[str] | None = None) -> None:
                     logged_files = {entry.get("file") for entry in existing_log["downloads"]
                                     if isinstance(entry, dict)}
             if any(path.name not in logged_files for path in local_directory.glob("*.pdf")):
-                if enroll_local_reports(args.stock_code, args.output_dir):
+                if enroll_local_reports(args.stock_code, args.output_dir, reenroll=args.reenroll):
                     parser.exit(1, _red("Error: unable to enroll one or more existing local PDFs") + "\n")
-        if args.fetch and not args.links_only:
+        if args.fetch and not args.links_only and not args.reenroll:
             cached = completed_downloads(args.stock_code, args.output_dir)
             if cached is not None:
                 print(f"All logged reports are downloaded for {args.stock_code}; using completed-download cache.",
@@ -583,7 +612,8 @@ def main(argv: list[str] | None = None) -> None:
         result = fetch_report_download_links(args.stock_code, args.timeout)
         if args.fetch and not args.links_only:
             result = download_reports(args.stock_code, result, args.output_dir, args.timeout,
-                                      delay_min=args.delay[0], delay_max=args.delay[1])
+                                      delay_min=args.delay[0], delay_max=args.delay[1],
+                                      reenroll=args.reenroll)
     except (OSError, ValueError, RuntimeError, URLError) as error:
         parser.exit(1, _red(f"Error: {error}") + "\n")
     # print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -168,6 +168,8 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
         attempted_stages.add(stage)
 
         if stage == "ExtractErr" and not reextract:
+            reporting_date = report.get("reporting_date")
+            report_label = f"{pdf_hash}({str(reporting_date)[:10] if reporting_date else ''})"
             try:
                 request_path = _queue_manual_extraction_fallback(
                     report, "Report is at ExtractErr; extraction retry was skipped"
@@ -181,13 +183,13 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
                 )
             if request_path:
                 print(
-                    f"{pdf_hash}: skipping extraction retry at ExtractErr (use --reextract); "
+                    f"{report_label}: skipping extraction retry at ExtractErr (use --reextract); "
                     f"queued for manual extraction: {request_path}",
                     flush=True,
                 )
             else:
                 print(
-                    f"{pdf_hash}: skipping extraction retry at ExtractErr (use --reextract); "
+                    f"{report_label}: skipping extraction retry at ExtractErr (use --reextract); "
                     "no manual request was queued",
                     flush=True,
                 )

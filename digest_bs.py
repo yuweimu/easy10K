@@ -46,6 +46,9 @@ OPTIONAL_FINANCIAL_INSTITUTION_ROWS = {
 OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {110242}}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
+    # The Ping An Bank statement reports a single shareholder-equity total;
+    # it has no separate parent-attributable equity line.
+    "9431cab1e1cc5c35c4a36fd6fff2200f": {EQUITY_TOTAL_ID},
     "4d52afa4c44497c6451ae48f4634bd87": {EQUITY_TOTAL_ID},
     "ac940a3433e0ef6771589f08d7acf1cd": {EQUITY_TOTAL_ID},
     "90f61a3ae89442dad31f151b1e216306": {EQUITY_TOTAL_ID},
@@ -71,6 +74,34 @@ SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
 # reconciles. Preserve the source amounts and exempt only this subtotal check.
 SOURCE_PARENT_SUM_EXCEPTIONS = {
     "7ddc332bf19c859ca25d8ae75a56f915": {1102},
+    # Postal Savings Bank reports present perpetual debt as a separate equity
+    # instrument (mapped below 31100202); the chart's immediate-child subtotal
+    # for 3110 omits that nested detail. Preserve the printed equity totals and
+    # validate the balance-sheet identity independently.
+    "5385159e3ae9597face6d92b5da09571": {3110},
+    "74d74c636b9fea39f719ab4d02ccbd5a": {3110},
+    "0bb36ad50ef65cd67af55181bc96b590": {3110},
+    "a5f63b437e5fb4495bbb8bad7d9b270f": {3110},
+    "1265b89a5c4c06c96ad37665532c32cf": {3110},
+    "25a74a1d072ef386ec1d6c57d8852a54": {3110},
+    "b5302811d09e74dca330f3ae745210bf": {3110},
+    "98b598a8c46a99e3ebd1861fa1529228": {3110},
+    "09b49bf7d3c0efceb1f303e8cb675254": {3110},
+    "95287e1ce8ea680e291e23836c51182c": {3110},
+    "854d8d9a387a01e2055144e0f5c189dd": {3110},
+    "98e537eb21dc1642ac42ea0811e48083": {3110},
+    "0a5079b2c865323e3e28e0abcd0b4f00": {3110},
+    "e46f7b516f9008f06d49b4419c3ebe58": {3110},
+    "5d6726030b0901e651a4e9ce52e85c85": {3110},
+    "2bd32626ff07b9cc404e26bd2df093e2": {3110},
+    "8aa39c2f76f22dd406bd69ed3903a87f": {3110},
+    "9e947418fd53c22baab0d5f210ad4fc8": {3110},
+    "a01a7ea52196fa0c7c205af9e65bc338": {3110},
+    "279e3335fa501f3e5ea8ea6327e80954": {3110},
+    "c24e85431307c3458bb30f8406889d58": {3110},
+    "22e761a1dd0637bc7b416cb5a9f421fa": {3110},
+    "ebcf958b0dd4186b9307d21041497479": {3110},
+    "9947a6cbccc9a1b057742b6a21b7c26c": {3110},
 }
 BANK_LAYOUT_MARKERS = (
     "现金及存放中央银行款项", "存放同业款项", "贵金属",
@@ -262,7 +293,8 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart) -> ParsedBalanceShe
         # These rows disclose components already included in a parent balance
         # sheet item; they are not separate items to map or sum again.
         if label in ("其中：衍生金融资产", "其中：衍生金融负债", "其中：可续期公司债",
-                     "其中：存放财务公司款项"):
+                     "其中：存放财务公司款项", "其中：已完工尚未结算",
+                     "其中：已结算尚未完工"):
             continue
         is_final_total = bool(re.search(
             r"负债[和及].*权益.*(?:总计|合计)", label

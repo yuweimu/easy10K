@@ -5,7 +5,7 @@ description: Manually transcribe difficult consolidated financial statements int
 
 # Manual consolidated statement extraction
 
-Use this skill when automatic table extraction cannot produce reliable consolidated balance-sheet, income-statement, or cash-flow rows. Save reviewed manual statements as three files under `export_edit/<stock_code>/`; do not add report transcripts to `extract.py`'s `MANUAL_*_TRANSCRIPTIONS` maps.
+Use this skill when automatic table extraction cannot produce reliable consolidated balance-sheet, income-statement, or cash-flow rows. Save reviewed manual statements as three files under `export_edit/<last_two_digits>/<stock_code>/`; do not add report transcripts to `extract.py`'s `MANUAL_*_TRANSCRIPTIONS` maps.
 
 ## 1. Identify and inspect the registered source
 
@@ -28,9 +28,9 @@ Use this skill when automatic table extraction cannot produce reliable consolida
 Use `exported_markdown.exported_markdown_paths(stock_code, reporting_date, pdf_hash)` to derive the canonical paths:
 
 ```text
-export_edit/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.bs.md
-export_edit/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.is.md
-export_edit/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.cf.md
+export_edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.bs.md
+export_edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.is.md
+export_edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.cf.md
 ```
 
 - Save the complete reviewed balance sheet, income statement, and cash-flow statement Markdown to the corresponding files. Create the directory as needed. These files are the manual extraction record; do not add their rows to Python transcription maps.
@@ -58,3 +58,8 @@ After all three files exist, run the targeted extractor with the configured envi
 The targeted command recognizes the complete exported Markdown set, skips PDF extraction, and marks the report `ExtractOK`. Then run the project's normal targeted audit/digestion workflow for this report so the checker and persistence stages consume the exported files. Do not run the whole extraction queue for a single report.
 
 Finally, verify the files remain present and that the targeted workflow reports the statement checks and digestion stage. Report any checker failures or database errors accurately; file creation alone does not mean the database digestion passed.
+
+## Final summary
+
+- Include the report's `stock_code` and `reporting_date` in the completion summary. For batch runs, list both fields for every processed report.
+- Also state whether all three statements passed validation and the final digestion stage, along with any remaining checker failure or database error.

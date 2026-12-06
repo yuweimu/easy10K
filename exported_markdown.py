@@ -14,12 +14,20 @@ STATEMENT_SUFFIXES = {
 
 def _paths_for_stem(stock_code: str, reporting_date: str, pdf_hash: str,
                     stem_code: str) -> dict[str, Path]:
-    directory = (PROJECT_DIR / "export_edit" / stock_code).resolve()
+    directory = _stock_export_dir(stock_code)
     stem = f"{stem_code}.{reporting_date}.{pdf_hash}"
     return {
         statement: directory / f"{stem}.{suffix}.md"
         for statement, suffix in STATEMENT_SUFFIXES.items()
     }
+
+
+def _stock_export_dir(stock_code: str) -> Path:
+    """Return the export directory, grouping six-digit codes by their suffix."""
+    export_root = PROJECT_DIR / "export_edit"
+    if re.fullmatch(r"\d{6}", stock_code):
+        return (export_root / stock_code[-2:] / stock_code).resolve()
+    return (export_root / stock_code).resolve()
 
 
 def exported_markdown_paths(stock_code: str | None, reporting_date: str | None,
@@ -29,7 +37,7 @@ def exported_markdown_paths(stock_code: str | None, reporting_date: str | None,
             or not reporting_date or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(reporting_date))
             or not re.fullmatch(r"[A-Fa-f0-9]+", pdf_hash)):
         return None
-    directory = (PROJECT_DIR / "export_edit" / str(stock_code)).resolve()
+    directory = _stock_export_dir(str(stock_code))
     export_root = (PROJECT_DIR / "export_edit").resolve()
     if not directory.is_relative_to(export_root):
         return None
