@@ -233,6 +233,7 @@
 			31100201|其中：优先股|Preferred stock
 			31100202|永续债|Perpetual Bonds
 			31100202|其中：永续债|Perpetual Bonds
+			31100203|可转债|Convertible Bonds
 		311003|减：库存股|Less: Treasury Shares
 		311004|资本公积|Capital Reserves
 		311005|其他综合收益|Other Comprehensive Income
@@ -467,6 +468,7 @@
 		560203|少数股东净利润|Net Profit Attributable to Non-controlling Interests
 		560203|少数股东损益（净亏损以“-”号填列）|Net Profit Attributable to Non-controlling Interests
 		560203|归属于少数股东的净利润|Net Profit Attributable to Non-controlling Interests
+		560203|净利润归属于：少数股东|Net Profit Attributable to Non-controlling Interests
 
 57|其他综合收益的税后净额|Other Comprehensive Income, Net of Tax
 57|其他综合收益总额|Total Other Comprehensive Income
@@ -537,6 +539,8 @@
 			57010311|外币财务报表折算差额|Foreign Currency Translation Differences
 			57010313|其他可重分类进损益的其他综合收益|Other Reclassifiable Other Comprehensive Income
 		57010399|以后将重分类进损益的其他综合收益-其他|Other Reclassifiable Other Comprehensive Income
+		57010399|自用房地产或存货转换为以公允价值模式计量的投资性房地产转换日公允价值大于账面价值部分|Reclassifiable OCI from Investment Property Fair Value Conversion
+			57010399|公允价值套期储备|Fair Value Hedge Reserve
 			57010313|套期的时间价值部分|Hedging Time Value Component
 			57010315|套期成本|Hedging Costs
 			57010317|境外经营净投资套期储备|Net Investment Hedge Reserve of Foreign Operations
@@ -568,6 +572,7 @@
 	5803|归属少数股东的综合收益总额|Total Comprehensive Income Attributable to Non-controlling Interests
 	5803|-归属于少数股东的综合收益总额|Total Comprehensive Income Attributable to Non-controlling Interests
 	5803|归属于少数股东的综合收益（损失）总额|Total Comprehensive Income Attributable to Non-controlling Interests
+	5803|本期综合收益总额归属于：少数股东|Total Comprehensive Income Attributable to Non-controlling Interests
 
 59|每股收益|Earnings per Share
 59|基本及稀释每股收益|Earnings per Share
@@ -592,6 +597,7 @@
 	8101|经营活动现金流入小计|Total Cash Inflows from Operating Activities
 		810101|销售商品、提供劳务收到的现金|Cash Received from Sales of Goods and Rendering of Services
 		810103|客户存款和同业存放款项净增加额|Net Increase in Customer Deposits and Deposits from Other Banks
+		810103|客户存款净增加额|Net Increase in Customer Deposits
 		810103|吸收存款及同业存款净增加额|Net Increase in Customer Deposits and Interbank Deposits
 		810103|吸收存款及同业存放净增加额|Net Increase in Customer Deposits and Interbank Deposits
 		810103|吸收存款和同业款项净增加额|Net Increase in Customer Deposits and Interbank Deposits
@@ -603,6 +609,7 @@
 		810139|吸收存款和同业及其他金融机构存放款项净增加额|Net Increase in Customer Deposits and Interbank Deposits
 		810141|买入返售款项净额|Net Cash from Resale Agreements
 		810141|买入返售金融资产净减少额|Net Cash from Decrease in Financial Assets Purchased under Resale Agreements
+		810141|买入返售金融资产款净减少额|Net Cash from Decrease in Financial Assets Purchased under Resale Agreements
 		810141|银行业务及证券业务买入返售资金净减少额|Net Decrease in Funds from Reverse Repurchases in Banking and Securities Business
 		810141|返售业务净减少额|Net Decrease in Resale Business Assets
 		810141|返售业务资金净减少额|Net Decrease in Funds from Resale Business Assets
@@ -675,7 +682,9 @@
 		810207|支付签发保险合同赔款的现金|Cash Paid for Claims on Issued Insurance Contracts
 		810209|拆出资金净增加额|Net Increase in Funds Lent
 		810209|向其他金融机构拆出资金净增加额|Net Increase in Funds Lent to Other Financial Institutions
+		810209|拆放其他金融机构净增加额|Net Increase in Funds Lent to Other Financial Institutions
 		810223|买入返售金融资产净增加额|Net Increase in Financial Assets Purchased under Resale Agreements
+		810223|买入返售金融资产款净增加额|Net Increase in Financial Assets Purchased under Resale Agreements
 		810223|银行业务及证券业务买入返售资金净增加额|Net Increase in Reverse Repurchase Funds in Banking and Securities Business
 		810211|支付利息、手续费及佣金的现金|Cash Paid for Interest, Fees and Commissions
 		810211|支付手续费及佣金的现金|Cash Paid for Fees and Commissions
@@ -717,12 +726,15 @@
 		810245|融出资金的净增加额|Net Increase in Funds Lent
 		810251|代理买卖证券支付的现金净额|Net Cash Paid for Securities Brokerage Transactions
 		810251|代理买卖证券支出的现金净额|Net Cash Paid for Securities Brokerage Transactions
+		810251|代理买卖证券减少的现金净额|Net Decrease in Cash from Securities Brokerage Transactions
 		810253|处置可供出售金融资产净减少额|Net Cash Paid Relating to Available-for-sale Financial Assets
 		810253|购置可供出售金融资产净增加额|Net Cash Paid for Available-for-sale Financial Assets
 		810227|购置以公允价值计量且其变动计入当期损益的金融资产净减少额|Net Cash Paid for Financial Assets at Fair Value through Profit or Loss
 		810227|处置以公允价值计量且其变动计入当期损益的金融资产净减少额|Net Cash Paid for Financial Assets at Fair Value through Profit or Loss
 		810257|银行业务应收账款净增加额|Net Increase in Banking Business Accounts Receivable
 		810259|银行业务应付账款净减少额|Net Decrease in Banking Business Accounts Payable
+		810261|存款证净减少额|Net Decrease in Certificates of Deposit
+		810263|以公允价值计量且其变动计入当期损益的金融负债净减少额|Net Decrease in Financial Liabilities at Fair Value through Profit or Loss
 		810161|收到分出再保险合同的现金净额|Net Cash Received from Ceded Reinsurance Contracts
 82|投资活动产生的现金流量净额|Net Cash from Investing Activities
 82|投资活动产生／（使用）的现金流量净额|Net Cash from Investing Activities
@@ -736,6 +748,7 @@
 		820105|处置固定资产、无形资产和其他长期资产收回的现金净额|Net Cash Received from Disposal of Fixed Assets, Intangible Assets and Other Long-term Assets
 		820105|处置固定资产、无形资产和其他长期资产收回的现金|Cash Received from Disposal of Fixed Assets, Intangible Assets and Other Long-term Assets
 		820105|处置固定资产、无形资产和其他长期资产收到的现金|Cash Received from Disposal of Fixed Assets, Intangible Assets and Other Long-term Assets
+		820105|处置固定资产、无形资产和其他长期资产支付的现金|Cash Reported under Investing Inflows for Disposal of Fixed Assets, Intangible Assets and Other Long-term Assets
 		820107|处置子公司及其他营业单位收到的现金净额|Net Cash Received from Disposal of Subsidiaries and Other Business Units
 		820113|收购子公司取得的现金及现金等价物|Cash and Cash Equivalents Acquired in Subsidiary Acquisition
 		820113|收购子公司收到的现金净额|Net Cash Received from Subsidiary Acquisition
@@ -787,6 +800,7 @@
 83|筹资活动产生/（所用）的现金流量净额|Net Cash from Financing Activities
 	8301|筹资活动现金流入小计|Total Cash Inflows from Financing Activities
 		830101|吸收投资收到的现金|Cash Received from Capital Contributions
+		830101|吸收投资所收到的现金|Cash Received from Capital Contributions
 		830101|普通股股东投入的现金|Cash Received from Ordinary Shareholders
 830101|发行股票募集资金净额|Net Proceeds from Issuance of Shares
 			83010103|发行债券收到的现金|Cash Received from Issuance of Bonds
@@ -832,6 +846,9 @@
 		830203|分配股利及偿付利息支付的现金|Cash Paid for Dividends and Interest
 		830203|偿付已发行债务证券利息支付的现金|Interest Paid on Issued Debt Securities
 		830203|分配股利、利润支付的现金|Cash Paid for Dividends and Profit Distributions
+		830203|支付债务证券利息|Interest Paid on Issued Debt Securities
+		830203|支付给其他权益工具持有者的股利或利息|Dividends or Interest Paid to Holders of Other Equity Instruments
+		830203|支付给少数股东的股利|Dividends Paid to Non-controlling Shareholders
 			83020301|子公司支付给少数股东的股利、利润|Dividends and Profits Paid by Subsidiaries to Non-controlling Shareholders
 			83020301|子公司支付给少数股东的利润|Profits Paid by Subsidiaries to Non-controlling Shareholders
 			83020301|其中：子公司支付给少数股东的股利、利润|Dividends and Profits Paid by Subsidiaries to Non-controlling Shareholders

@@ -659,7 +659,8 @@ class LineItemStorage:
                 cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
             query = (
                 "SELECT stock_code, reporting_date, ARRAY_AGG(pdf_hash ORDER BY pdf_hash), "
-                "ARRAY_AGG(local_path ORDER BY pdf_hash) FROM report_digestion "
+                "ARRAY_AGG(local_path ORDER BY pdf_hash), "
+                "ARRAY_AGG(pdf_creation_date ORDER BY pdf_hash) FROM report_digestion "
                 "WHERE stock_code IS NOT NULL AND reporting_date IS NOT NULL "
                 "AND digestion_stage <> 'Deprecated'"
             )
@@ -669,7 +670,8 @@ class LineItemStorage:
                 parameters = (stock_code,)
             query += " GROUP BY stock_code, reporting_date HAVING COUNT(*) > 1"
             cursor.execute(query, parameters)
-            groups = [dict(zip(("stock_code", "reporting_date", "pdf_hashes", "local_paths"), row))
+            groups = [dict(zip(("stock_code", "reporting_date", "pdf_hashes", "local_paths",
+                                "pdf_creation_dates"), row))
                       for row in cursor.fetchall()]
             for group in groups:
                 cursor.execute(
@@ -681,6 +683,25 @@ class LineItemStorage:
         connection.commit()
         self._report_digestion_ready = True
         return groups
+
+    def resolve_duplicate_date_revision(self, stock_code: str, reporting_date: str,
+                                        preferred_hash: str) -> None:
+        """Keep a selected revision active and deprecate the other same-date files."""
+        connection = self._connect()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE report_digestion SET digestion_stage = CASE "
+                    "WHEN pdf_hash = %s THEN 'FileOK' ELSE 'Deprecated' END, "
+                    "updated_at = CURRENT_TIMESTAMP WHERE stock_code = %s "
+                    "AND reporting_date = %s AND digestion_stage <> 'Deprecated'",
+                    (preferred_hash, stock_code, reporting_date),
+                )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        self._report_digestion_ready = True
 
     def store_extraction_audit(self, pdf_hash: str, issues: list[str], statements: dict, *, ex: bool = False) -> None:
         """Save audit details and the resulting stage together for one report."""
@@ -761,7 +782,27 @@ class LineItemStorage:
         return dict(items=items, total=total, page=page, page_size=page_size, total_pages=total_pages)
 
     def get_balance_sheet_stock_codes(self) -> list[dict]:
-        return self.get_statement_stock_codes("balance_sheet")
+        """List stocks with the minimum reporting-date count across all statements."""
+        with self._connect().cursor() as cursor:
+            cursor.execute(
+                "SELECT bs.stock_code, LEAST(bs.report_count, COALESCE(inc.report_count, 0), "
+                "COALESCE(cf.report_count, 0)), metadata.stock_name, metadata.enrollment, "
+                "bs.reporting_dates FROM ("
+                "SELECT stock_code, COUNT(DISTINCT reporting_date) AS report_count, "
+                "ARRAY_AGG(DISTINCT reporting_date) AS reporting_dates FROM balance_sheet_items "
+                "WHERE stock_code IS NOT NULL AND stock_code <> '' GROUP BY stock_code) AS bs "
+                "LEFT JOIN (SELECT stock_code, COUNT(DISTINCT reporting_date) AS report_count "
+                "FROM income_statement_items WHERE stock_code IS NOT NULL AND stock_code <> '' "
+                "GROUP BY stock_code) AS inc ON inc.stock_code = bs.stock_code "
+                "LEFT JOIN (SELECT stock_code, COUNT(DISTINCT reporting_date) AS report_count "
+                "FROM cash_flow_statement_items WHERE stock_code IS NOT NULL AND stock_code <> '' "
+                "GROUP BY stock_code) AS cf ON cf.stock_code = bs.stock_code "
+                "LEFT JOIN stock_metadata AS metadata ON metadata.stock_code = bs.stock_code "
+                "ORDER BY bs.stock_code"
+            )
+            return [{"stock_code": row[0], "report_count": row[1], "stock_name": row[2],
+                     "enrollment": row[3], "has_missing_reporting_dates": _has_missing_quarters(row[4])}
+                    for row in cursor.fetchall()]
 
     @staticmethod
     def _statement_table(statement: str) -> str:

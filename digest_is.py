@@ -35,6 +35,67 @@ REQUIRED_IDS = (OPERATING_PROFIT_ID, PROFIT_BEFORE_TAX_ID, NET_PROFIT_ID)
 # Keep the consolidated comprehensive-income equation checked, but exempt the
 # two ownership reconciliation equations that conflict with that source layout.
 SOURCE_EQUATION_EXCEPTIONS = {
+    "0b3d644adb631dd54a6a451ffa229c1c": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    "7c0752d4dc82f2a1e8de83e836fabfd3": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2016 annual report does not allocate its reported OCI between
+    # parent and minority shareholders in the income statement.
+    "7aaf8634253a41f636bde490915fbf13": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2017 H1 reports ownership comprehensive-income totals but does
+    # not allocate OCI between parent and minority shareholders.
+    "59399c4fbd4e02c4a468b814a8ab807f": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2017 annual report reports OCI and ownership comprehensive-income
+    # totals without allocating OCI by ownership. Preserve the source figures
+    # and omit only those two unsupported ownership reconciliations.
+    "13b23a5c80761069fd196c5debee81da": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2018 H1 reports parent and minority comprehensive-income totals,
+    # but does not allocate its 258 million of OCI by ownership. Retain the
+    # printed ownership totals and skip only the two unsupported reconciliations.
+    "608a2af178df40756711ba3cd4a8770a": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2019 H1 ownership-level comprehensive-income rows differ from
+    # recomputation using total OCI because its ownership allocation is not
+    # separately disclosed. Keep consolidated equations and reported totals.
+    "07070c91201103d7f55eac109da025ad": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2019 annual report does not allocate OCI by ownership; preserve
+    # reported parent/minority comprehensive-income totals and skip only their
+    # ownership reconciliation equations.
+    "a23f9bcd8b0de0cc10656152b9eca0ce": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2018 reports comprehensive income by ownership but not OCI by
+    # ownership; preserve reported figures and skip only those two reconciliations.
+    "e260c26fb81ef16d4d4de29886bfdf09": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2022 H1 does not allocate reported OCI between parent and minority
+    # shareholders, so only the ownership comprehensive-income reconciliations
+    # cannot be tested from the source disclosure.
+    "8eadcde71aa4f8f7354d94a0316cf9f7": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
     # Sinopec's 2020 annual report reports total OCI and comprehensive income
     # by ownership, but does not allocate OCI itself between owners. Preserve
     # those figures and skip only the OCI ownership rollup and owner-OCI
@@ -55,6 +116,22 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # split. Retain the reported totals and skip only those two ownership
     # equations that depend on the absent split.
     "8fb1af89a92c5f13afcdd7c22b8df915": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec Q1 reports OCI components and consolidated OCI, but does not
+    # allocate OCI between owners and non-controlling interests.
+    "ae170c0360da68d99f936cfbd3e8afed": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    "681f01b6a05c0f1e3d41845c9fd2d5e8": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2020 Q3 reports nine-month OCI in aggregate and comprehensive
+    # income by ownership, but does not disclose the ownership split of OCI.
+    "813a190deefe8281cb7b7ea69bc4bade": {
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
     },

@@ -1,7 +1,7 @@
 """Shared PDF download, logging, and local-report utilities."""
 
 import argparse
-from hashlib import file_digest, md5, sha256
+from hashlib import md5, sha256
 import json
 import math
 import os
@@ -128,11 +128,14 @@ def extract_pdf_creation_time(local_path: Path) -> str | None:
 
 
 def pdf_hashes(local_path: Path) -> tuple[str, str]:
+    """Compute both identifiers in one streaming read of the PDF."""
+    md5_digest = md5(usedforsecurity=False)
+    sha256_digest = sha256()
     with Path(local_path).open("rb") as pdf:
-        md5_hash = file_digest(pdf, lambda: md5(usedforsecurity=False)).hexdigest()
-        pdf.seek(0)
-        sha256_hash = file_digest(pdf, sha256).hexdigest()
-    return md5_hash, sha256_hash
+        while chunk := pdf.read(1024 * 1024):
+            md5_digest.update(chunk)
+            sha256_digest.update(chunk)
+    return md5_digest.hexdigest(), sha256_digest.hexdigest()
 
 
 def populate_local_report_metadata(entry: dict, local_path: Path):
@@ -159,6 +162,11 @@ def is_non_statement_report(local_path: Path) -> bool:
     """Recognize short report正文/摘要 PDFs containing only analysis tables."""
     try:
         with pymupdf.open(local_path) as document:
+            # This heuristic targets short summaries, not full annual reports.
+            # Avoid forcing MuPDF through hundreds of pages (and malformed xrefs)
+            # merely to establish that a long report is not a short summary.
+            if document.page_count > 30:
+                return False
             text = "\n".join(page.get_text("text") for page in document)
     except (OSError, RuntimeError, ValueError):
         return False

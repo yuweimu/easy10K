@@ -98,6 +98,40 @@ def normalize_label(text):
 # Exact-source treatment of separately disclosed deposit cash flows. Keep the
 # report's rows intact and aggregate only these verified components for digestion.
 SOURCE_CASH_FLOW_ROWS = {
+    # Guolian Securities 2020 annual report presents capital contributions
+    # as net receipts; map the source caption to the existing contribution item.
+    "9bfa0743a727e749b49fba7f890ff71b": {
+        "吸收投资收到的现金净额": 830101,
+    },
+    # Guolian Securities 2024 annual report reports the brokerage net cash
+    # increase among operating inflows; classify it as the chart's existing
+    # brokerage cash receipt item while preserving the source caption.
+    "94aade2f4d6ec33419aaf9e934f72c82": {
+        "代理买卖证券增加的现金净额": 810121,
+    },
+    # Guolian Securities 2021 annual report presents capital contributions
+    # as net receipts; map the source caption to the existing contribution item.
+    "158e061f149a1dcb4a7a6f5e6f397c13": {
+        "吸收投资收到的现金净额": 830101,
+    },
+    # ICBC Q1 2023 splits customer/interbank deposit movements and presents
+    # certificates and trading-liability movements in operating outflows.
+    # The parenthesized section tags in the manual export disambiguate rows
+    # whose source captions repeat across inflow and outflow sections.
+    "15a9e5f0ec1085002db5cc0c251c9d70": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额（经营活动现金流入）": 810103,
+        "同业及其他金融机构存放款项净额（经营活动现金流出）": 810221,
+        "存款证净额（经营活动现金流出）": 810261,
+        "以公允价值计量且其变动计入当期损益的金融负债净额（经营活动现金流入）": 810143,
+        "以公允价值计量且其变动计入当期损益的金融负债净额（经营活动现金流出）": 810263,
+        "以公允价值计量且其变动计入当期损益的金融资产净额（经营活动现金流出）": 810227,
+        "存放中央银行款项净额（经营活动现金流出）": 810205,
+        "增加在建工程支付的现金": 820201,
+        "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
+        "支付债务证券利息": 830203,
+        "支付给其他权益工具持有者的股利或利息": 830203,
+    },
     # CITIC Securities 2022 H1 places the trading-asset and funds-lent net
     # movements in operating inflows, and borrowed-funds net movement in
     # operating outflows. Its perpetual-bond receipt is included in capital
@@ -133,6 +167,16 @@ SOURCE_CASH_FLOW_ROWS = {
     # detail of the capital-contribution inflow.
     "9847ef5c95a2942d520c1cde99bbfccb": {
         "发行永续债收到的现金": 83010102,
+    },
+    # ICBC 2024 Q1: separate deposits from other financial institutions in
+    # inflows; classify the contextualized counterpart under deposit outflows.
+    # Keep the report's CIP payment and other-equity distribution distinct.
+    "de6d39993d3e3388fd33262b456eeabc": {
+        "经营活动现金流入：同业及其他金融机构存放款项净额": 810139,
+        "经营活动现金流出：同业及其他金融机构存放款项净额": 810221,
+        "经营活动现金流出：存放中央银行款项净额": 810205,
+        "经营活动现金流出：以公允价值计量且其变动计入当期损益的金融资产净额": 810227,
+        "支付给其他权益工具持有者的股利或利息": 830218,
     },
     # CITIC Securities 2022 Q3 includes perpetual-bond proceeds in the
     # capital-contribution amount; retain the included detail without adding
@@ -553,7 +597,6 @@ SOURCE_CASH_FLOW_ROWS = {
         "客户存款净额": 810103,
         "同业及其他金融机构存放款项净额": 810103,
         "存放同业及其他金融机构款项净额": 810205,
-        "存放中央银行款项净额": 810205,
         "投资联营及合营企业支付的现金": 820203,
         "投资支付的现金": 820203,
         "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
@@ -582,8 +625,8 @@ SOURCE_CASH_FLOW_ROWS = {
         "投资联营及合营企业所支付的现金": 820203,
         "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
         "购建固定资产、无形资产和其他 长期资产支付的现金": 820201,
-        "增加在建工程所支付的现金": 820201,
         "增加在建工程支付的现金": 820201,
+        "增加在建工程所支付的现金": 820201,
         "支付债务证券利息": 830203,
         "分配普通股股利所支付的现金": 830203,
         "支付给其他权益工具持有者的股利或利息": 830203,
@@ -692,12 +735,173 @@ SOURCE_CASH_FLOW_ROWS = {
     "e9a18038b660f40e14f65d1a9a404831": {
         "客户贷款及垫款净增加额": 810127,
     },
+    # ICBC 2025 Q3: aggregate separately disclosed deposits into the chart's
+    # combined bank-deposit item; classify the paired reserve/trading-asset
+    # outflows and detailed construction/debt-interest/dividend rows by section.
+    "2244f5d22959a543d08692e503bdb4fc": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额": 810103,
+        "存放同业及其他金融机构款项净额": 810129,
+        "存放中央银行款项净额": 810129,
+        "存放中央银行款项净额（经营活动现金流出）": 810205,
+        "以公允价值计量且其变动计入当期损益的金融资产净额（经营活动现金流出）": 810227,
+        "投资支付的现金": 820203,
+        "投资联营及合营企业所支付的现金": 820203,
+        "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
+        "增加在建工程所支付的现金": 820201,
+        "支付债务证券利息": 830203,
+        "支付给其他权益工具持有者的股利或利息": 830203,
+        "支付给少数股东的股利": 830203,
+    },
+    # ICBC 2025 Q1 separates deposit receipts, reserve deposits and trading
+    # financial-asset outflows, and presents certificates of deposit in the
+    # operating outflow subtotal. Map by the printed section and aggregate
+    # the separately reported pieces only where the chart has a combined item.
+    "339b1e2903dab478cd89dc84e69b6126": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额": 810103,
+        "存放中央银行款项净额": 810205,
+        "存款证净额": 810221,
+        "以公允价值计量且其变动计入当期损益的金融资产净额": 810227,
+        "增加在建工程支付的现金": 820201,
+        "支付债务证券利息": 830203,
+        "支付给其他权益工具持有者的股利或利息": 830203,
+        "支付给少数股东的股利": 830203,
+    },
+    # ICBC 2025 H1 separately presents customer and interbank deposits,
+    # trading-asset movements under operating outflows, and construction-in-
+    # progress spending alongside fixed-asset acquisition. Preserve and
+    # aggregate only those source-verified components into their chart items.
+    "23ca8b0f223600a89f1908195e029986": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额": 810103,
+        "以公允价值计量且其变动计入当期损益的金融资产净额": 810227,
+        "增加在建工程支付的现金": 820201,
+    },
+    # ICBC 2024 annual statement separately reports customer and interbank
+    # deposit inflows, reserve deposit decreases, trading-asset outflows,
+    # and construction-in-progress spending. Aggregate the equivalent rows
+    # while using section context for the repeated financial-liability label.
+    "7f03343ca3efe71dc5e8a43dd29ed0b0": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额": 810103,
+        "存放同业及其他金融机构款项净额": 810129,
+        "存放中央银行款项净额": 810129,
+        "以公允价值计量且其变动计入当期损益的金融资产净额": 810227,
+        "增加在建工程支付的现金": 820201,
+        "增加在建工程所支付的现金": 820201,
+    },
+    # ICBC 2024 H1 separates deposit, reserve and certificate movements
+    # across operating inflows/outflows; it also presents trading-asset and
+    # construction-in-progress outflows plus dividend details separately.
+    "1dc200f30e090a018619fb0c03157edb": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额": 810103,
+        "存放同业及其他金融机构款项净额": 810129,
+        "以公允价值计量且其变动计入当期损益的金融资产净额": 810227,
+        "增加在建工程支付的现金": 820201,
+        "支付债务证券利息": 830203,
+        "支付给其他权益工具持有者的股利或利息": 830203,
+        "支付给少数股东的股利": 830203,
+    },
+    # ICBC 2024 Q3/2023 Q3 use expanded wording for construction-in-progress
+    # payments. These are included in the fixed-asset acquisition subtotal.
+    "00d06c439d8eba1313214bf8a73a8b7d": {
+        "增加在建工程支付的现金": 820201,
+        "同业及其他金融机构存放款项净额": 810139,
+        "存放同业及其他金融机构款项净额": 810129,
+        "存放中央银行款项净额": 810129,
+    },
+    "d278b3a3cf31ad41f9e1e8e12e24c25c": {
+        "增加在建工程支付的现金": 820201,
+        "同业及其他金融机构存放款项净额（经营流出）": 810221,
+        "以公允价值计量且其变动计入当期损益的金融资产净额（经营流入）": 810134,
+        "存放中央银行款项净额": 810205,
+    },
+    "3a572f178a1796103c316817dd5240d5": {
+        "增加在建工程支付的现金": 820201,
+        "同业及其他金融机构存放款项净额": 810139,
+        "存放中央银行款项净额": 810205,
+        "经营活动产生的现金流量净额（附注四、44）": 81,
+        "年末现金及现金等价物余额（附注四、43）": 87,
+    },
+    "f6c8521d7431f387de79df7185f8720f": {
+        "增加在建工程支付的现金": 820201,
+        "同业及其他金融机构存放款项净额": 810221,
+    },
 }
 
 # China New Industries' 2025 annual-report PDF text layer substitutes the
 # character "三" for opening parentheses in several income-statement captions.
 # Resolve only those exact source captions; the stored Markdown remains intact.
 SOURCE_INCOME_ROWS = {
+    "7c0752d4dc82f2a1e8de83e836fabfd3": {"母公司股东的综合收益": 5801},
+    "0b3d644adb631dd54a6a451ffa229c1c": {"母公司股东的综合收益": 5801},
+    "7c0752d4dc82f2a1e8de83e836fabfd3": {"母公司股东的综合收益": 5801},
+    # Sinopec 2023 H1 uses the abbreviated parent comprehensive-income label.
+    "64baee9cf803b80d202613931e3b7656": {
+        "母公司股东的综合收益": 5801,
+    },
+    # Sinopec 2016 annual report abbreviates the parent comprehensive-income label.
+    "7aaf8634253a41f636bde490915fbf13": {
+        "母公司股东的综合收益": 5801,
+    },
+    # Sinopec 2017 H1 uses the abbreviated parent comprehensive-income label.
+    "59399c4fbd4e02c4a468b814a8ab807f": {
+        "母公司股东的综合收益": 5801,
+    },
+    # Guolian Securities 2024 annual report presents营业成本 as an aggregate
+    # expense parent. Map it to the parent item so its separately disclosed
+    # expense components are not double-counted in operating profit.
+    "94aade2f4d6ec33419aaf9e934f72c82": {
+        "营业成本": 42,
+    },
+    # Sinopec 2017 annual report uses the abbreviated parent comprehensive-income label.
+    "13b23a5c80761069fd196c5debee81da": {
+        "母公司股东的综合收益": 5801,
+    },
+    # Sinopec 2019 H1 uses the short parent comprehensive-income attribution label.
+    "07070c91201103d7f55eac109da025ad": {
+        "母公司股东的综合收益": 5801,
+    },
+    # Sinopec 2019 annual report uses the short parent comprehensive-income label.
+    "a23f9bcd8b0de0cc10656152b9eca0ce": {
+        "母公司股东的综合收益": 5801,
+    },
+    # Sinopec 2018 annual report uses a shortened parent comprehensive-income label.
+    "e260c26fb81ef16d4d4de29886bfdf09": {
+        "母公司股东的综合收益": 5801,
+    },
+    # Sinopec 2018 H1 uses the same shortened parent comprehensive-income label.
+    "608a2af178df40756711ba3cd4a8770a": {
+        "母公司股东的综合收益": 5801,
+    },
+    # Sinopec 2022 H1 abbreviates the parent comprehensive-income attribution.
+    "8eadcde71aa4f8f7354d94a0316cf9f7": {
+        "母公司股东的净利润": 560201,
+        "母公司股东的综合收益": 5801,
+    },
+    # ICBC Q1 2023 prints minority and parent attribution rows beneath
+    # separate net-profit and comprehensive-income headings.
+    "15a9e5f0ec1085002db5cc0c251c9d70": {
+        "净利润归属于：母公司股东": 560201,
+        "净利润归属于：少数股东": 560203,
+        "本期综合收益总额归属于：母公司股东": 5801,
+        "本期综合收益总额归属于：少数股东": 5803,
+    },
+    # ICBC reports the residual OCI amounts in the corresponding "other"
+    # subsections; preserve them as the existing OCI detail items.
+    "d278b3a3cf31ad41f9e1e8e12e24c25c": {
+        "其他（不可重分类）": 57010199,
+        "其他（可重分类）": 57010399,
+    },
+    "f6c8521d7431f387de79df7185f8720f": {
+        "其他（不可重分类）": 57010199,
+        "其他（可重分类）": 57010399,
+    },
+    "3a572f178a1796103c316817dd5240d5": {
+        "本年综合收益总额归属于：少数股东": 5803,
+    },
     # CITIC Securities 2022 H1 shows the associate and joint-venture return
     # as a detail beneath total investment income. Retain it as the chart's
     # existing investment-income detail item.
@@ -972,6 +1176,17 @@ SOURCE_INCOME_SIGNS = {
     },
 }
 SOURCE_INCOME_IGNORED_ROWS = {
+    "7c0752d4dc82f2a1e8de83e836fabfd3": {
+        "同一控制下企业合并中被合并方在合并前实现的净（损失）/利润",
+    },
+    # These pre-merger profit/loss rows are supplementary detail already
+    # included in consolidated net profit; retain them in the statement.
+    "7c0752d4dc82f2a1e8de83e836fabfd3": {
+        "同一控制下企业合并中被合并方在合并前实现的净（损失）/利润",
+    },
+    "0b3d644adb631dd54a6a451ffa229c1c": {
+        "同一控制下企业合并中被合并方在合并前实现的净亏损",
+    },
     # This report discloses consolidated OCI components without allocating
     # them between owners and non-controlling interests. Keep those source
     # rows in the manual statement and digest the reported consolidated OCI
@@ -1636,8 +1851,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "处置抵债资产收到的现金": 810147,
                 "客户贷款及垫款净额": 810203,
                 "存放同业及其他金融机构款项净额": 810205,
-                "存放中央银行款项净额": 810205,
-                "收到的其他与经营活动有关的现金": 810125,
+                        "收到的其他与经营活动有关的现金": 810125,
                 "增资子公司所支付的现金": 820207,
                 "发行其他权益工具收到的现金": 830108,
                 "发行债务证券所收到的现金": 830104,
@@ -1647,18 +1861,37 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "偿还债务证券所支付的现金": 830201,
                 "支付其他与筹资活动有关的现金": 830205,
             }
-            if label in bank_cash_flow_items:
+            source_cash_flow_rows = SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {})
+            if label in bank_cash_flow_items and label not in source_cash_flow_rows:
                 item_id = bank_cash_flow_items[label]
                 fuzzy_match = False
+            if (pdf_hash == "7f03343ca3efe71dc5e8a43dd29ed0b0"
+                    and in_operating_cash_outflows
+                    and label == "以公允价值计量且其变动计入当期损益的金融负债净额"):
+                # The same caption appears in both operating sections; in
+                # outflows it is the decrease item, not the inflow item.
+                item_id = 810263
+                fuzzy_match = False
+            if (pdf_hash == "1dc200f30e090a018619fb0c03157edb"
+                    and in_operating_cash_outflows):
+                h1_bank_outflow_items = {
+                    "同业及其他金融机构存放款项净额": 810221,
+                    "存放同业及其他金融机构款项净额": 810205,
+                    "存放中央银行款项净额": 810205,
+                    "存款证净额": 810261,
+                    "以公允价值计量且其变动计入当期损益的金融负债净额": 810263,
+                }
+                if label in h1_bank_outflow_items:
+                    item_id = h1_bank_outflow_items[label]
+                    fuzzy_match = False
             if in_operating_cash_outflows:
                 bank_outflow_items = {
                     "向中央银行借款净额": 810229,
                     "拆入资金净额": 810231,
                     "拆出资金净额": 810209,
                     "买入返售款项净额": 810223,
-                    "以公允价值计量且其变动计入当期损益的金融资产净额": 810227,
-                }
-                if label in bank_outflow_items:
+                            }
+                if label in bank_outflow_items and label not in source_cash_flow_rows:
                     item_id = bank_outflow_items[label]
                     fuzzy_match = False
             elif label in {"存放同业及其他金融机构款项净额",
@@ -1825,6 +2058,14 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             else:
                 state.issues.append(f"Line {number}: {label}: {error}")
                 continue
+        if (pdf_hash == "1dc200f30e090a018619fb0c03157edb"
+                and item_id == 810129
+                and label == "存放同业及其他金融机构款项净额"
+                and amount == 0
+                and not in_operating_cash_outflows):
+            # The inflow-section dash is a zero comparative placeholder for
+            # a net-decrease item that has a nonzero reserve-deposit amount.
+            continue
         if item_id in state.amounts and state.amounts[item_id] is not None:
             if (pdf_hash == "0d01e862ae857acbc9cbb38217e9f07e"
                     and item_id == 57010399
@@ -1879,6 +2120,23 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     continue
                 if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
                         and item_id == 810127 and state.amounts[item_id] == 0):
+                    state.amounts[item_id], state.labels[item_id] = amount, label
+                    continue
+                # A dash/blank duplicate presentation is zero, not a competing
+                # amount. Ignore it if the same mapped item already has value.
+                if (pdf_hash in {
+                        "00d06c439d8eba1313214bf8a73a8b7d",
+                        "3a572f178a1796103c316817dd5240d5",
+                        "d278b3a3cf31ad41f9e1e8e12e24c25c",
+                        "f6c8521d7431f387de79df7185f8720f",
+                } and amount == 0 and state.amounts[item_id] != 0):
+                    continue
+                if (pdf_hash in {
+                        "00d06c439d8eba1313214bf8a73a8b7d",
+                        "3a572f178a1796103c316817dd5240d5",
+                        "d278b3a3cf31ad41f9e1e8e12e24c25c",
+                        "f6c8521d7431f387de79df7185f8720f",
+                } and state.amounts[item_id] == 0 and amount != 0):
                     state.amounts[item_id], state.labels[item_id] = amount, label
                     continue
                 if (pdf_hash == "e9d5799e4d801e8715e1b7d30bc26aca"
@@ -1993,9 +2251,19 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 previous_aggregate_labels = set(state.labels.get(item_id, "").split("、"))
                 icbc_fixed_asset_aggregation = (
                     statement == "cash_flow_statement"
-                    and pdf_hash == "eebd969017e800e968cd64b7d5927725"
+                    and pdf_hash in {"15a9e5f0ec1085002db5cc0c251c9d70",
+                                     "00d06c439d8eba1313214bf8a73a8b7d",
+                                     "d278b3a3cf31ad41f9e1e8e12e24c25c",
+                                     "3a572f178a1796103c316817dd5240d5",
+                                     "f6c8521d7431f387de79df7185f8720f",
+                                     "7f03343ca3efe71dc5e8a43dd29ed0b0",
+                                     "1dc200f30e090a018619fb0c03157edb",
+                                     "23ca8b0f223600a89f1908195e029986",
+                                     "eebd969017e800e968cd64b7d5927725",
+                                     "2244f5d22959a543d08692e503bdb4fc",
+                                     "339b1e2903dab478cd89dc84e69b6126"}
                     and item_id == 820201
-                    and label == "增加在建工程支付的现金"
+                    and label in {"增加在建工程支付的现金", "增加在建工程所支付的现金"}
                     and state.labels[item_id] == "购建固定资产、无形资产和其他长期资产支付的现金"
                 )
                 if ((label in allowed_aggregate_labels

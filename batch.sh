@@ -6,8 +6,8 @@ stocks="601318 300661 300760 300803 300832 300866 601456 601607 601618 601658 60
 
 for stock_code in $stocks ; do
 	echo ------ $stock_code ------------
-	# python sina_download.py --delay 5,10 --fetch "$stock_code" && sleep 10
-	# python sina_download.py "$stock_code"
+	# python enroll.py --delay 5,10 --fetch "$stock_code" && sleep 10
+	# python enroll.py "$stock_code"
 	python run.py "$stock_code"
 done
 

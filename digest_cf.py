@@ -48,6 +48,13 @@ MINORITY_INTEREST_REPORT_EXCEPTIONS = {
 # the sum of its three populated detail rows. Preserve the source amounts
 # and exclude only that subtotal equation for this report.
 SOURCE_EQUATION_EXCEPTIONS = {
+    # ICBC 2024 Q1 places a signed trading-liability movement in operating
+    # outflows that has no matching chart detail, and prints financing/net-
+    # increase subtotals that differ by 90 million. Preserve source amounts.
+    "de6d39993d3e3388fd33262b456eeabc": {
+        ("children_sum", 8102), ("children_sum", 830203),
+        ("net_cash_flow", 83), ("net_increase_in_cash", 85),
+    },
     # CITIC Securities 2022 H1 prints financing cash inflow of 77,103,924,559.94,
     # while its disclosed detail rows sum to 77,103,924,759.94. Preserve the
     # source subtotal and amounts; omit only this source-inconsistent detail sum.
@@ -105,6 +112,8 @@ SOURCE_INCLUDED_DETAIL_EXCEPTIONS = {
 
 def accounting_equations(state, result):
     values, equations = state.amounts, []
+    reclassified_operating_outflows = (
+        {810145} if result["pdf_hash"] == "de6d39993d3e3388fd33262b456eeabc" else set())
     for parent in CASH_FLOW_DETAIL_PARENTS:
         if parent not in values:
             continue
@@ -116,6 +125,12 @@ def accounting_equations(state, result):
         children = [(item_id, 1) for item_id in values if str(item_id).startswith(str(parent))
                     and len(str(item_id)) == len(str(parent)) + 2
                     and item_id not in included_children]
+        if parent == 8101:
+            children = [(item_id, coefficient) for item_id, coefficient in children
+                        if item_id not in reclassified_operating_outflows]
+        elif parent == 8102:
+            children.extend((item_id, 1) for item_id in reclassified_operating_outflows
+                            if item_id in values)
         equations.append(Equation("children_sum", parent, tuple(children)))
     for parent in CASH_FLOW_NET_PARENTS:
         inflow, outflow = parent * 100 + 1, parent * 100 + 2
@@ -211,7 +226,14 @@ def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
     required_ids = REQUIRED_IDS
     required_numeric_ids = (OPENING_CASH_ID, CLOSING_CASH_ID)
     if row["pdf_hash"] in {"a9c5681027c8013b66700cc552647ee4",
-                            "d327f2a3123012ff905c38a9858e8b46"}:
+                            "d327f2a3123012ff905c38a9858e8b46",
+                            "e260c26fb81ef16d4d4de29886bfdf09",
+                            "a23f9bcd8b0de0cc10656152b9eca0ce",
+                            "07070c91201103d7f55eac109da025ad",
+                            "7aaf8634253a41f636bde490915fbf13",
+                            "59399c4fbd4e02c4a468b814a8ab807f",
+                            "13b23a5c80761069fd196c5debee81da",
+                            "608a2af178df40756711ba3cd4a8770a"}:
         # The source statement ends at net cash change and omits opening/closing
         # cash balances; keep those absent rows out of its required set.
         required_ids = tuple(item_id for item_id in REQUIRED_IDS

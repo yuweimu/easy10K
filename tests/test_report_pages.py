@@ -1,9 +1,7 @@
 import json
-from pathlib import Path
 import re
 import shutil
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -143,15 +141,8 @@ class ReportPageTests(unittest.TestCase):
         self.assertIn("宁德时代", html)
 
     def render_report(self, content: str) -> str:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "300750").mkdir()
-            (root / "300750/2025-12-31.md").write_text(content, encoding="utf-8")
-            # Isolate page tracking from the optional Markdown renderer dependency.
-            with patch.object(main, "REPORTS_DIR", root), patch.object(
-                report_renderer.markdown, "markdown", return_value=content, create=True,
-            ):
-                return main.get_report("300750", "2025-12-31").body.decode()
+        with patch.object(report_renderer.markdown, "markdown", return_value=content, create=True):
+            return report_renderer.render_report(content, title="300750 · 2025-12-31").body.decode()
 
     def test_indicator_markup_and_comment_are_preserved(self) -> None:
         html = self.render_report("<!-- PDF_PAGE: 1/232 -->")
@@ -174,12 +165,9 @@ class ReportPageTests(unittest.TestCase):
                             second_response.headers["content-security-policy"])
         self.assertIn("rgb(244 243 249 / 85%)", html)
 
-    def test_endpoint_keeps_missing_file_and_path_traversal_errors(self) -> None:
-        with tempfile.TemporaryDirectory() as directory, patch.object(main, "REPORTS_DIR", Path(directory)):
-            for stock_code, expected_status in (("missing", 404), ("../..", 400)):
-                with self.subTest(stock_code=stock_code), self.assertRaises(HTTPException) as error:
-                    main.get_report(stock_code, "2025-12-31")
-                self.assertEqual(error.exception.status_code, expected_status)
+    def test_markdown_report_endpoint_is_not_registered(self) -> None:
+        route_paths = {route.path for route in main.app.routes}
+        self.assertNotIn("/reports/{stock_code}/{reporting_date}", route_paths)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is needed to check the viewer script")
     def test_viewer_script_syntax(self) -> None:

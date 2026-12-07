@@ -32,7 +32,6 @@ from routes.public import *  # noqa: F403
 
 logger = logging.getLogger("main")
 PROJECT_DIR = Path(__file__).resolve().parent
-REPORTS_DIR = PROJECT_DIR / "preprocessed"
 SOURCE_CACHE_DIR = PROJECT_DIR / "reports" / ".source-cache"
 
 # Dependency providers resolve the compatibility globals at request time so
@@ -41,9 +40,7 @@ public_routes.configure_runtime(
     storage_factory=lambda: LineItemStorage(),
     logger_provider=lambda: logger,
     project_dir_provider=lambda: PROJECT_DIR,
-    reports_dir_provider=lambda: REPORTS_DIR,
     source_cache_dir_provider=lambda: SOURCE_CACHE_DIR,
-    report_renderer=lambda *args, **kwargs: render_report(*args, **kwargs),
 )
 admin_routes.configure_runtime(
     storage_factory=lambda: LineItemStorage(),

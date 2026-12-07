@@ -49,60 +49,35 @@ Without `DATABASE_URL`, digestion can parse reports but does not persist items. 
 
 ## Prepare reports
 
-### Download reports for a stock list
+### Download reports for a stock
 
 ```bash
-python pdf_download_runner.py
+python enroll.py 600519 --fetch
 ```
 
-[pdf_download_runner.py](./pdf_download_runner.py) reads the first whitespace-separated
-field of each line in [stock_list.txt](./stock_list.txt) as the stock code. It runs
-stocks sequentially using [sina_download.py](./sina_download.py), retaining its
-random 1–5 second delay between PDF downloads by default. Use `--delay MIN,MAX`
-to customize the range on either script, for example:
+[enroll.py](./enroll.py) accepts one six-digit stock code per run.
+Pass `--fetch` to query Sina's latest listing and download PDFs. Without `--fetch`,
+it enrolls and audits PDFs already in the local directory without contacting the
+source. The downloader waits a random 1–5 seconds between PDF downloads by default.
+Use `--delay MIN,MAX` to customize the range, for example:
 
 ```bash
-python sina_download.py 600519 --delay 2,8
-python pdf_download_runner.py --delay 2,8
+python enroll.py 600519 --delay 2,8
 ```
 
-The range must satisfy `0 <= MIN <= MAX`; equal bounds give a fixed
-delay. Successful lines receive a trailing
-`# DOWNLOADED` marker, saved atomically after each completed stock. Blank lines
-and comments are ignored; `# DOWNLOADED` lines are skipped. Existing
-`reports/download/{last_two_digits}/{stock_code}` directories are reused (for example,
-`reports/download/19/600519`), and already downloaded PDFs are
-skipped individually by the downloader. Running either downloader with a stock code
-only enrolls and audits PDFs already in the local directory, without contacting the
-source. Pass `--fetch` to query the latest listing and download PDFs, for example
-`python sina_download.py 600519 --fetch`. Byte-identical PDFs are deduplicated,
-keeping the oldest copy, and the summary reports how many files were removed.
-The Sina and CNInfo downloaders share transfer validation, atomic log writing, PDF
-metadata and hashing, deprecation checks, and duplicate cleanup through
+The range must satisfy `0 <= MIN <= MAX`; equal bounds give a fixed delay.
+Existing `reports/download/{last_two_digits}/{stock_code}` directories are reused
+(for example, `reports/download/19/600519`), and already downloaded PDFs are
+skipped individually. Byte-identical PDFs are deduplicated, keeping the oldest
+copy, and the summary reports how many files were removed.
+The downloader shares transfer validation, atomic log writing, PDF metadata and
+hashing, deprecation checks, and duplicate cleanup through
 [report_download_common.py](./report_download_common.py).
 
 Announcements without a `下载公告` link are expected skips (`NO_DOWNLOAD_LINK`)
-and do not prevent marking a stock as downloaded, even if all its announcements
-have no attachment. Network errors, failed PDF transfers, and empty download
-batches receive a trailing `# ERROR`, saved atomically, and the runner continues
-to the next stock. Existing error markers are replaced rather than duplicated;
-successful retries replace `# ERROR` with `# DOWNLOADED`. Error-marked lines are
-skipped by default; pass `--retry-errors` to retry them:
-
-```bash
-python pdf_download_runner.py --retry-errors
-```
-
-Unmarked lines are still processed when this flag is supplied. Existing
-directories do not prevent retries. Only the current attempt determines whether
-the line is marked successful; errors from earlier runs remain in the JSON history
-without preventing a successful retry.
-Download details and errors remain in each stock directory's `downloads.json`.
-
-Optional arguments: `--stock-list PATH`, `--reports-dir PATH`, `--timeout SECONDS`,
-`--retry-errors`, and `--delay MIN,MAX` (default: `1,5`).
-Defaults are relative to the project directory, not the current working directory.
-The runner exits nonzero if any stock fails or a stock-code field is invalid.
+and do not cause the download operation to fail, even if every announcement has no
+attachment. Download details and errors remain in each stock directory's
+`downloads.json`. Use `--timeout SECONDS` to change the per-page request timeout.
 
 ### Digest audited balance-sheet line items
 
@@ -271,19 +246,12 @@ include crawlable statement tables, metadata, canonical URLs, and Dataset
 structured data. In production, route `/stocks/*` to the FastAPI service and
 keep the frontend's static assets separately served.
 
-The report API serves `preprocessed/{stock_code}/{reporting_date}.md` as HTML. For example:
-
-- [Direct report endpoint](http://localhost:8000/reports/300750/2025-12-31)
-- [Report through the frontend proxy](http://localhost:5173/api/reports/300750/2025-12-31)
-- [Interactive API documentation](http://localhost:8000/docs)
-
-Report viewing does not require a database, but the matching preprocessed file must exist. Navigation is hidden when valid navigation metadata is absent.
+For interactive API documentation, open [the API docs](http://localhost:8000/docs).
 
 ### API endpoints
 
 | Method | Backend path | Purpose |
 | --- | --- | --- |
-| GET | `/reports/{stock_code}/{reporting_date}` | Render a preprocessed report as HTML. |
 | GET | `/line-item-chart` | Return item IDs and Chinese/English names. |
 | GET | `/balance_sheet_items/{stock_code}` | Query stored financial items. |
 | GET | `/health` | Basic application health response. |
@@ -299,7 +267,7 @@ docker compose up --build
 
 The digest service currently targets `/data/reports/dongpeng-2026q3.md`, mounted from `reports/dongpeng-2026q3.md`. Ensure that file exists or update the service's command for your own input before starting the full stack.
 
-The API image copies `markdown`, `preprocessed`, and the report-viewer assets at build time. Generate the reports before building and rebuild the image after changing them. The Compose file does not run the frontend; start it separately as described above. Database data persists in the `postgres_data` volume.
+The API image copies `markdown` and the report-viewer assets at build time. The Compose file does not run the frontend; start it separately as described above. Database data persists in the `postgres_data` volume.
 
 ## Tests and frontend build
 
@@ -316,7 +284,7 @@ cd frontend
 npm run build
 ```
 
-`VITE_API_BASE_URL` configures frontend data requests before building. The embedded report URL currently uses `/api/reports/...`, so a production deployment must also provide a matching reverse proxy. Vite's development proxy is not included in the production build.
+`VITE_API_BASE_URL` configures frontend API requests before building. Vite's development proxy is not included in the production build.
 
 ## Main components
 
@@ -326,7 +294,7 @@ npm run build
 | [line_item_storage.py](./line_item_storage.py) | Environment loading and PostgreSQL persistence. |
 | [main.py](./main.py) | FastAPI endpoints. |
 | [report_renderer.py](./report_renderer.py) | Markdown rendering and viewer security headers. |
-| [report_view/](./report_view/) | Report HTML, CSS, and JavaScript. |
+| [report_view/](./report_view/) | Report viewer CSS, JavaScript, and image assets. |
 | [frontend/](./frontend/) | React dashboard. |
 
 Local report directories and `.env` are ignored by Git. Keep private reports and credentials out of version control.

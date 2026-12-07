@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set -e
 
 hash=$1
 

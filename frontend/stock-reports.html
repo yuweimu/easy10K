@@ -24,9 +24,15 @@
       </div>
 
       <section class="stock-directory-card" aria-labelledby="stock-directory-title">
-        <h2 id="stock-directory-title">Available stocks <span id="stock-count" class="count-badge">—</span>
-          <span id="report-total" class="muted-summary">Total reports: —</span>
-        </h2>
+        <div class="stock-directory-toolbar">
+          <h2 id="stock-directory-title">Available stocks <span id="stock-count" class="count-badge">—</span>
+            <span id="report-total" class="muted-summary">Total reports: —</span>
+          </h2>
+          <label class="done-stocks-toggle" for="show-done-stocks">
+            <input id="show-done-stocks" type="checkbox" />
+            <span>Show Done stocks</span>
+          </label>
+        </div>
         <div id="stocks" class="stock-chips" aria-live="polite"></div>
       </section>
 

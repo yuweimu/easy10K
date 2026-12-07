@@ -10,6 +10,7 @@ Use this skill when a report's balance sheet, income statement, or cash-flow sta
 ## Identify the source
 
 - Read the report's `pdf_hash`, `local_path`, `stock_code`, `reporting_date`, `digestion_stage`, statement Markdown, and extraction/digestion reports from `LineItemStorage`.
+- Set the terminal tab title to the report's stock code as soon as it is identified: `printf '\033]0;%s\007' "$stock_code"`.
 - Determine whether digestion will use the in-database extraction or the `export_edit` manual override. `load_exported_markdown` only activates when the full canonical `.bs.md`, `.is.md`, and `.cf.md` set exists for the same stock/date/hash; a partial set is ignored.
 - Inspect existing exports before editing. Preserve user changes and do not overwrite a later successful result without a specific reason.
 - For database-sourced extraction, the original statement Markdown is the input to the digesters. For manual exports, the files under `export_edit/<last_two_digits>/<stock_code>/` are the input.

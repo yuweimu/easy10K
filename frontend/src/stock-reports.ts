@@ -38,6 +38,7 @@ const stockCodeInput = document.querySelector<HTMLInputElement>("#stock-code-inp
 const stockCodeSuggestions = document.querySelector<HTMLDivElement>("#stock-code-suggestions")!;
 const stocksElement = document.querySelector<HTMLDivElement>("#stocks")!;
 const stockCount = document.querySelector<HTMLElement>("#stock-count")!;
+const showDoneStocksToggle = document.querySelector<HTMLInputElement>("#show-done-stocks")!;
 const reportTotal = document.querySelector<HTMLElement>("#report-total")!;
 const selectedTitle = document.querySelector<HTMLElement>("#selected-stock-title")!;
 const selectedSummary = document.querySelector<HTMLElement>("#selected-summary")!;
@@ -58,6 +59,8 @@ let highlightedSuggestion = -1;
 const enrollmentEditorOpen = new Set<string>();
 let requestId = 0;
 let activeStatement: Statement = "all";
+const SHOW_DONE_STOCKS_KEY = "easy10k.stock-reports.show-done-stocks";
+let showDoneStocks = localStorage.getItem(SHOW_DONE_STOCKS_KEY) === "true";
 let selectedReports: Report[] = [];
 let statementDates: Record<Statement, Set<string>> = {
   all: new Set(), balance_sheet: new Set(), income_statement: new Set(), cash_flow_statement: new Set(),
@@ -119,7 +122,8 @@ function quarterEndsFrom(start: string, end: string): string[] {
 
 function renderStocks(): void {
   stocksElement.replaceChildren();
-  for (const stock of stocks) {
+  const visibleStocks = stocks.filter(stock => showDoneStocks || stock.enrollment !== "Done");
+  for (const stock of visibleStocks) {
     const item = document.createElement("div");
     item.className = [
       "stock-chip",
@@ -193,7 +197,7 @@ function renderStocks(): void {
     item.append(button, editor);
     stocksElement.append(item);
   }
-  stockCount.textContent = String(stocks.length);
+  stockCount.textContent = String(visibleStocks.length);
   reportTotal.textContent = `Total reports: ${stocks.reduce((sum, stock) => sum + stock.report_count, 0).toLocaleString()}`;
 }
 
@@ -299,9 +303,8 @@ function renderReports(reports: Report[]): void {
   dateChips.replaceChildren();
   for (const date of dates) {
     const reportsForDate = reports.filter(report => report.reporting_date === date);
-    if (reportsForDate.length && reportsForDate.every(report => report.digestion_stage === "Deprecated")) {
-      continue;
-    }
+    const deprecatedOnly = reportsForDate.length > 0
+      && reportsForDate.every(report => report.digestion_stage === "Deprecated");
     const chip = document.createElement("span");
     const missing = !actualDates.has(date);
     const stages = activeStatement === "all"
@@ -311,11 +314,13 @@ function renderReports(reports: Report[]): void {
       : [];
     chip.textContent = missing
       ? `${date} · Missing`
-      : stages.length ? `${date} · ${stages.join(", ")}` : date;
+      : deprecatedOnly ? `${date} · Deprecated`
+        : stages.length ? `${date} · ${stages.join(", ")}` : date;
     chip.className = missing ? "missing-date" : "";
-    if (stages.length) chip.classList.add("stage-date");
+    if (stages.length || deprecatedOnly) chip.classList.add("stage-date");
     chip.title = missing
       ? `${date} has no enrolled report`
+      : deprecatedOnly ? `${date} has only deprecated reports`
       : stages.length ? `${date}: ${stages.join(", ")}` : `${date} has a completed cash-flow report`;
     dateChips.append(chip);
   }
@@ -541,4 +546,10 @@ for (const tab of statementTabs) {
     renderStatement();
   });
 }
+showDoneStocksToggle.checked = showDoneStocks;
+showDoneStocksToggle.addEventListener("change", () => {
+  showDoneStocks = showDoneStocksToggle.checked;
+  localStorage.setItem(SHOW_DONE_STOCKS_KEY, String(showDoneStocks));
+  renderStocks();
+});
 void loadStocks();

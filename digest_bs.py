@@ -46,6 +46,16 @@ OPTIONAL_FINANCIAL_INSTITUTION_ROWS = {
 OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {110242}}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
+    # ICBC's Q1 2023 consolidated banking statement reports "其他资产" as one
+    # aggregate and does not publish a separate intangible-assets line.
+    "15a9e5f0ec1085002db5cc0c251c9d70": {110242},
+    # These ICBC reports aggregate the remaining non-current assets and do
+    # not disclose a separate intangible-assets line. Do not infer a value.
+    "00d06c439d8eba1313214bf8a73a8b7d": {110242},
+    "3a572f178a1796103c316817dd5240d5": {110242},
+    "d278b3a3cf31ad41f9e1e8e12e24c25c": {110242},
+    "f6c8521d7431f387de79df7185f8720f": {110242},
+    "2244f5d22959a543d08692e503bdb4fc": {110242},
     "0ceddfb0e332c9273d497f44586486aa": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
     "ea04cb94a8842b731ed324612e7031d0": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
     "125144b6d444e210c37cfd8259e1a2de": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
@@ -84,6 +94,12 @@ SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     "3cffaaf7631b67b1464fec2f7b6c9fcb": {110242},
     # Intangible assets are included in this bank report's aggregated other-assets row.
     "281d5699d7de61e8474f0af8680dbf47": {110242},
+    # ICBC 2024 Q1 reports a single aggregated other-assets line, without a
+    # separate current-asset other-detail row.
+    "de6d39993d3e3388fd33262b456eeabc": {110242},
+    # ICBC 2025 Q1 reports a single aggregated other-assets line and omits a
+    # separate intangible-assets row; preserve the reported aggregate.
+    "339b1e2903dab478cd89dc84e69b6126": {110242},
 }
 # The source report prints fixed assets high enough that its non-current-asset
 # detail exceeds the reported subtotal, while the total-assets equation still
@@ -138,7 +154,8 @@ def is_bank_balance_sheet(markdown: str) -> bool:
 
 def clean_cell(text: str) -> str:
     text = re.sub(r"<br\s*/?>", "", text, flags=re.I)
-    return re.sub(r"\s+", "", text).replace("*", "").replace("，", ",").replace("−", "-")
+    return (re.sub(r"\s+", "", text).replace("*", "").replace("，", ",")
+            .replace("−", "-").replace("－", "-"))
 
 
 def parse_amount(text: str) -> Decimal | None:

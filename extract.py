@@ -968,7 +968,7 @@ def _start_statement(result: ReportExtraction, active: Statement | None, title: 
     return None
 
 
-def extract_report(pdf_path: str | Path) -> ReportExtraction:
+def _extract_report_impl(pdf_path: str | Path) -> ReportExtraction:
     """Extract the first set of consolidated statements, including continuations."""
     path = Path(pdf_path).resolve()
     result = ReportExtraction(pdf_file=str(path), pdf_hash=_read_pdf_hash(path))
@@ -976,12 +976,16 @@ def extract_report(pdf_path: str | Path) -> ReportExtraction:
     with pymupdf.open(path) as document:
         next_page_lines = None
         for page_number, page in enumerate(document, 1):
-            if page_number <= 3 and not result.title_reporting_date:
-                result.title_reporting_date = match_title_reporting_date(page.get_text(sort=True)) or ""
             lines = next_page_lines if next_page_lines is not None else page_text_lines(page)
             next_page_lines = None
+            # Reuse the one extracted text representation for metadata checks.
+            # Calling page.get_text() again reparses the same page and can
+            # repeatedly trigger MuPDF diagnostics for damaged cross-references.
+            page_text = "\n".join(text for _, text in lines)
+            if page_number <= 3 and not result.title_reporting_date:
+                result.title_reporting_date = match_title_reporting_date(page_text) or ""
             if not result.stock_code:
-                for text in page.get_text(sort=True).splitlines():
+                for text in page_text.splitlines():
                     result.stock_code = match_stock_code(text) or ""
                     if result.stock_code:
                         break
@@ -1135,6 +1139,27 @@ def extract_report(pdf_path: str | Path) -> ReportExtraction:
             f"stock_code overridden to {stock_code_override} for known incorrect PDF code"
         )
     return result
+
+
+def extract_report(pdf_path: str | Path) -> ReportExtraction:
+    """Extract a report while coalescing MuPDF's potentially huge error flood."""
+    path = Path(pdf_path).resolve()
+    tools = pymupdf.TOOLS
+    tools.reset_mupdf_warnings()
+    tools.mupdf_display_errors(False)
+    try:
+        return _extract_report_impl(path)
+    finally:
+        tools.mupdf_display_errors(True)
+        diagnostics = tools.mupdf_warnings()
+        missing_xref_count = diagnostics.count("cannot find object in xref")
+        if missing_xref_count:
+            print(
+                f"MuPDF reported {missing_xref_count} missing cross-reference objects "
+                f"while extracting {path.name}; continuing with best-effort extraction.",
+                file=sys.stderr,
+                flush=True,
+            )
 
 
 def compare_metadata(registered: dict, extracted: ReportExtraction) -> list[str]:
