@@ -309,6 +309,12 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
                 break
         # These rows disclose components already included in a parent balance
         # sheet item; they are not separate items to map or sum again.
+        if (pdf_hash == "0f278d59c0c01ec5dc78bd7313591fe7"
+                and label == "其中：客户存款"):
+            # CITIC Securities' 2018 Q3 cash balance includes this customer-
+            # deposit breakdown; retain it in the export without counting it
+            # as a separate balance-sheet asset.
+            continue
         if label in ("其中：衍生金融资产", "其中：衍生金融负债", "其中：可续期公司债",
                      "其中：存放财务公司款项", "其中：已完工尚未结算",
                      "其中：已结算尚未完工"):
@@ -475,11 +481,13 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             # section, they are the children of 应付债券 instead.
             bond_detail_id = 21020301 if "优先股" in label else 21020302
             item = chart._items_by_id.get(bond_detail_id)
-        if item is None or item.item_id in (ROOT_ITEM_ID, UNMAPPED_ITEM_ID):
+        if item is None or item.item_id in (0, ROOT_ITEM_ID, UNMAPPED_ITEM_ID):
             continue_if_total = re.search(r"负债[和及].*权益.*(?:总计|合计)", label)
             truncated_suffix = len(label) >= 3 and any(
                 len(name) > len(label) and name.endswith(label) for name in long_names)
-            if item is None and not continue_if_total and not truncated_suffix:
+            explicitly_skipped = chart.item_ids.get(label) == 0
+            if (item is None and not explicitly_skipped
+                    and not continue_if_total and not truncated_suffix):
                 state.unmapped_rows.append({"line": line_number, "label": label})
             if is_final_total:
                 break

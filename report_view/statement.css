@@ -62,6 +62,11 @@ thead th:first-child { z-index: 3; text-align: left; }
 .equation-disclaimer code { margin-left: 8px; overflow-wrap: anywhere; }
 .recent-companies, .recent-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
 .company-link { text-underline-offset: 3px; }
+.recent-stock-table-row > th { padding: 13px 16px; border-bottom: 1px solid #e8edf4; background: var(--surface); text-align: left; }
+.recent-stock-table-link { display: flex; align-items: baseline; gap: 10px; color: var(--ink); text-decoration: none; }
+.recent-stock-table-link:hover, .recent-stock-table-link:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.recent-stock-table-code { color: var(--muted); font: 500 .8rem/1.4 ui-monospace, monospace; }
+.recent-stock-placeholder td { padding: 14px 16px; color: var(--muted); text-align: left; }
     .trend-detail-row { display: none; }
     .trend-detail-row > td { padding: 0; background: transparent; white-space: normal; }
     .trend-detail { width: min(1075.2px, calc(100vw - 64px)); margin: 0 auto; }

@@ -59,12 +59,15 @@ def _normalize_pdf_creation_date(value: str | datetime | None) -> str | datetime
     """Convert PyMuPDF's compact creation timestamp to a database datetime."""
     if not isinstance(value, str):
         return value
-    match = re.fullmatch(r"(?:D:?)?(\d{14})(Z|[+-]\d{2}'?\d{2}'?)?", value)
+    # Some PDFs append a zero offset after the UTC marker (for example
+    # ``D:20240424071355Z00'00'``). Treat that equivalent-to-UTC suffix as
+    # UTC rather than passing the raw PDF metadata string to PostgreSQL.
+    match = re.fullmatch(r"(?:D:?)?(\d{14})(Z(?:00'?00'?)?|[+-]\d{2}'?\d{2}'?)?", value)
     if not match:
         return value or None
     created = datetime.strptime(match.group(1), "%Y%m%d%H%M%S")
     offset = match.group(2)
-    if offset == "Z":
+    if offset and offset.startswith("Z"):
         created = created.replace(tzinfo=timezone.utc)
     elif offset:
         sign = 1 if offset[0] == "+" else -1

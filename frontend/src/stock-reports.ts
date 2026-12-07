@@ -20,6 +20,13 @@ type Report = {
 type ReportPage = { items: Report[]; total: number; total_pages: number };
 type Statement = "all" | "balance_sheet" | "income_statement" | "cash_flow_statement";
 type StatementItem = { reporting_date: string };
+const REPORT_STAGES = [
+  "FileOK", "FileErr", "ExtractOK", "ExtractErr", "DuplicateDate",
+  "AuditOK", "AuditErr", "ManualPass", "Deprecated", "BalanceOK", "BalanceErr",
+  "IncomeOK", "IncomeErr", "ExExtractOK", "ExExtractErr", "ExAuditOK", "ExAuditErr",
+  "ExBalanceOK", "ExBalanceErr", "ExIncomeOK", "ExIncomeErr", "ExCashFlowOK",
+  "ExCashFlowErr", "CashFlowOK", "CashFlowErr",
+];
 const STATEMENT_ENDPOINTS: Record<Exclude<Statement, "all">, string> = {
   balance_sheet: "/api/balance_sheet_items",
   income_statement: "/api/income_statement_items",
@@ -27,6 +34,8 @@ const STATEMENT_ENDPOINTS: Record<Exclude<Statement, "all">, string> = {
 };
 
 const refresh = document.querySelector<HTMLButtonElement>("#refresh")!;
+const stockCodeInput = document.querySelector<HTMLInputElement>("#stock-code-input")!;
+const stockCodeSuggestions = document.querySelector<HTMLDivElement>("#stock-code-suggestions")!;
 const stocksElement = document.querySelector<HTMLDivElement>("#stocks")!;
 const stockCount = document.querySelector<HTMLElement>("#stock-count")!;
 const reportTotal = document.querySelector<HTMLElement>("#report-total")!;
@@ -38,9 +47,14 @@ const rows = document.querySelector<HTMLTableSectionElement>("#reports")!;
 const error = document.querySelector<HTMLElement>("#error")!;
 const card = document.querySelector<HTMLElement>(".stock-report-card")!;
 const statementTabs = Array.from(document.querySelectorAll<HTMLButtonElement>("#statement-tabs [role=tab]"));
+const basePageTitle = document.title;
 
 let stocks: Stock[] = [];
 let selectedCode = "";
+let suggestionRequestId = 0;
+let suggestionTimer = 0;
+let suggestionMatches: Stock[] = [];
+let highlightedSuggestion = -1;
 const enrollmentEditorOpen = new Set<string>();
 let requestId = 0;
 let activeStatement: Statement = "all";
@@ -183,6 +197,98 @@ function renderStocks(): void {
   reportTotal.textContent = `Total reports: ${stocks.reduce((sum, stock) => sum + stock.report_count, 0).toLocaleString()}`;
 }
 
+function renderStockCodeSuggestions(matches: Stock[]): void {
+  suggestionMatches = matches;
+  highlightedSuggestion = -1;
+  stockCodeSuggestions.replaceChildren(...matches.map((stock, index) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "stock-code-suggestion";
+    option.id = `stock-code-suggestion-${stock.stock_code}`;
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    const code = document.createElement("strong");
+    code.textContent = stock.stock_code;
+    const name = document.createElement("span");
+    name.textContent = stock.stock_name || "Unnamed";
+    option.append(code, name);
+    option.addEventListener("mousedown", event => event.preventDefault());
+    option.addEventListener("click", () => chooseStockSuggestion(index));
+    return option;
+  }));
+  const shouldShow = matches.length > 0 && document.activeElement === stockCodeInput;
+  stockCodeSuggestions.hidden = !shouldShow;
+  stockCodeInput.setAttribute("aria-expanded", String(shouldShow));
+  stockCodeInput.removeAttribute("aria-activedescendant");
+}
+
+function chooseStockSuggestion(index: number): void {
+  const stock = suggestionMatches[index];
+  if (!stock) return;
+  window.clearTimeout(suggestionTimer);
+  suggestionRequestId += 1;
+  stockCodeInput.value = stock.stock_code;
+  stockCodeSuggestions.hidden = true;
+  stockCodeInput.setAttribute("aria-expanded", "false");
+  stockCodeInput.setCustomValidity("");
+  if (stock.stock_code !== selectedCode) void selectStock(stock.stock_code);
+}
+
+function highlightStockSuggestion(index: number): void {
+  if (!suggestionMatches.length) return;
+  highlightedSuggestion = (index + suggestionMatches.length) % suggestionMatches.length;
+  const options = stockCodeSuggestions.querySelectorAll<HTMLButtonElement>(".stock-code-suggestion");
+  options.forEach((option, optionIndex) => {
+    option.setAttribute("aria-selected", String(optionIndex === highlightedSuggestion));
+  });
+  const active = options[highlightedSuggestion];
+  stockCodeInput.setAttribute("aria-activedescendant", active.id);
+  active.scrollIntoView({ block: "nearest" });
+}
+
+function updateStockCodeSuggestions(): void {
+  window.clearTimeout(suggestionTimer);
+  const query = stockCodeInput.value.trim();
+  if (!query) {
+    renderStockCodeSuggestions(stocks);
+    return;
+  }
+
+  const currentRequest = ++suggestionRequestId;
+  suggestionTimer = window.setTimeout(async () => {
+    try {
+      // The shared stock-search endpoint understands Chinese names, full
+      // pinyin, and pinyin initials. Keep suggestions scoped to this page's
+      // available report stocks.
+      const response = await fetch(`/api/stock-search?text=${encodeURIComponent(query)}&count=100`);
+      if (!response.ok) throw new Error(`Stock search failed (HTTP ${response.status}).`);
+      const data: { stocks: Array<{ code: string }> } = await response.json();
+      if (currentRequest !== suggestionRequestId) return;
+      const availableCodes = new Set(data.stocks.map(stock => stock.code));
+      renderStockCodeSuggestions(stocks.filter(stock => availableCodes.has(stock.stock_code)));
+    } catch {
+      if (currentRequest !== suggestionRequestId) return;
+      const normalizedQuery = query.toLocaleLowerCase();
+      renderStockCodeSuggestions(stocks.filter(stock =>
+        stock.stock_code.includes(query) || (stock.stock_name || "").toLocaleLowerCase().includes(normalizedQuery),
+      ));
+    }
+  }, 120);
+}
+
+function applyStockCodeInput(): void {
+  const requestedCode = stockCodeInput.value.trim();
+  const stock = stocks.find(item => item.stock_code === requestedCode);
+  if (!stock) {
+    stockCodeInput.setCustomValidity("Choose a stock code from the suggestions.");
+    stockCodeInput.reportValidity();
+    return;
+  }
+  stockCodeInput.setCustomValidity("");
+  stockCodeInput.value = stock.stock_code;
+  if (stock.stock_code !== selectedCode) void selectStock(stock.stock_code);
+}
+
 function renderReports(reports: Report[]): void {
   const actualDates = statementDates[activeStatement];
   const sortedActualDates = [...actualDates].sort();
@@ -192,11 +298,15 @@ function renderReports(reports: Report[]): void {
   reportDates.hidden = dates.length === 0;
   dateChips.replaceChildren();
   for (const date of dates) {
+    const reportsForDate = reports.filter(report => report.reporting_date === date);
+    if (reportsForDate.length && reportsForDate.every(report => report.digestion_stage === "Deprecated")) {
+      continue;
+    }
     const chip = document.createElement("span");
     const missing = !actualDates.has(date);
     const stages = activeStatement === "all"
-      ? [...new Set(reports
-        .filter(report => report.reporting_date === date && !["CashFlowOK", "ExCashFlowOK"].includes(report.digestion_stage))
+      ? [...new Set(reportsForDate
+        .filter(report => report.digestion_stage !== "Deprecated" && !["CashFlowOK", "ExCashFlowOK"].includes(report.digestion_stage))
         .map(report => report.digestion_stage))]
       : [];
     chip.textContent = missing
@@ -209,13 +319,44 @@ function renderReports(reports: Report[]): void {
       : stages.length ? `${date}: ${stages.join(", ")}` : `${date} has a completed cash-flow report`;
     dateChips.append(chip);
   }
+  reportDates.hidden = dateChips.childElementCount === 0;
 
   rows.replaceChildren();
-  for (const report of reports.sort((left, right) => (left.reporting_date || "").localeCompare(right.reporting_date || ""))) {
+  const sortedReports = [...reports].sort((left, right) => {
+    if (!left.reporting_date) return right.reporting_date ? 1 : 0;
+    if (!right.reporting_date) return -1;
+    return right.reporting_date.localeCompare(left.reporting_date);
+  });
+  for (const report of sortedReports) {
     const row = document.createElement("tr");
-    const stage = document.createElement("span");
-    stage.className = `stage-badge ${stageClass(report.digestion_stage)}`;
-    stage.textContent = report.digestion_stage;
+    const stage = document.createElement("select");
+    stage.className = `stage-select ${stageClass(report.digestion_stage)}`;
+    stage.setAttribute("aria-label", `Stage for ${report.stock_code || "report"} ${report.reporting_date || ""}`);
+    for (const value of [...new Set([...REPORT_STAGES, report.digestion_stage])]) {
+      stage.add(new Option(value, value));
+    }
+    stage.value = report.digestion_stage;
+    stage.addEventListener("change", async () => {
+      const previousStage = report.digestion_stage;
+      const nextStage = stage.value;
+      stage.disabled = true;
+      try {
+        const response = await fetch(`/api/report-digestion/${encodeURIComponent(report.pdf_hash)}/stage`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ digestion_stage: nextStage }),
+        });
+        if (!response.ok) throw new Error(`Unable to update report stage (HTTP ${response.status}).`);
+        report.digestion_stage = nextStage;
+        renderReports(selectedReports);
+      } catch (reason) {
+        stage.value = previousStage;
+        error.textContent = reason instanceof Error ? reason.message : "Unable to update report stage.";
+        error.hidden = false;
+      } finally {
+        stage.disabled = false;
+      }
+    });
     const stageCell = document.createElement("td");
     stageCell.append(stage);
     const fileCell = document.createElement("td");
@@ -266,7 +407,7 @@ async function loadReports(stockCode: string, currentRequest: number): Promise<v
     const response = await fetch(`/api/report-digestion?${query}`);
     if (!response.ok) throw new Error(`Unable to load reports (HTTP ${response.status}).`);
     const data: ReportPage = await response.json();
-    allReports.push(...data.items.filter(report => report.digestion_stage !== "Deprecated"));
+    allReports.push(...data.items);
     totalPages = data.total_pages;
     page += 1;
   } while (page <= totalPages);
@@ -298,6 +439,8 @@ function renderStatement(): void {
 
 async function selectStock(stockCode: string): Promise<void> {
   selectedCode = stockCode;
+  stockCodeInput.value = stockCode;
+  document.title = `${stockCode} · ${basePageTitle}`;
   renderStocks();
   const stock = stocks.find(item => item.stock_code === stockCode);
   selectedTitle.textContent = stock ? `${stock.stock_code} · ${stock.stock_name || "Unnamed"}` : stockCode;
@@ -321,13 +464,16 @@ async function selectStock(stockCode: string): Promise<void> {
 
 async function loadStocks(): Promise<void> {
   refresh.disabled = true;
+  stockCodeInput.disabled = true;
   error.hidden = true;
   try {
     const response = await fetch("/api/balance_sheet_items");
     if (!response.ok) throw new Error(`Unable to load stocks (HTTP ${response.status}).`);
     const data: Stock[] = await response.json();
     stocks = data;
+    renderStockCodeSuggestions(stocks);
     if (!stocks.length) {
+      document.title = basePageTitle;
       stocksElement.textContent = "No stocks available.";
       stockCount.textContent = "0";
       reportTotal.textContent = "Total reports: 0";
@@ -341,10 +487,53 @@ async function loadStocks(): Promise<void> {
     error.hidden = false;
   } finally {
     refresh.disabled = false;
+    stockCodeInput.disabled = false;
   }
 }
 
 refresh.addEventListener("click", () => void loadStocks());
+stockCodeInput.addEventListener("input", () => {
+  stockCodeInput.setCustomValidity("");
+  stockCodeSuggestions.hidden = false;
+  updateStockCodeSuggestions();
+});
+stockCodeInput.addEventListener("focus", () => {
+  if (stockCodeInput.value.trim()) updateStockCodeSuggestions();
+});
+stockCodeInput.addEventListener("blur", () => {
+  window.setTimeout(() => {
+    stockCodeSuggestions.hidden = true;
+    stockCodeInput.setAttribute("aria-expanded", "false");
+  }, 100);
+});
+stockCodeInput.addEventListener("change", applyStockCodeInput);
+stockCodeInput.addEventListener("keydown", event => {
+  if (event.key === "ArrowDown" && suggestionMatches.length) {
+    event.preventDefault();
+    stockCodeSuggestions.hidden = false;
+    stockCodeInput.setAttribute("aria-expanded", "true");
+    highlightStockSuggestion(highlightedSuggestion + 1);
+    return;
+  }
+  if (event.key === "ArrowUp" && suggestionMatches.length) {
+    event.preventDefault();
+    highlightStockSuggestion(highlightedSuggestion < 0 ? suggestionMatches.length - 1 : highlightedSuggestion - 1);
+    return;
+  }
+  if (event.key === "Enter") {
+    event.preventDefault();
+    if (highlightedSuggestion >= 0) {
+      chooseStockSuggestion(highlightedSuggestion);
+      return;
+    }
+    applyStockCodeInput();
+    stockCodeSuggestions.hidden = true;
+    stockCodeInput.setAttribute("aria-expanded", "false");
+  } else if (event.key === "Escape") {
+    stockCodeSuggestions.hidden = true;
+    stockCodeInput.setAttribute("aria-expanded", "false");
+  }
+});
 for (const tab of statementTabs) {
   tab.addEventListener("click", () => {
     activeStatement = tab.dataset.statement as Statement;

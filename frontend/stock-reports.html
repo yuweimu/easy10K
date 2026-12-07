@@ -13,8 +13,15 @@
           <h1>Stock Reports</h1>
           <p>Browse downloaded financial reports and reporting periods by stock code.</p>
         </div>
-        <button id="refresh" type="button">↻ Refresh</button>
       </header>
+      <div class="stock-reports-actions" aria-label="Stock selection and page actions">
+        <label class="visually-hidden" for="stock-code-input">Select stock code</label>
+        <div class="stock-code-picker">
+          <input id="stock-code-input" type="search" placeholder="Stock code" autocomplete="off" aria-label="Select stock code" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="stock-code-suggestions" />
+          <div id="stock-code-suggestions" class="stock-code-suggestions" role="listbox" hidden></div>
+        </div>
+        <button id="refresh" type="button">↻ Refresh</button>
+      </div>
 
       <section class="stock-directory-card" aria-labelledby="stock-directory-title">
         <h2 id="stock-directory-title">Available stocks <span id="stock-count" class="count-badge">—</span>

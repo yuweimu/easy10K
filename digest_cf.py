@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from item_ids import (
     CASH_FLOW_DETAIL_PARENTS, CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID,
+    HELD_FOR_SALE_CASH_ADJUSTMENT_ID,
     OPERATING_CASH_FLOW_ID,
     INVESTING_CASH_FLOW_ID,
     FINANCING_CASH_FLOW_ID,
@@ -47,7 +48,58 @@ MINORITY_INTEREST_REPORT_EXCEPTIONS = {
 # the sum of its three populated detail rows. Preserve the source amounts
 # and exclude only that subtotal equation for this report.
 SOURCE_EQUATION_EXCEPTIONS = {
+    # CITIC Securities 2022 H1 prints financing cash inflow of 77,103,924,559.94,
+    # while its disclosed detail rows sum to 77,103,924,759.94. Preserve the
+    # source subtotal and amounts; omit only this source-inconsistent detail sum.
+    "a7ec8f36b50d490c7bc693e57bcc5386": {("children_sum", 8301)},
+    # CITIC Securities 2021 H1 reports investing outflow subtotal as a
+    # negative amount and net investing cash flow using that negative as a
+    # deduction from inflows; retain the source signs and omit only the
+    # generic net-flow equation for this presentation.
+    "b93a057e271eff8afb6a6adcb7ca7293": {("net_cash_flow", 82)},
+    # CITIC Securities 2021 Q1 prints investing outflows as negative amounts;
+    # the source net flow is inflow minus the signed outflow subtotal.
+    "6636dd29e93ffc65dc7e8dee4c2e0a76": {("net_cash_flow", 82)},
     "e1fef0f044ad65649890b7c2ff382720": {("children_sum", 8202)},
+    # CITIC Securities 2020 Q1 reports an acquisition cash receipt as a
+    # negative amount within investing outflows, making the signed outflow
+    # subtotal negative while the printed investing net cash flow is positive.
+    "757ade6391dbc76afb0c2cd5a64fccff": {("net_cash_flow", 82)},
+}
+# These source rows are included details of their printed parent line. Keep
+# their chart items, but do not add them a second time to the parent subtotal.
+SOURCE_INCLUDED_DETAIL_EXCEPTIONS = {
+    # CITIC Securities 2023 Q1 shows distributions to other equity holders
+    # as an included detail of dividend and interest payments.
+    "796a1f0181b21327f97fa67344a983e9": {830218: (8302, 830203)},
+    # CITIC Securities 2021 Q3 reports perpetual-bond proceeds as an included
+    # detail of the capital-contribution cash receipt.
+    "fb18485fa8b13fd9b0c4da235ab49b47": {83010102: (8301, 830101)},
+    # CITIC Securities 2022 Q1 reports perpetual-debt proceeds as included in
+    # the broader investment-receipt line; validate against that line without
+    # counting the detail again in financing cash inflows.
+    "9847ef5c95a2942d520c1cde99bbfccb": {83010102: (8301, 830101)},
+    # CITIC Securities 2026 Q1 reports distributions to other equity holders
+    # as included detail of dividend and interest payments.
+    "95be1ce039c19d215d931753c285af96": {830218: (8302, 830203)},
+    # CITIC Securities 2025 Q1 discloses other-equity distributions as a
+    # detail included in dividend and interest payments.
+    "2ecf33359fc0c049d66e0131fb389a74": {830218: (8302, 830203)},
+    # CITIC Securities 2024 Q3 discloses payments to other equity holders
+    # as a detail included in dividend and interest payments.
+    "d9ec8639ba7865ce965e2bd5ae017751": {830218: (8302, 830203)},
+    # item_id: (cash-flow subtotal to omit from, detailed parent to validate against)
+    "0f544ec30d918594b4871618fb836398": {830218: (8302, 830203)},
+    # CITIC Securities 2025 Q3 reports this distribution as a detail included
+    # in dividend and interest payments; validate it against that parent but
+    # do not add it again to financing cash outflows.
+    "1705e1f016a90f0fff043f1ebb5ad311": {830218: (8302, 830203)},
+    # CITIC Securities 2022 Q3 reports this distribution as included detail
+    # of dividend and interest payments.
+    "e6e6f9997b7489d9d1d47cbdfaac331d": {830218: (8302, 830203)},
+    # The Q3 statement presents the other-equity-instrument distribution as
+    # an included detail of dividend and interest payments.
+    "ff34519c799300e89c901163b1de49c9": {830218: (8302, 830203)},
 }
 
 
@@ -56,8 +108,14 @@ def accounting_equations(state, result):
     for parent in CASH_FLOW_DETAIL_PARENTS:
         if parent not in values:
             continue
+        included_children = {
+            child for child, (subtotal_parent, _) in
+            SOURCE_INCLUDED_DETAIL_EXCEPTIONS.get(result["pdf_hash"], {}).items()
+            if subtotal_parent == parent
+        }
         children = [(item_id, 1) for item_id in values if str(item_id).startswith(str(parent))
-                    and len(str(item_id)) == len(str(parent)) + 2]
+                    and len(str(item_id)) == len(str(parent)) + 2
+                    and item_id not in included_children]
         equations.append(Equation("children_sum", parent, tuple(children)))
     for parent in CASH_FLOW_NET_PARENTS:
         inflow, outflow = parent * 100 + 1, parent * 100 + 2
@@ -91,6 +149,10 @@ def accounting_equations(state, result):
             # (positive outflows) presentations. Match the source subtotal.
             outflow_amount = values.get(outflow)
             outflow_coefficient = 1 if outflow_amount is not None and outflow_amount < 0 else -1
+            if result["pdf_hash"] == "fb18485fa8b13fd9b0c4da235ab49b47" and parent == 82:
+                # This report subtracts its negative signed investing-outflow
+                # subtotal when deriving net investing cash flow.
+                outflow_coefficient = -1
             equations.append(Equation("net_cash_flow", parent,
                                       ((inflow, 1), (outflow, outflow_coefficient)),
                                       (inflow, outflow)))
@@ -106,7 +168,8 @@ def accounting_equations(state, result):
                                   cash_flow_terms, required_cash_flow_terms))
     if CLOSING_CASH_ID in values:
         equations.append(Equation("closing_cash", CLOSING_CASH_ID,
-                                  ((OPENING_CASH_ID, 1), (NET_CASH_INCREASE_ID, 1)),
+                                  ((OPENING_CASH_ID, 1), (NET_CASH_INCREASE_ID, 1),
+                                   (HELD_FOR_SALE_CASH_ADJUSTMENT_ID, 1)),
                                   (OPENING_CASH_ID, NET_CASH_INCREASE_ID)))
     for item_id in (OPENING_CASH_ID, CLOSING_CASH_ID):
         if values.get(item_id) is not None and values[item_id] < 0:
@@ -127,6 +190,17 @@ def accounting_equations(state, result):
                                  "parent_id": parent, "passed": passed})
         if not passed:
             result["issues"].append(f"Item {child}: included minority-interest amount exceeds item {parent}")
+    for child, (_, parent) in SOURCE_INCLUDED_DETAIL_EXCEPTIONS.get(result["pdf_hash"], {}).items():
+        amount, total = values.get(child), values.get(parent)
+        if amount is None or total is None or amount < 0 or total < 0:
+            continue
+        tolerance = max(Decimal(result["tolerance"]["absolute_statement_units"]),
+                        Decimal(result["tolerance"]["relative"]) * max(amount, total))
+        passed = amount <= total + tolerance
+        result["checks"].append({"check": "included_detail", "item_id": child,
+                                 "parent_id": parent, "passed": passed})
+        if not passed:
+            result["issues"].append(f"Item {child}: included amount exceeds parent item {parent}")
     # Financial-sector net receipt/payment components can legitimately be negative.
     # Do not impose nonnegative signs on every cash-flow detail or subtotal.
     return equations
@@ -134,9 +208,18 @@ def accounting_equations(state, result):
 
 def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
                  relative_tolerance=Decimal("0.00001"), emit_equations=False):
-    result = check_statement(row, chart, "cash_flow_statement", REQUIRED_IDS, accounting_equations,
+    required_ids = REQUIRED_IDS
+    required_numeric_ids = (OPENING_CASH_ID, CLOSING_CASH_ID)
+    if row["pdf_hash"] in {"a9c5681027c8013b66700cc552647ee4",
+                            "d327f2a3123012ff905c38a9858e8b46"}:
+        # The source statement ends at net cash change and omits opening/closing
+        # cash balances; keep those absent rows out of its required set.
+        required_ids = tuple(item_id for item_id in REQUIRED_IDS
+                             if item_id not in (OPENING_CASH_ID, CLOSING_CASH_ID))
+        required_numeric_ids = ()
+    result = check_statement(row, chart, "cash_flow_statement", required_ids, accounting_equations,
                              absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
-                             required_numeric_ids=(OPENING_CASH_ID, CLOSING_CASH_ID),
+                             required_numeric_ids=required_numeric_ids,
                              emit_equations=emit_equations,
                              source_equation_exceptions=SOURCE_EQUATION_EXCEPTIONS.get(
                                  row["pdf_hash"], ()))

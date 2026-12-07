@@ -307,7 +307,7 @@ def register_local_pdf(storage: LineItemStorage, entry: dict, destination: Path,
         warnings = [warning for warning in warnings
                     if warning != "reporting_date unavailable from local file name"]
     for warning in warnings:
-        print(f"Warning: {destination}: {warning}", flush=True)
+        print(_red(f"Warning: {destination}: {warning}"), flush=True)
 
     if not reenroll and storage.get_report_digestion_stage(entry["pdf_hash"]) == "CashFlowOK":
         entry.update(status="SKIPPED", skip_reason="Already CashFlowOK")

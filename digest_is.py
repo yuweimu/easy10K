@@ -35,6 +35,43 @@ REQUIRED_IDS = (OPERATING_PROFIT_ID, PROFIT_BEFORE_TAX_ID, NET_PROFIT_ID)
 # Keep the consolidated comprehensive-income equation checked, but exempt the
 # two ownership reconciliation equations that conflict with that source layout.
 SOURCE_EQUATION_EXCEPTIONS = {
+    # Sinopec's 2020 annual report reports total OCI and comprehensive income
+    # by ownership, but does not allocate OCI itself between owners. Preserve
+    # those figures and skip only the OCI ownership rollup and owner-OCI
+    # reconciliation that cannot be checked from the source disclosure.
+    "d327f2a3123012ff905c38a9858e8b46": {
+        ("children_sum", OTHER_COMPREHENSIVE_TOTAL_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # Sinopec 2020 H1 leaves minority OCI undisclosed; its reported minority
+    # comprehensive income therefore cannot be reconciled from the printed rows.
+    "a9c5681027c8013b66700cc552647ee4": {
+        ("comprehensive_income_by_ownership", 5801),
+        ("comprehensive_income_by_ownership", 5803),
+    },
+    # Sinopec's 2022 annual income statement reports consolidated OCI and
+    # parent/minority comprehensive-income totals, but no parent/minority OCI
+    # split. Retain the reported totals and skip only those two ownership
+    # equations that depend on the absent split.
+    "8fb1af89a92c5f13afcdd7c22b8df915": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
+    },
+    # The 2017 Q3 securities-company revenue total includes the separately
+    # disclosed investment, FX, fair-value, and other revenue components.
+    # Retain those rows but avoid double counting them in operating profit.
+    "2d3902465e1dcdf1e4e6c08f624d2b83": {("operating_profit", OPERATING_PROFIT_ID)},
+    # The 2018 Q1 consolidated brokerage statement reports total operating
+    # revenue with its component rows included; adding those components again
+    # in the generic operating-profit equation would double-count them.
+    "e0db0391e6912198102cea908ebe5410": {("operating_profit", OPERATING_PROFIT_ID)},
+    # CITIC Securities 2017 Q1 presents营业收入 as a total that already
+    # includes the separately disclosed brokerage income components.
+    "d0e2ca212e10f45c2735327322ddba4f": {("operating_profit", OPERATING_PROFIT_ID)},
+    # CITIC Securities 2017 annual revenue includes its separately listed
+    # interest, investment, FX, fair-value, and other revenue components.
+    "8e9749516914805199d429bce8e37002": {("operating_profit", OPERATING_PROFIT_ID)},
     "0ceddfb0e332c9273d497f44586486aa": {("operating_profit", OPERATING_PROFIT_ID)},
     "ea04cb94a8842b731ed324612e7031d0": {("operating_profit", OPERATING_PROFIT_ID)},
     "125144b6d444e210c37cfd8259e1a2de": {("operating_profit", OPERATING_PROFIT_ID)},
@@ -59,6 +96,14 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # reconcile; retain the source value and skip only the mixed-sign subtotal.
     "d93abfd9e799ec6fb417f9f003bc0bfa": {
         ("operating_profit", OPERATING_PROFIT_ID),
+    },
+    # The 2022 Q1 source assigns all OCI to the parent in the OCI section,
+    # while its comprehensive-income attribution assigns the consolidated
+    # total to the parent and leaves the minority row blank. Preserve those
+    # printed amounts and skip only the incompatible ownership reconciliations.
+    "eeb86212172b705be091ca7ad964a5ea": {
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
     },
     # These quarterly reports leave the ownership-attribution rows for net
     # profit and comprehensive income blank. Keep the consolidated net-profit,
@@ -117,6 +162,15 @@ SOURCE_EQUATION_EXCEPTIONS = {
     },
     "ab4c0f75c5542f1d9f321cd7639c4eec": {
         ("comprehensive_income", COMPREHENSIVE_INCOME_ID),
+        ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
+    },
+    # The 2025 Q3 report prints a dash for parent OCI although its
+    # reclassifiable OCI subtotal is 7,737,063.82. Consolidated OCI and parent
+    # comprehensive income imply that amount, but preserve the printed dash
+    # and skip only the contradictory OCI subtotals and parent attribution.
+    "8575a4eb3298fe2e6cd412f92cd240b8": {
+        ("children_sum", OTHER_COMPREHENSIVE_INCOME_ID),
+        ("children_sum", OTHER_COMPREHENSIVE_TOTAL_ID),
         ("comprehensive_income_by_ownership", COMPREHENSIVE_INCOME_OWNERS_ID),
     },
     # This report's stated operating profit differs from the amount calculated

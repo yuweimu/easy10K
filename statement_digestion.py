@@ -70,6 +70,7 @@ def normalize_label(text):
     label = re.sub(r"[/／]+$", "", label)
     label = re.sub(r"[/／]+(?=额)", "", label)
     label = re.sub(r"（损失）[/／]收益$", "收益", label)
+    label = re.sub(r"（支出以负号列示）$", "", label)
     label = re.sub(r"（(?:人民币)?元(?:[/／╱]股)?）", "", label)
     label = re.sub(r"(现金流入小计|现金流出小计).*$", r"\1", label)
     label = (label.replace("其它", "其他").replace("国定资产", "固定资产")
@@ -97,6 +98,257 @@ def normalize_label(text):
 # Exact-source treatment of separately disclosed deposit cash flows. Keep the
 # report's rows intact and aggregate only these verified components for digestion.
 SOURCE_CASH_FLOW_ROWS = {
+    # CITIC Securities 2022 H1 places the trading-asset and funds-lent net
+    # movements in operating inflows, and borrowed-funds net movement in
+    # operating outflows. Its perpetual-bond receipt is included in capital
+    # contributions. Preserve the source captions and classify these exact
+    # rows by their statement section and subtotal treatment.
+    "a7ec8f36b50d490c7bc693e57bcc5386": {
+        "为交易目的而持有的金融资产净变动额": 810133,
+        "融出资金净变动额": 810104,
+        "拆入资金净变动额": 810231,
+        "发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2023 H1 places these two net-change captions under
+    # operating cash outflows: funds lent are 810245 and interbank funds
+    # borrowed are the decrease-in-borrowings item 810231. The generic label
+    # matcher otherwise assigns the latter to operating inflows.
+    "1ff17a7d5aecad634323026c33aa30da": {
+        "融出资金净变动额": 810245,
+        "拆入资金净变动额": 810231,
+    },
+    # CITIC Securities 2021 Q3 includes perpetual-bond proceeds in the
+    # capital-contribution amount; retain the included detail without adding
+    # it again to financing cash inflows.
+    "fb18485fa8b13fd9b0c4da235ab49b47": {
+        "发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2022 annual statement reports perpetual-bond proceeds
+    # as a detail included in its capital-contribution cash inflow.
+    "7963a5db56319675ae9f5f74afc632e1": {
+        "其中：发行永续债收到的现金": 83010102,
+        "发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2022 Q1 reports perpetual-debt proceeds as included
+    # detail of the capital-contribution inflow.
+    "9847ef5c95a2942d520c1cde99bbfccb": {
+        "发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2022 Q3 includes perpetual-bond proceeds in the
+    # capital-contribution amount; retain the included detail without adding
+    # it again to financing cash inflows.
+    "e6e6f9997b7489d9d1d47cbdfaac331d": {
+        "发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2021 Q1 places the repurchase-funds net decrease among
+    # operating inflows. Retain the source label and classify by that placement.
+    "6636dd29e93ffc65dc7e8dee4c2e0a76": {
+        "回购业务资金净减少额": 810119,
+    },
+    # CITIC Securities 2020 Q3 prints the subsidiary-acquisition cash line
+    # within investing cash inflows (and includes it in that subtotal), despite
+    # the caption saying "paid". Classify by the verified statement placement.
+    "e0dbc3e66f1cec60d400cef498349150": {
+        "购买子公司及其他经营单位支付的现金净额": 820109,
+    },
+    # CITIC Securities 2018 annual report places the broker net cash line in
+    # operating outflows; classify it in that section while retaining its
+    # source wording in the manual statement.
+    "166f155a6b08ed8955d8d897d02a0a2a": {
+        "代理买卖证券收到的现金净额": 810251,
+    },
+    # CITIC Securities 2018 Q3 reports disposal of trading financial assets
+    # as a net operating cash-flow movement. Keep the exact source caption
+    # and aggregate it with the trading-financial-assets cash-flow item.
+    "0f278d59c0c01ec5dc78bd7313591fe7": {
+        "处置交易性金融资产净额": 810227,
+    },
+    # CITIC Securities 2017 annual report presents proceeds from disposing of
+    # trading financial assets in operating cash inflows; use the matching
+    # financial-asset decrease item rather than the generic increase item.
+    "8e9749516914805199d429bce8e37002": {
+        "处置以公允价值计量且其变动计入当期损益的金融资产净额": 810133,
+    },
+    # CITIC Securities 2017 Q3 places the trading-instrument cash movement
+    # within operating inflows and available-for-sale proceeds within
+    # investing inflows; map by those printed sections.
+    "2d3902465e1dcdf1e4e6c08f624d2b83": {
+        "以公允价值计量且其变动计入当期损益的金融工具净增加额": 810133,
+        "可供出售金融资产净增加额": 820109,
+    },
+    # CITIC Securities 2017 Q1 lists trading-asset and funds-lent movements
+    # among operating outflows and available-for-sale-asset proceeds among
+    # investing inflows. Resolve the signed disclosures by their statement
+    # placement while retaining the source captions in the export.
+    "d0e2ca212e10f45c2735327322ddba4f": {
+        "以公允价值计量且其变动计入当期损益的金融工具净增加额": 810227,
+        "拆出资金净流出额": 810209,
+        "可供出售金融资产净增加额": 820109,
+    },
+    # CITIC Securities 2026 Q1 reports perpetual-bond proceeds as a detail
+    # included in capital contributions; retain the detail item instead of
+    # counting it again as bond issuance proceeds.
+    "95be1ce039c19d215d931753c285af96": {
+        "发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2025 Q1 presents perpetual-bond proceeds as a detail
+    # included in capital contributions, and other-equity distributions as
+    # included in dividend and interest payments.
+    "2ecf33359fc0c049d66e0131fb389a74": {
+        "发行永续债收到的现金": 83010102,
+        "其中：发行永续债收到的现金": 83010102,
+        "其中：子公司支付给少数股东的股利、利润": 83020301,
+        "对其他权益工具持有者的分配所支付的现金": 830218,
+    },
+    # CITIC Securities 2024 H1 reports signed net movements in trading assets,
+    # funds lent, and funds borrowed across operating inflow/outflow sections;
+    # it also lists perpetual-bond proceeds as included detail in capital
+    # contributions. Keep the source rows and resolve them by their placement.
+    "361943fe584e2f3332f7bc9e056b11d0": {
+        "为交易目的而持有的金融资产净变动额": 810133,
+        "融出资金净变动额": 810104,
+        "拆入资金净变动额": 810231,
+        "发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2024 Q3 reports perpetual-bond proceeds and a
+    # distribution to other equity holders as included details of their parents.
+    "d9ec8639ba7865ce965e2bd5ae017751": {
+        "发行永续债收到的现金": 83010102,
+        "对其他权益工具持有者的分配支付的现金": 830218,
+    },
+    # CITIC Securities 2026 interim report shows perpetual-bond proceeds as a
+    # detail included in capital contributions; avoid counting it as separate debt proceeds.
+    "14af6fe70512a85cb4eb8492d6607719": {
+        "发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2024 annual statement reports trading-purpose financial
+    # asset movements as a net operating cash-flow row and perpetual-bond
+    # proceeds as detail included in capital contributions. Preserve captions
+    # while mapping the former to its dedicated chart item and the latter to
+    # included-detail item 83010102.
+    "9c474e5e7f4c7889ba1c29ce52ec4a42": {
+        "为交易目的而持有的金融资产现金净额": 810227,
+        "其中：发行永续债收到的现金": 83010102,
+        "发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2018 interim cash-flow statement labels two
+    # operating outflow components in wording that otherwise remains unmapped.
+    "40b709ba4f75026bbbf3a2cbe2f8e9e2": {
+        "处置交易性金融资产净额": 810227,
+        "拆入资金净减少额": 810231,
+    },
+    # CITIC Securities 2019 interim report places this trading-asset net
+    # disposal row in operating outflows; keep its subtotal classification.
+    "0c5204edc047987cf21e504664f4092b": {
+        "处置交易性金融资产净额": 810227,
+    },
+    # CITIC Securities 2021 annual report shows perpetual-bond proceeds as a
+    # detail included in contributions, not as a second bond-proceeds row.
+    "8030fe9797b4fdb8d12a1f463e46a930": {
+        "发行永续债收到的现金": 83010102,
+        "其中：发行永续债收到的现金": 83010102,
+    },
+    # CITIC Securities 2025 annual report presents net changes in trading
+    # assets within operating inflows; route the source row to the inflow item.
+    # Perpetual-bond proceeds are a detail of capital contributions, not a
+    # second financing receipt. Keep both source captions unchanged.
+    "4094d19f97de6eac9ad1558070f3a11f": {
+        "为交易目的而持有的金融资产净变动额": 810133,
+        "发行永续债收到的现金": 83010102,
+        "其中：发行永续债收到的现金": 83010102,
+    },
+    # Conch Cement 2017 presents payment to acquire a subsidiary's minority
+    # interest in financing outflows. Keep the source caption and classify it
+    # under the financing cash-flow item rather than the similarly named
+    # investing item.
+    "4b07102583eeac174515e0c0d0dc8869": {
+        "购买子公司少数股权支付的现金净额": 830216,
+    },
+    # CITIC Securities 2025 Q3 separately displays a perpetual-bond detail
+    # within capital contributions and a distribution to other equity holders
+    # within dividend/interest payments. Retain both source captions while
+    # classifying the first as included detail and the second as item 830218.
+    "1705e1f016a90f0fff043f1ebb5ad311": {
+        "发行永续债收到的现金": 83010102,
+        "对其他权益工具持有者的分配支付的现金": 830218,
+    },
+    # Conch Cement 2023 annual report separately reports the net cash paid
+    # to acquire non-controlling interests in financing outflows. Preserve
+    # the source caption and map it to the dedicated chart item.
+    "18d4f7542d9d3ab9a6303e2d80dba85f": {
+        "购买少数股东权益支付的现金净额": 830216,
+    },
+    # Ningbo Bank 2023 annual statement places the asset-disposal cash row
+    # under investing inflows but prints the caption with “支付”; preserve
+    # that exact source label and classify the positive receipt as disposal cash.
+    "a2b02ea306e969664a6de87b56858c32": {
+        "处置固定资产、无形资产和其他长期资产支付的现金": 820105,
+    },
+    # CITIC Securities 2026 Q3 reports perpetual-bond proceeds as an included
+    # detail of capital contributions and other-equity distributions as an
+    # included detail of its dividend/interest payment line.
+    "0f544ec30d918594b4871618fb836398": {
+        "发行永续债收到的现金": 83010102,
+        "对其他权益工具持有者分配支付的现金": 830218,
+    },
+    # SF Holding 2019 annual report uses expanded captions for customer-bank
+    # deposit movements and full-width slash forms in cash-flow subtotals.
+    # Keep those exact labels in the export while classifying their amounts.
+    "f90f3f9b172350d0806aab2c8d6e1150": {
+        "吸收存款和同业及其他金融机构存放款项净增加额": 810103,
+        "吸收存款和同业及其他金融机构存放款项净减少额": 810221,
+        "经营活动产生╱（使用）的现金流量净额": 81,
+        "投资活动（使用）╱产生的现金流量净额": 82,
+        "现金及现金等价物净增加╱额": 85,
+    },
+    # SF Holding's 2020 interim statement uses the longer caption for deposit
+    # movements; preserve it and classify increases/decreases under the chart's
+    # operating cash-flow deposit items.
+    "0adfb2980b4254f4f6b85175de81c12c": {
+        "吸收存款和同业及其他金融机构存放款项净增加额": 810103,
+        "吸收存款和同业及其他金融机构存放款项净减少额": 810221,
+    },
+    # SF Holding 2020 annual report uses a fuller caption for its deposit
+    # outflow; classify it with the chart's operating deposit-decrease item.
+    "a46cf80d130d74f3c0ae93bd578a5207": {
+        "吸收存款和同业及其他金融机构存放款项净减少额": 810221,
+    },
+    # SF Holding 2021 interim report presents absorbed deposits as a separate
+    # operating cash inflow. Map the exact source caption to the chart's
+    # customer-deposit movement item while retaining the reported label.
+    "1a2939e8dfd41910931d3c9abe678823": {
+        "吸收存款净增加额": 810103,
+    },
+    # China Shenhua 2021 annual report separately presents term deposits and
+    # restricted-use funds within investing outflows; preserve both captions
+    # in the export and aggregate them into chart item 820209 for digestion.
+    "aa1af251e2cc640a0ad4cc7feb889f33": {
+        "存放于金融机构的定期存款": 820209,
+        "存放于金融机构的限制用途资金": 820209,
+    },
+    # China Shenhua 2022 annual report separately presents term deposits and
+    # restricted-use funds within investing outflows, and subsidiary
+    # non-controlling-interest acquisition within financing outflows. Preserve
+    # the source captions while aggregating to the chart's corresponding items.
+    "ea1e918777d5362ab63ff05563ed0d4a": {
+        "存放于金融机构的定期存款": 820209,
+        "存放于金融机构的限制用途资金": 820209,
+        "收购子公司少数股东股权支付的现金": 830216,
+    },
+    # China Shenhua 2024 annual report separately presents restricted-use
+    # deposits alongside other investing cash payments and term deposits.
+    # The caption is the same restricted-funds disclosure as the chart's
+    # existing 820209 synonym (omitting only "净额"); aggregate these source
+    # rows for digestion while preserving each row in the exported statement.
+    "bd4df7fc72dbf66da7d26ab0745010ba": {
+        "存放于金融机构的限制用途资金": 820209,
+    },
+    # China Shenhua 2023 annual report uses the same restricted-deposit
+    # caption under investing cash outflows; aggregate the separately shown
+    # amount with term deposits without changing the exported source row.
+    "014ecde9ed13e336d9d68a9dcf206cd7": {
+        "存放于金融机构的限制用途资金": 820209,
+    },
     # Shanghai Silicon 2021 separately reports cash paid to acquire minority
     # interests in subsidiaries in financing activities; preserve it as the
     # dedicated purchase-of-non-controlling-interests item.
@@ -280,6 +532,7 @@ SOURCE_CASH_FLOW_ROWS = {
     # China MCC's consolidated reports include perpetual-bond receipts in
     # "吸收投资收到的现金"; the separate detail is already contained in that
     # amount, not an additional 8301 subtotal component.
+    "5f55e6365fb98cb5b6aaee87e02fae43": {"发行永续债收到的现金": 83010102},
     "644a7a1da6766058adba62e54cc17543": {"发行永续债收到的现金": 83010102},
     "34b8d8da2aa37b070d6ce627f7b62d4a": {"发行永续债收到的现金": 83010102},
     "2d6d2e4cdbc19943a3b2480891919a5a": {"发行永续债收到的现金": 83010102},
@@ -304,9 +557,33 @@ SOURCE_CASH_FLOW_ROWS = {
         "投资联营及合营企业支付的现金": 820203,
         "投资支付的现金": 820203,
         "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
+        "购建固定资产、无形资产和其他 长期资产支付的现金": 820201,
         "增加在建工程支付的现金": 820201,
         "偿还债务证券支付的现金": 830201,
         "支付的利息、手续费及佣金的现金": 810211,
+        "支付债务证券利息": 830203,
+        "分配普通股股利所支付的现金": 830203,
+        "支付给其他权益工具持有者的股利或利息": 830203,
+        "支付给少数股东的股利": 830203,
+    },
+    # ICBC's 2026 Q1 cash-flow statement splits customer deposits from
+    # interbank deposits, shows certificate-of-deposit movements in both
+    # operating sections, and separately lists the components of investment
+    # and financing cash flows. Aggregate only these source-verified rows
+    # into the chart's corresponding statement items.
+    "eebd969017e800e968cd64b7d5927725": {
+        "客户存款净额": 810103,
+        "同业及其他金融机构存放款项净额": 810103,
+        "存款证净额": 810145,
+        "收回投资收到的现金": 820101,
+        "取得投资收益收到的现金": 820103,
+        "处置固定资产、无形资产和其他长期资产（不含抵债资产）收回的现金": 820105,
+        "投资支付的现金": 820203,
+        "投资联营及合营企业所支付的现金": 820203,
+        "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
+        "购建固定资产、无形资产和其他 长期资产支付的现金": 820201,
+        "增加在建工程所支付的现金": 820201,
+        "增加在建工程支付的现金": 820201,
         "支付债务证券利息": 830203,
         "分配普通股股利所支付的现金": 830203,
         "支付给其他权益工具持有者的股利或利息": 830203,
@@ -421,6 +698,101 @@ SOURCE_CASH_FLOW_ROWS = {
 # character "三" for opening parentheses in several income-statement captions.
 # Resolve only those exact source captions; the stored Markdown remains intact.
 SOURCE_INCOME_ROWS = {
+    # CITIC Securities 2022 H1 shows the associate and joint-venture return
+    # as a detail beneath total investment income. Retain it as the chart's
+    # existing investment-income detail item.
+    "a7ec8f36b50d490c7bc693e57bcc5386": {
+        "对联营及合营公司的投资收益": 411101,
+    },
+    # Sinopec's 2020 annual report lists comprehensive-income ownership rows
+    # beneath a separate "归属于：" heading.
+    "d327f2a3123012ff905c38a9858e8b46": {
+        "母公司股东的综合收益": 5801,
+    },
+    # Sinopec 2020 H1 captions use loss/profit wording variants for standard
+    # income-statement items; map these exact source labels to existing items.
+    "a9c5681027c8013b66700cc552647ee4": {
+        "所得税（利得）/费用": 55,
+        "净（亏损）/利润": 56,
+        "持续经营净（亏损）/利润": 560101,
+        "母公司股东的净（亏损）/利润": 560201,
+        "综合（损失）/收益总额": 58,
+        "母公司股东的综合收益": 5801,
+    },
+    # Sinopec 2022 annual report prints ownership-level comprehensive income
+    # under shorter labels than the chart; retain the reported amounts under
+    # the corresponding comprehensive-income items.
+    "8fb1af89a92c5f13afcdd7c22b8df915": {
+        "母公司股东的综合收益": 5801,
+        "少数股东的综合收益": 5803,
+    },
+    # Sinopec 2025 H1 prints the comprehensive-income ownership rows below a
+    # separate "归属于：" heading, so the owner captions stand alone.
+    "bc91aadb28cdd5aca635e7590ff4ee12": {
+        "母公司股东的综合收益": 5801,
+        "少数股东的综合收益": 5803,
+    },
+    # Sinopec 2024 annual report shortens the parent-attributable comprehensive
+    # income caption; it is the existing parent comprehensive-income item.
+    "8fa12aa6f7a32f680ce65b89bd637df4": {
+        "母公司股东的综合收益": 5801,
+    },
+    # CRRC 2025 H1 prefixes the two OCI subsection labels with plain Arabic
+    # numerals; map those section totals to their existing chart items.
+    "f3d20a8151e3e8861ad15c7a2676cd77": {
+        "1不能重分类进损益的其他综合收益": 570101,
+        "2将重分类进损益的其他综合收益": 570103,
+    },
+    # CITIC Securities 2018 Q3 discloses brokerage, investment-banking, and
+    # asset-management net fee income with shorter captions than the chart.
+    "0f278d59c0c01ec5dc78bd7313591fe7": {
+        "经纪业务净收入": 410705,
+        "投资银行业务净收入": 410706,
+        "资产管理业务净收入": 410707,
+    },
+    # Conch Cement 2017 uses an impairment-loss caption with its reversal sign
+    # convention and a variant of the equity-method OCI caption. Resolve both
+    # to their existing income-statement items without changing source labels.
+    "4b07102583eeac174515e0c0d0dc8869": {
+        "资产减值损失（转回以“－”号填列）": 4227,
+        "权益法下在被投资单位以后将重分类进损益的其他综合收益中享受的份额": 57010301,
+    },
+    # Ningbo Bank's 2023 annual report spells out the fair-value change in
+    # equity instruments within OCI; retain the source caption and map to the
+    # existing specific non-reclassifiable OCI item.
+    "a2b02ea306e969664a6de87b56858c32": {
+        "以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动": 57010105,
+    },
+    # China Shenhua 2017 annual report uses the older combined "(损失)收益"
+    # captions for OCI attribution and its reclassifiable subsection. Map the
+    # source's four OCI rows to their existing chart items without altering
+    # the separately reported amounts or ownership split.
+    "2fb7e4bcb792a67062e306dfd482786f": {
+        "权益法下在被投资单位以后将重分类进损益的其他综合（损失）收益中享有的份额": 57010301,
+        "归属于少数股东的其他综合（损失）收益的税后净额": 5703,
+        "归属于母公司所有者的其他综合（损失）收益的税后净额": 5701,
+        "以后将重分类进损益的其他综合（损失）收益": 570103,
+    },
+    # China Shenhua 2016 annual report labels the non-reclassifiable OCI
+    # subtotal as a loss heading; retain the amounts and map the subsection to
+    # its non-reclassifiable OCI group.
+    "99b5234b88948d9eaef13a368cdbf6df": {
+        "以后不能重分类进损益的其他综合损失": 570101,
+    },
+    # SF Holding 2019 annual report uses full-width slash captions that do not
+    # match the standard chart labels after normalization. Preserve each source
+    # caption and map it only for this report.
+    "f90f3f9b172350d0806aab2c8d6e1150": {
+        "财务（费用）╱收入": 4225,
+        "公允价值变动收益╱": 47,
+        "营业利润╱": 51,
+    },
+    # China Shenhua 2023 interim labels the income-statement line as
+    # impairment loss/reversal; map this report's exact caption to the
+    # existing credit-impairment item while retaining the source wording.
+    "4eee20a8172ce9d360141c3ab1a485a2": {
+        "信用减值损失（转回以“-”号填列）": 48,
+    },
     # China Life 2024 insurer OCI rows map to the specific reclassifiable
     # debt-investment components; keep their original source labels in exports.
     "a46ca96e6e0d9da29bb63307a1d502bc": {
@@ -591,7 +963,65 @@ SOURCE_INCOME_ROWS = {
         "三二稀释每股收益": 5903,
     },
 }
+SOURCE_INCOME_SIGNS = {
+    # China Shenhua's 2019 interim income statement presents the asset-
+    # impairment reversal in parentheses under the deduction section. Its
+    # negative source amount therefore offsets the expense in operating profit.
+    "cdcc3054204cd8858c28df1f6f04ad0c": {
+        "资产减值损失": -1,
+    },
+}
 SOURCE_INCOME_IGNORED_ROWS = {
+    # This report discloses consolidated OCI components without allocating
+    # them between owners and non-controlling interests. Keep those source
+    # rows in the manual statement and digest the reported consolidated OCI
+    # total without assigning its components to an ownership category. The
+    # pre-merger profit detail is included in net profit, not an extra item.
+    "d327f2a3123012ff905c38a9858e8b46": {
+        "同一控制下业务合并中被合并方在合并前实现的净利润",
+        "其他权益工具投资公允价值变动",
+        "权益法下可转损益的其他综合损失",
+        "公允价值套期储备",
+        "现金流量套期储备",
+        "外币财务报表折算差额",
+    },
+    # The pre-merger loss is supplementary detail within net profit. Keep the
+    # source row but do not count it as an additional profit component.
+    "8fb1af89a92c5f13afcdd7c22b8df915": {
+        "同一控制下企业合并中被合并方在合并前实现的净损失",
+    },
+    # The 2018 annual report marks the former impairment caption not applicable
+    # after reporting its amount as other asset impairment loss. Preserve the
+    # printed N/A row without parsing it as an additional zero amount.
+    "166f155a6b08ed8955d8d897d02a0a2a": {"资产减值损失"},
+    # Associate-company investment income is a disclosed component of
+    # investment income, not a separate additive line in the income totals.
+    "9c474e5e7f4c7889ba1c29ce52ec4a42": {
+        "对联营公司和合营公司的投资收益",
+    },
+    # The pre-merger loss under common control is supplementary detail within
+    # net profit, not an additional chart line; retain it in the export.
+    "f90f3f9b172350d0806aab2c8d6e1150": {
+        "同一控制下企业合并中被合并方在合并前实现的净亏损",
+    },
+    # SF Holding's 2020 interim statement discloses the acquiree's pre-merger
+    # loss under common control as supplementary detail. Preserve it in the
+    # export without treating it as another chart line in the profit total.
+    "0adfb2980b4254f4f6b85175de81c12c": {
+        "同一控制下企业合并中被合并方在合并前实现的净亏损",
+    },
+    # SF Holding's 2020 income statement separately discloses the acquiree's
+    # pre-merger loss under common control. It is explanatory detail, not an
+    # additional chart line; retain it in the export without double-counting it.
+    "a46cf80d130d74f3c0ae93bd578a5207": {
+        "同一控制下企业合并中被合并方在合并前实现的净亏损",
+    },
+    # SF Holding 2018 annual report discloses the acquiree's pre-merger
+    # profit/loss under common control as supplementary detail within net
+    # profit, not as an additional income-statement component.
+    "4e05e7567d761ed5233910a408daf133": {
+        "同一控制下企业合并中被合并方在合并前实现的净（亏损）/利润",
+    },
     # Ping An Bank's pre-provision presentation reports operating expenses
     # and pre-provision profit before the impairment loss. They are intermediate
     # subtotals; the detail rows and final operating-profit row reconcile.
@@ -630,6 +1060,12 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         if normalized_label in source_rows:
             return chart._items_by_id.get(source_rows[normalized_label]), False, None
         matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
+        if (statement == "income_statement" and not bank_income_statement
+                and matching_label in {"投资收益", "投资损失"}):
+            # The chart repeats these captions under bank revenue item 4111.
+            # In a standard income statement they belong to investment
+            # income/loss item 44 instead.
+            return chart._items_by_id.get(INVESTMENT_INCOME_ID), False, 1.0
         if (statement == "income_statement"
                 and matching_label.startswith("财务费用（收益以")
                 and "号填列）" in matching_label):
@@ -1006,11 +1442,16 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         if not label or re.fullmatch(r"[:\-]+", label):
             continue
         if pending_label:
-            if (pending_amount_cells is not None
-                    and not any(clean_cell(cell) for cell in cells[1:])):
-                cells = [cells[0], *pending_amount_cells]
-            label = normalize_label(pending_label + label)
-            raw = pending_label + raw
+            # A blank preceding row can be an independent disclosure rather
+            # than a wrapped prefix. If this row already matches on its own,
+            # keep it as a separate item instead of concatenating captions.
+            standalone_item, _, _ = find_item(label, fuzzy=False)
+            if standalone_item is None and label not in aliases:
+                if (pending_amount_cells is not None
+                        and not any(clean_cell(cell) for cell in cells[1:])):
+                    cells = [cells[0], *pending_amount_cells]
+                label = normalize_label(pending_label + label)
+                raw = pending_label + raw
             pending_label = ""
             pending_amount_cells = None
 
@@ -1177,11 +1618,13 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "为交易目的而持有的金融资产净减少额": 810133,
                 "卖出回购金融资产款净减少额": 810225,
                 "为交易目的而持有的金融资产净增加额": 810227,
+                "为交易目的而持有的金融资产净变动额": 810227,
                 "偿还租赁负债支付的现金": 830207,
                 "客户存款净额": 810103,
                 "同业及其他金融机构存放款项净额": 810103,
                 "向中央银行借款净额": 810105,
                 "拆入资金净额": 810117,
+                "拆入资金净变动额": 810117,
                 "拆出资金净额": 810131,
                 "买入返售款项净额": 810141,
                 "卖出回购款项净额": 810119,
@@ -1199,6 +1642,8 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "发行其他权益工具收到的现金": 830108,
                 "发行债务证券所收到的现金": 830104,
                 "发行永续债收到的现金": 830104,
+                "其中：发行永续债收到的现金": 83010102,
+                "其中：发行永续债收到的现金": 83010102,
                 "偿还债务证券所支付的现金": 830201,
                 "支付其他与筹资活动有关的现金": 830205,
             }
@@ -1257,9 +1702,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 "营业支出": 42,
                 "业务及管理费": 4221,
                 "信用减值损失": 4229,
+                "信用减值损失 (转回以负号列示)": 4229,
                 "信用减值（转回）／损失": 4229,
                 "资产减值损失": 4227,
                 "其他资产减值损失": 4227,
+                "其他资产减值损失 (转回以负号列示)": 4227,
                 "其他业务成本": 4201,
             }
             if label in bank_items:
@@ -1487,9 +1934,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     },
                     820209: {
                         "存放于金融机构的定期存款",
+                        "存放于金融机构的限制用途资金",
                         "存放于金融机构的限制用途资金的净额",
                         "三个月以上到期的未做抵押/质押且未被限制使用的定期存款的增加",
                         "支付其他与投资活动有关的现金",
+                        "支付的其他与投资活动有关的现金",
                     },
                     820207: {
                         "取得子公司及其他营业单位支付的现金净额",
@@ -1542,9 +1991,17 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     }):
                         allowed_aggregate_labels.add("支付其他与筹资活动有关的现金")
                 previous_aggregate_labels = set(state.labels.get(item_id, "").split("、"))
-                if (label in allowed_aggregate_labels
-                        and previous_aggregate_labels
-                        and previous_aggregate_labels <= allowed_aggregate_labels):
+                icbc_fixed_asset_aggregation = (
+                    statement == "cash_flow_statement"
+                    and pdf_hash == "eebd969017e800e968cd64b7d5927725"
+                    and item_id == 820201
+                    and label == "增加在建工程支付的现金"
+                    and state.labels[item_id] == "购建固定资产、无形资产和其他长期资产支付的现金"
+                )
+                if ((label in allowed_aggregate_labels
+                     and previous_aggregate_labels
+                     and previous_aggregate_labels <= allowed_aggregate_labels)
+                        or icbc_fixed_asset_aggregation):
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
                     continue
@@ -1564,6 +2021,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                                     -1 if raw.startswith(("减：", "减:")) else
                                     (1 if amount is not None and amount < 0 else -1)
                                     if "损失" in label and "损失以" not in raw else 1)
+            source_sign = SOURCE_INCOME_SIGNS.get(pdf_hash, {}).get(label)
+            if source_sign is not None:
+                state.signs[item_id] = source_sign
             # China MCC's 2025 annual statement presents this row under "加"
             # and reports a positive amount; the word "损失" alone must not
             # invert it as it does in the generic loss-caption convention.
