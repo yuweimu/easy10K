@@ -651,26 +651,50 @@ def _add_missing_balance_sheet_subtotals(items: list[dict]) -> list[dict]:
     return calculated
 
 
-def _public_header(language: str, page_url: str) -> str:
+def _public_search_form(language: str) -> str:
+    def t(zh: str, en: str) -> str:
+        return en if language == "en" else zh
+
+    search_label = t("股票代码或公司名称", "Stock code or company name")
+    return f"""<form class="stock-search" id="stock-search" role="search">
+      <input type="search" role="combobox" aria-autocomplete="list" aria-label="{search_label}" placeholder="{search_label}"
+             aria-controls="stock-search-suggestions" aria-expanded="false" autocomplete="off" required>
+      <button type="submit" aria-label="{t('搜索', 'Search')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5" stroke-linecap="round"/></svg></button>
+      <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" aria-label="{t('公司', 'Companies')}" hidden></div>
+    </form>"""
+
+
+def _public_header(language: str, page_url: str, *, include_search: bool = True) -> str:
     def t(zh: str, en: str) -> str:
         return en if language == "en" else zh
 
     home = f"/?lang={language}"
-    search_label = t("股票代码或公司名称", "Stock code or company name")
-    return f"""<header class="site-header"><div class="site-header-inner">
+    search = _public_search_form(language) if include_search else ""
+    header_class = "site-header-inner site-header-inner-no-search" if not include_search else "site-header-inner"
+    return f"""<header class="site-header"><div class="{header_class}">
       <a class="site-brand" href="{home}" aria-label="{t('ValuePaper 首页', 'ValuePaper home')}">{VALUEPAPER_MARK}ValuePaper</a>
-      <form class="stock-search" id="stock-search" role="search">
-        <input type="search" role="combobox" aria-autocomplete="list" aria-label="{search_label}" placeholder="{search_label}"
-               aria-controls="stock-search-suggestions" aria-expanded="false" autocomplete="off" required>
-        <button type="submit" aria-label="{t('搜索', 'Search')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5" stroke-linecap="round"/></svg></button>
-        <div class="stock-suggestions" id="stock-search-suggestions" role="listbox" aria-label="{t('公司', 'Companies')}" hidden></div>
-      </form>
+      {search}
       <nav class="site-languages" aria-label="{t('语言', 'Language')}">
         <a href="{page_url}?lang=en" lang="en" aria-current="{'page' if language == 'en' else 'false'}">EN</a>
         <a href="{page_url}?lang=zh" lang="zh-CN" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>
       </nav>
     </div></header>
     <script>{PUBLIC_SEARCH_SCRIPT}</script>"""
+
+
+def _public_data_disclaimer(language: str) -> str:
+    if language == "en":
+        message = (
+            "We make efforts to validate the data and normalize financial statement item names, "
+            "but cannot guarantee correctness. Please use with care and consult the original "
+            "report as the authoritative source if you find omissions or discrepancies."
+        )
+    else:
+        message = (
+            "我们对所展示数据进行了尽力的校验，并因数据校验与页面展示需要而调整了某些特有的财务报告项目名称，但我们不能完全保证数据与调整的准确无误，不能完全避免引入差异和谬误。请您谨慎使用我们所展示的数据；"
+            "如发现任何遗漏、差异或谬误，请您以公司官方网站原始报告为准。"
+        )
+    return f'<footer class="data-disclaimer" role="note">{escape(message)}</footer>'
 
 
 @router.get("/stocks/{stock_code}/{statement_slug}", response_class=HTMLResponse)
@@ -866,13 +890,14 @@ def get_public_statement_page(
   </style>
 </head>
 <body>
-  {_public_header(language, page_url)}
+  {_public_header(language, page_url, include_search=False)}
   <main>
     {stock_navigation}
     <header class="report-heading">
       <div>
         <h1>{escape(stock_name)} <span class="heading-stock-code">({escape(stock_code)})</span> {escape(localized_title)}</h1>
       </div>
+      {_public_search_form(language)}
     </header>
   <div class="statement-navigation">
     <nav class="statement-tabs" aria-label="{escape(statement_tabs_label)}">{statement_tab_links}</nav>
@@ -901,6 +926,7 @@ def get_public_statement_page(
   </div>
   {checks}
 </main>
+{_public_data_disclaimer(language)}
 <script>
   const units = {json.dumps(PUBLIC_AMOUNT_UNITS, ensure_ascii=False)};
   const unitSelect = document.getElementById('amount-unit');
@@ -2046,6 +2072,7 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
     </section>
     </div>
   </main>
+  {_public_data_disclaimer(language)}
   <script>{HOME_TREND_SCRIPT}</script>
 </body>
 </html>""")

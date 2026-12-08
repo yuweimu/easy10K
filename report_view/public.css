@@ -21,9 +21,11 @@ button, select, summary { cursor: pointer; }
 a { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 main, .site-header-inner { width: min(1512px, calc(100% - 64px)); margin-inline: auto; }
+.data-disclaimer { width: min(1512px, calc(100% - 64px)); margin: 28px auto 0; padding: 14px 0 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; line-height: 1.6; }
 h1 { margin: 0; font: 600 clamp(1.6rem, 2.5vw, 2.25rem)/1.25 Georgia, 'Songti SC', 'Noto Serif CJK SC', serif; letter-spacing: -.025em; text-wrap: balance; }
 .site-header { background: var(--navy); color: white; }
 .site-header-inner { display: flex; align-items: center; gap: 20px; min-height: 64px; padding-block: 10px; }
+.site-header-inner-no-search .site-languages { margin-left: auto; }
 .site-header a { color: inherit; text-decoration: none; }
 .site-header :focus-visible { outline-color: #a8c9ff; }
 .site-brand { display: inline-flex; align-items: center; gap: 8px; font: bold 1.65rem/1 Georgia, serif; letter-spacing: -.045em; }
@@ -47,7 +49,7 @@ h1 { margin: 0; font: 600 clamp(1.6rem, 2.5vw, 2.25rem)/1.25 Georgia, 'Songti SC
 .trend-axis { stroke: var(--chart-axis); stroke-width: 1; }
 .trend-chart text, .home-trend-chart text { fill: var(--muted); font-family: inherit; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) {
-  main, .site-header-inner { width: calc(100% - 32px); }
+  main, .site-header-inner, .data-disclaimer { width: calc(100% - 32px); }
   .site-header-inner { flex-wrap: wrap; gap: 8px 12px; }
   .site-brand { font-size: 1.4rem; }
   .site-brand svg { width: 29px; height: 29px; }

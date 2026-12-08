@@ -67,7 +67,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .selected-summary { color: #737c8e; font-size: .86rem; white-space: nowrap; }
 .statement-tabs { display: flex; gap: 8px; padding: 0 30px 18px; border-bottom: 1px solid #e8eaf1; overflow-x: auto; }
 .statement-tabs button { padding: 9px 13px; background: #f5f4fa; color: #51488e; font-size: .82rem; white-space: nowrap; }
-.statement-tabs button[aria-selected="true"] { background: #6860ad; color: #fff; }
+.statement-tabs button[aria-selected="true"] { background: #e3e0f4; color: #51488e; }
+.statement-tabs button .tab-count { margin-left: 4px; color: #b42318; opacity: 1; font-variant-numeric: tabular-nums; font-weight: 750; }
 .report-dates { padding: 0 30px 24px; }
 .report-dates h3 { margin: 0 0 11px; color: #737c8e; font-size: .8rem; font-weight: 650; }
 .date-chips { display: flex; flex-wrap: wrap; gap: 8px; }

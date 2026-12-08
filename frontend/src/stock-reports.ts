@@ -32,6 +32,12 @@ const STATEMENT_ENDPOINTS: Record<Exclude<Statement, "all">, string> = {
   income_statement: "/api/income_statement_items",
   cash_flow_statement: "/api/cash_flow_statement_items",
 };
+const ERROR_STAGES: Record<Exclude<Statement, "all">, string> = {
+  balance_sheet: "BalanceErr",
+  income_statement: "IncomeErr",
+  cash_flow_statement: "CashFlowErr",
+};
+const CASH_FLOW_OK_STAGES = new Set(["CashFlowOK", "ExCashFlowOK"]);
 
 const refresh = document.querySelector<HTMLButtonElement>("#refresh")!;
 const stockCodeInput = document.querySelector<HTMLInputElement>("#stock-code-input")!;
@@ -294,7 +300,7 @@ function applyStockCodeInput(): void {
 }
 
 function renderReports(reports: Report[]): void {
-  const actualDates = statementDates[activeStatement];
+  const actualDates = statementDates.all;
   const sortedActualDates = [...actualDates].sort();
   const dates = sortedActualDates.length
     ? quarterEndsFrom(sortedActualDates[0], REPORTING_DATE_END)
@@ -307,11 +313,9 @@ function renderReports(reports: Report[]): void {
       && reportsForDate.every(report => report.digestion_stage === "Deprecated");
     const chip = document.createElement("span");
     const missing = !actualDates.has(date);
-    const stages = activeStatement === "all"
-      ? [...new Set(reportsForDate
-        .filter(report => report.digestion_stage !== "Deprecated" && !["CashFlowOK", "ExCashFlowOK"].includes(report.digestion_stage))
-        .map(report => report.digestion_stage))]
-      : [];
+    const stages = [...new Set(reportsForDate
+      .filter(report => report.digestion_stage !== "Deprecated" && !["CashFlowOK", "ExCashFlowOK"].includes(report.digestion_stage))
+      .map(report => report.digestion_stage))];
     chip.textContent = missing
       ? `${date} · Missing`
       : deprecatedOnly ? `${date} · Deprecated`
@@ -353,7 +357,7 @@ function renderReports(reports: Report[]): void {
         });
         if (!response.ok) throw new Error(`Unable to update report stage (HTTP ${response.status}).`);
         report.digestion_stage = nextStage;
-        renderReports(selectedReports);
+        renderStatement();
       } catch (reason) {
         stage.value = previousStage;
         error.textContent = reason instanceof Error ? reason.message : "Unable to update report stage.";
@@ -434,12 +438,40 @@ async function loadReports(stockCode: string, currentRequest: number): Promise<v
 }
 
 function renderStatement(): void {
-  const dates = statementDates[activeStatement];
-  const reports = activeStatement === "all"
-    ? selectedReports
-    : selectedReports.filter(report => report.reporting_date && dates.has(report.reporting_date));
-  selectedSummary.textContent = `${reports.length} reports · ${dates.size} reporting periods`;
+  const reports = selectedReports;
+  renderTabCounts();
+  const reportingPeriodCount = new Set(
+    reports.map(report => report.reporting_date).filter((date): date is string => Boolean(date)),
+  ).size;
+  selectedSummary.textContent = `${reports.length} reports · ${reportingPeriodCount} reporting periods`;
   renderReports(reports);
+}
+
+function renderTabCounts(): void {
+  for (const tab of statementTabs) {
+    const statement = tab.dataset.statement as Statement;
+    const count = statement === "all"
+      ? countNonCashFlowOkChips()
+      : selectedReports.filter(report => report.digestion_stage === ERROR_STAGES[statement]).length;
+    const badge = tab.querySelector<HTMLElement>(".tab-count");
+    if (badge) badge.textContent = count.toLocaleString();
+  }
+}
+
+function countNonCashFlowOkChips(): number {
+  const actualDates = statementDates.all;
+  const sortedActualDates = [...actualDates].sort();
+  if (!sortedActualDates.length) return 0;
+  const dates = quarterEndsFrom(sortedActualDates[0], REPORTING_DATE_END);
+  return dates.filter(date => {
+    if (!actualDates.has(date)) return true;
+    const reportsForDate = selectedReports.filter(report => report.reporting_date === date);
+    const deprecatedOnly = reportsForDate.length > 0
+      && reportsForDate.every(report => report.digestion_stage === "Deprecated");
+    const otherStages = reportsForDate.filter(report =>
+      report.digestion_stage !== "Deprecated" && !CASH_FLOW_OK_STAGES.has(report.digestion_stage));
+    return deprecatedOnly || otherStages.length > 0;
+  }).length;
 }
 
 async function selectStock(stockCode: string): Promise<void> {
