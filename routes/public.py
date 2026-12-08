@@ -826,14 +826,20 @@ def _public_search_form(language: str) -> str:
     </form>"""
 
 
-def _public_header(language: str, page_url: str, *, include_search: bool = True) -> str:
+def _public_header(language: str, page_url: str, *, include_search: bool = True,
+                   include_home_link: bool = True) -> str:
     def t(zh: str, en: str) -> str:
         return en if language == "en" else zh
 
     home = f"/?lang={language}"
     search = _public_search_form(language) if include_search else ""
-    home_link = "" if include_search else f'<a class="site-home-link" href="{home}">{t("主页", "Home")}</a>'
-    header_class = "site-header-inner site-header-inner-no-search" if not include_search else "site-header-inner"
+    home_link = (f'<a class="site-home-link" href="{home}">{t("主页", "Home")}</a>'
+                 if not include_search and include_home_link else "")
+    header_class = (
+        "site-header-inner site-header-inner-no-search"
+        + (" site-header-inner-no-home-link" if not include_home_link else "")
+        if not include_search else "site-header-inner"
+    )
     search_script = f"<script>{PUBLIC_SEARCH_SCRIPT}</script>" if include_search else ""
     return f"""<header class="site-header"><div class="{header_class}">
       <a class="site-brand" href="{home}" aria-label="{t('ValuePaper 首页', 'ValuePaper home')}">{VALUEPAPER_MARK}ValuePaper</a>
@@ -872,6 +878,8 @@ def get_public_statement_page(
     # When called directly in tests, FastAPI's Query default is not resolved.
     if language not in ("zh", "en"):
         language = "zh"
+    public_styles = (PROJECT_DIR / "report_view" / "public.css").read_text(encoding="utf-8")
+    statement_styles = (PROJECT_DIR / "report_view" / "statement.css").read_text(encoding="utf-8")
     if not re.fullmatch(r"\d{6}", stock_code):
         raise HTTPException(status_code=404, detail="Stock not found")
     statement_info = PUBLIC_STATEMENTS.get(statement_slug)
@@ -924,7 +932,7 @@ def get_public_statement_page(
     title = f"{stock_name} ({stock_code}) {localized_title} | ValuePaper"
     description = localized_description
     table_item_label = "项目" if language == "zh" else "Financial item"
-    amount_unit_label = "金额单位" if language == "zh" else "Amount unit"
+    amount_unit_label = "单位 :" if language == "zh" else "Amount unit"
     show_decimals_label = "显示小数" if language == "zh" else "Show decimals"
     stock_directory = {
         str(entry.get("stock_code")): str(entry.get("stock_name") or entry.get("stock_code"))
@@ -1061,8 +1069,8 @@ def get_public_statement_page(
   <script type="application/ld+json">{structured_data}</script>
   <style>
     :root {{ --label-width: {item_name_column_width}px; }}
-    {PUBLIC_STYLES}
-    {STATEMENT_STYLES}
+    {public_styles}
+    {statement_styles}
   </style>
 </head>
 <body>
@@ -1078,7 +1086,7 @@ def get_public_statement_page(
     </header>
   <div class="statement-navigation">
     <nav class="statement-tabs" aria-label="{escape(statement_tabs_label)}">{statement_tab_links}</nav>
-    <div class="filter-row">
+    <div class="statement-period-controls">
       <div class="period-filters" role="group" aria-label="{escape(period_filters_label)}">{period_filter_buttons}</div>
       <div class="report-tools" {'hidden' if is_ratio else ''}>
         <label class="amount-unit-control" for="amount-unit"><span>{escape(amount_unit_label)}</span>
@@ -1090,7 +1098,7 @@ def get_public_statement_page(
   </div>
   {empty_state if not items else f'''<div class="table-wrap" role="region" tabindex="0" aria-label="{escape(localized_title)}"><table data-date-count="{len(dates)}" style="--date-column-count: {len(dates)}; --date-column-min-width: 110px">
     <colgroup><col class="item-name-column">{''.join(f'<col class="amount-column" data-reporting-date="{escape(date, quote=True)}">' for date in dates)}</colgroup>
-    <thead><tr><th scope="col" class="table-caption-cell"><span>{table_item_label}</span><button type="button" class="hierarchy-toggle-all" data-hierarchy-toggle-all {'hidden' if is_ratio or not items else ''} aria-expanded="false">{escape("全部展开" if language == "zh" else "Expand all")}</button></th>{''.join(f'<th scope="col" data-reporting-date="{escape(date)}">{escape(reporting_date_caption(date))}</th>' for date in dates)}</tr></thead>
+    <thead><tr><th scope="col" class="table-caption-cell"><span>{table_item_label}</span><button type="button" class="hierarchy-toggle-all" data-hierarchy-toggle-all {'hidden' if is_ratio or not items else ''} aria-label="{escape('全部展开' if language == 'zh' else 'Expand all', quote=True)}" title="{escape('全部展开' if language == 'zh' else 'Expand all', quote=True)}" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 5 6 6 6-6M6 12l6 6 6-6"/></svg></button></th>{''.join(f'<th scope="col" data-reporting-date="{escape(date)}">{escape(reporting_date_caption(date))}</th>' for date in dates)}</tr></thead>
     <tbody id="statement-table-body">{''.join(rows)}</tbody>
   </table></div>'''}
   {notes}
@@ -1345,7 +1353,9 @@ def get_public_statement_page(
       !collapsedItems.has(Number(toggle.dataset.itemToggle))
     ) && (!otherProfitLossToggle || otherProfitLossExpanded);
     if (hierarchyToggleAll) {{
-      hierarchyToggleAll.textContent = allExpanded ? collapseAllLabel : expandAllLabel;
+      const label = allExpanded ? collapseAllLabel : expandAllLabel;
+      hierarchyToggleAll.setAttribute('aria-label', label);
+      hierarchyToggleAll.title = label;
       hierarchyToggleAll.setAttribute('aria-expanded', String(allExpanded));
     }}
   }}
@@ -2259,6 +2269,13 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
     if language not in ("zh", "en"):
         language = "zh"
 
+    # Read these assets for each response so local edits are visible on page
+    # refresh even when the development server does not watch report_view files.
+    home_trend_styles = (PROJECT_DIR / "report_view" / "home-trends.css").read_text(encoding="utf-8")
+    home_trend_script = (PROJECT_DIR / "report_view" / "home-trends.js").read_text(encoding="utf-8")
+    public_styles = (PROJECT_DIR / "report_view" / "public.css").read_text(encoding="utf-8")
+    home_styles = (PROJECT_DIR / "report_view" / "home.css").read_text(encoding="utf-8")
+
     def t(zh: str, en: str) -> str:
         return en if language == "en" else zh
 
@@ -2293,19 +2310,21 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
   <link rel="alternate" hreflang="en" href="/?lang=en">
   <link rel="alternate" hreflang="zh-CN" href="/?lang=zh">
   <style>
-    {PUBLIC_STYLES}
-    {HOME_TREND_STYLES}
-    {HOME_STYLES}
+    {public_styles}
+    {home_trend_styles}
+    {home_styles}
   </style>
 </head>
 <body>
-  {_public_header(language, "/")}
+  {_public_header(language, "/", include_search=False, include_home_link=False)}
   <main class="home-shell">
     <section class="lookup" aria-labelledby="desk-title">
       <div><h1 id="desk-title">{t('企业财报研究台', 'Company financial research')}</h1>
         <p>{coverage}</p>
       </div>
+      {_public_search_form(language)}
     </section>
+    <script>{PUBLIC_SEARCH_SCRIPT}</script>
     <div class="research-grid">
     <section class="home-trends" id="home-trends" data-random-url="/home-trends/random" aria-label="{t('企业年度财务趋势', 'Annual company financial trends')}">
       <div class="home-trend-heading">
@@ -2341,7 +2360,7 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
           <p class="home-trend-latest-label" data-latest-label></p>
           <div class="home-trend-latest-value" data-latest-value>—</div>
           <p class="home-trend-change" data-trend-change></p>
-          <div class="home-trend-legend"><span><i style="--series-color: var(--chart-secondary)"></i>{t('经营现金流', 'Operating cash flow')}</span><span><i style="--series-color: var(--accent)"></i>{t('自由现金流', 'Free cash flow')}</span></div>
+          <div class="home-trend-legend"><span><i style="--series-color: var(--chart-operating)"></i>{t('经营现金流', 'Operating cash flow')}</span><span><i style="--series-color: var(--accent)"></i>{t('自由现金流', 'Free cash flow')}</span></div>
           <svg class="home-trend-chart" role="img" aria-label="{t('经营与自由现金流年度趋势', 'Annual operating and free cash flow trends')}"></svg>
         </article>
       </div>
@@ -2365,7 +2384,7 @@ def read_root(language: Literal["zh", "en"] = Query(default="zh", alias="lang"))
     </div>
   </main>
   {_public_data_disclaimer(language)}
-  <script>{HOME_TREND_SCRIPT}</script>
+  <script>{home_trend_script}</script>
 </body>
 </html>""")
 

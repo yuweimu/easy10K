@@ -16,7 +16,7 @@
     { key: 'net_profit', growth: 'net_profit_growth_pct', title: t('净利润', 'Net profit'), statement: 'income-statement',
       series: [{ key: 'net_profit', label: t('净利润', 'Net profit'), color: 'var(--accent)' }] },
     { key: 'free_cash_flow', growth: 'free_cash_flow_growth_pct', title: t('自由现金流', 'Free cash flow'), statement: 'cash-flow-statement',
-      series: [{ key: 'operating_cash_flow', label: t('经营现金流', 'Operating cash flow'), color: 'var(--chart-secondary)' },
+      series: [{ key: 'operating_cash_flow', label: t('经营现金流', 'Operating cash flow'), color: 'var(--chart-operating)' },
                { key: 'free_cash_flow', label: t('自由现金流', 'Free cash flow'), color: 'var(--accent)' }] },
   ];
   let currentCompany = null;
@@ -72,7 +72,7 @@
     const reports = company.reports;
     const width = Math.max(160, svg.clientWidth || 320);
     const height = svg.clientHeight || 150;
-    const left = width < 240 ? 34 : 46, right = 8, top = 12, bottom = 24;
+    const left = width < 240 ? 38 : 48, right = 10, top = 28, bottom = 28;
     const plotWidth = width - left - right;
     const plotHeight = height - top - bottom;
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -88,10 +88,14 @@
     const axisMin = Math.floor(minimum / step) * step;
     const axisMax = Math.ceil(maximum / step) * step || step;
     const y = value => top + (axisMax - value) / (axisMax - axisMin) * plotHeight;
+    const zeroY = y(0);
+    const axisRight = width - right;
+    svg.append(svgNode('text', { x: left, y: 14, class: 'home-chart-unit' }, `单位：${unit.label}`));
+    svg.append(svgNode('line', { x1: left, y1: top, x2: left, y2: height - bottom, class: 'home-chart-axis' }));
     for (let tick = axisMin; tick <= axisMax + step / 10; tick += step) {
       const position = y(tick);
-      svg.append(svgNode('line', { x1: left, y1: position, x2: width - right, y2: position,
-        class: Math.abs(tick) < step / 10 ? 'trend-axis' : 'trend-grid' }));
+      svg.append(svgNode('line', { x1: left, y1: position, x2: axisRight, y2: position,
+        class: Math.abs(tick) < step / 10 ? 'home-chart-axis' : 'home-chart-grid' }));
       svg.append(svgNode('text', { x: left - 8, y: position + 4, 'text-anchor': 'end',
         'font-size': 11 }, formatAmount(tick.toFixed(8)).replace(/\.00$/, '')));
     }
@@ -99,8 +103,6 @@
     const groupWidth = plotWidth / reports.length;
     const shortYears = width < 240 || groupWidth < 30;
     const labelStep = Math.max(1, Math.ceil((shortYears ? 18 : 32) / groupWidth));
-    const barWidth = Math.min(config.series.length === 1 ? 28 : 16,
-      groupWidth / (config.series.length + 1.5));
     reports.forEach((report, index) => {
       const center = left + groupWidth * (index + .5);
       const lastIndex = reports.length - 1;
@@ -108,23 +110,46 @@
         svg.append(svgNode('text', { x: center, y: height - 11, 'text-anchor': 'middle',
           'font-size': 11 }, report.reporting_date.slice(shortYears ? 2 : 0, 4)));
       }
-      config.series.forEach((series, seriesIndex) => {
+    });
+    config.series.forEach((series, seriesIndex) => {
+      const points = reports.map((report, index) => {
         const raw = report[series.key];
         const value = numeric(raw);
-        const x = center + (seriesIndex - (config.series.length - 1) / 2) * (barWidth + 3) - barWidth / 2;
-        if (value === null) {
-          svg.append(svgNode('text', { x: x + barWidth / 2, y: y(0) - 6,
-            'text-anchor': 'middle', 'font-size': 11 }, '—'));
-          return;
+        return value === null ? null : {
+          x: left + groupWidth * (index + .5),
+          y: y(value / unit.divisor),
+          value,
+          raw,
+          year: report.reporting_date.slice(0, 4),
+        };
+      });
+      const validPoints = points.filter(point => point !== null);
+      if (validPoints.length > 1) {
+        const linePath = validPoints.map((point, index) =>
+          `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
+        const areaPath = `${linePath} L ${validPoints[validPoints.length - 1].x} ${zeroY} L ${validPoints[0].x} ${zeroY} Z`;
+        const gradientId = `home-trend-gradient-${config.key}-${seriesIndex}`;
+        const defs = svg.querySelector('defs') || svg.insertBefore(svgNode('defs', {}), svg.firstChild);
+        const gradient = svgNode('linearGradient', { id: gradientId, x1: '0', x2: '0', y1: '0', y2: '1' });
+        gradient.append(svgNode('stop', { offset: '0%', 'stop-color': series.color, 'stop-opacity': '.22' }));
+        gradient.append(svgNode('stop', { offset: '100%', 'stop-color': series.color, 'stop-opacity': '.02' }));
+        defs.append(gradient);
+        svg.append(svgNode('path', { class: 'home-chart-area', d: areaPath, fill: `url(#${gradientId})` }));
+        svg.append(svgNode('path', { class: 'home-chart-line', d: linePath, stroke: series.color }));
+      }
+      points.forEach((point, index) => {
+        if (!point) return;
+        const label = t(`${point.year} 年${series.label}：${formatAmount(point.raw)} 元`,
+          `${point.year} ${series.label}: CNY ${formatAmount(point.raw)}`);
+        const circle = svgNode('circle', { class: 'home-chart-point', cx: point.x, cy: point.y,
+          r: 3.5, stroke: series.color, tabindex: 0, role: 'img', 'aria-label': label });
+        circle.append(svgNode('title', {}, label));
+        svg.append(circle);
+        if (config.series.length === 1 || index === points.length - 1) {
+          const labelY = point.y < top + 18 ? point.y + 17 : point.y - 10 - seriesIndex * 12;
+          svg.append(svgNode('text', { class: 'home-chart-point-label', x: point.x, y: labelY,
+            'text-anchor': 'middle' }, formatAmount(point.raw, unit.power)));
         }
-        const year = report.reporting_date.slice(0, 4);
-        const label = t(`${year} 年${series.label}：${formatAmount(raw)} 元`,
-          `${year} ${series.label}: CNY ${formatAmount(raw)}`);
-        const bar = svgNode('rect', { x, y: Math.min(y(0), y(value / unit.divisor)), width: barWidth,
-          height: Math.max(1, Math.abs(y(value / unit.divisor) - y(0))), rx: 3, fill: series.color,
-          tabindex: 0, role: 'img', 'aria-label': label, 'data-bar': '' });
-        bar.append(svgNode('title', {}, label));
-        svg.append(bar);
       });
     });
   }

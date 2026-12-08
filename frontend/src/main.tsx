@@ -143,7 +143,7 @@ const UI_TEXT = {
     stockCode: "股票代码",
     loadReport: "加载报告",
     loading: "加载中…",
-    amountUnit: "金额单位",
+    amountUnit: "单位:",
     showDecimals: "显示小数",
     financialStatements: "财务报表",
     companyReport: "公司报告",

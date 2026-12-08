@@ -1,6 +1,12 @@
 .lookup, .screen-heading, .recommendation-category, .recommendation-list-heading, .recommended-stock { display: flex; align-items: center; }
 .home-shell { padding-bottom: 35px; }
 .lookup { justify-content: space-between; gap: 18px; padding: 24px 0 20px; border-bottom: 1px solid #adbdcb; }
+.lookup .stock-search { flex: 0 1 420px; width: min(420px, 38%); margin-left: 0; border-color: var(--line); background: var(--surface); }
+.lookup .stock-search:focus-within { border-color: var(--accent); }
+.lookup .stock-search input { color: var(--ink); }
+.lookup .stock-search input::placeholder { color: var(--muted); }
+.lookup .stock-search > button { color: var(--accent); }
+.lookup .stock-search > button:hover { background: var(--tint); }
 .lookup p, .recommendation-note { color: var(--muted); font-size: .8rem; margin: 6px 0 0; }
 .research-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(14px, 2vw, 32px); align-items: start; padding-top: 18px; }
 .home-trends, #screens { min-width: 0; margin: 0; }
@@ -40,6 +46,7 @@
 }
 @media (max-width: 560px) {
   .lookup { align-items: stretch; flex-direction: column; gap: 12px; padding: 15px 0; }
+  .lookup .stock-search { flex: 0 0 auto; width: 100%; max-width: none; }
   .home-trend-grid { grid-template-columns: repeat(3, minmax(220px, 1fr)); overflow-x: auto; }
   .recommendation-grid { grid-template-columns: 1fr; }
   .home-trend-card { padding: 10px; }

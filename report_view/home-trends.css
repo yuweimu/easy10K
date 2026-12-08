@@ -29,9 +29,15 @@
 .home-trend-legend > span { display: inline-flex; align-items: center; gap: 5px; }
 .home-trend-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--series-color); }
 .home-trend-chart { display: block; width: 100%; height: 220px; overflow: visible; font-family: inherit; }
-.home-trend-chart rect[data-bar] { transition: opacity 120ms; }
-.home-trend-chart rect[data-bar]:hover { opacity: .72; }
-.home-trend-chart rect[data-bar]:focus { outline: none; stroke: var(--ink); stroke-width: 2; }
+.home-trend-chart { color: var(--accent); }
+.home-trend-chart .home-chart-unit { fill: var(--muted); font-size: 10px; }
+.home-trend-chart .home-chart-axis { stroke: #c4d0df; stroke-width: 1; }
+.home-trend-chart .home-chart-grid { stroke: #d7e2f0; stroke-width: 1; stroke-dasharray: 2 5; }
+.home-trend-chart .home-chart-area { pointer-events: none; }
+.home-trend-chart .home-chart-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home-trend-chart .home-chart-point { fill: #fff; stroke-width: 1.8; cursor: pointer; transition: r 120ms ease, fill 120ms ease; }
+.home-trend-chart .home-chart-point:hover, .home-trend-chart .home-chart-point:focus { fill: var(--accent); outline: none; r: 5; }
+.home-trend-chart .home-chart-point-label { fill: #1c3557; font-size: 11px; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
 .home-trend-formula { min-height: 34px; margin: 8px 4px 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: .71rem; line-height: 1.65; }
 .home-trend-data { margin-top: 14px; color: var(--muted); font-size: .78rem; line-height: 1.75; }
 .home-trend-data summary { width: fit-content; color: var(--accent); font-weight: 650; cursor: pointer; }
@@ -56,5 +62,5 @@
   .home-trend-card { padding-inline: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-trend-chart rect[data-bar] { transition: none; }
+  .home-trend-chart .home-chart-point { transition: none; }
 }
