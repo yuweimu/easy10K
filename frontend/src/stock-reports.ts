@@ -37,6 +37,13 @@ const ERROR_STAGES: Record<Exclude<Statement, "all">, string> = {
   income_statement: "IncomeErr",
   cash_flow_statement: "CashFlowErr",
 };
+const ERROR_STAGE_CHIP_CLASSES: Record<string, string> = {
+  BalanceErr: "stage-balance-err",
+  IncomeErr: "stage-income-err",
+  CashFlowErr: "stage-cash-flow-err",
+  ExtractErr: "stage-extract-err",
+  AuditErr: "stage-audit-err",
+};
 const CASH_FLOW_OK_STAGES = new Set(["CashFlowOK", "ExCashFlowOK"]);
 
 const refresh = document.querySelector<HTMLButtonElement>("#refresh")!;
@@ -53,18 +60,24 @@ const dateChips = document.querySelector<HTMLDivElement>("#date-chips")!;
 const rows = document.querySelector<HTMLTableSectionElement>("#reports")!;
 const error = document.querySelector<HTMLElement>("#error")!;
 const card = document.querySelector<HTMLElement>(".stock-report-card")!;
-const statementTabs = Array.from(document.querySelectorAll<HTMLButtonElement>("#statement-tabs [role=tab]"));
+const statementCounts = Array.from(document.querySelectorAll<HTMLElement>("#statement-counts [data-count-for]"));
 const basePageTitle = document.title;
 
 let stocks: Stock[] = [];
-let selectedCode = "";
+const stockCodeFromUrl = (() => {
+  const params = new URLSearchParams(window.location.search);
+  const queryStock = params.get("stock")?.trim();
+  const hashStock = window.location.hash.slice(1).trim();
+  const requestedStock = queryStock || hashStock;
+  return requestedStock && /^\d{6}$/.test(requestedStock) ? requestedStock : "";
+})();
+let selectedCode = stockCodeFromUrl;
 let suggestionRequestId = 0;
 let suggestionTimer = 0;
 let suggestionMatches: Stock[] = [];
 let highlightedSuggestion = -1;
 const enrollmentEditorOpen = new Set<string>();
 let requestId = 0;
-let activeStatement: Statement = "all";
 const SHOW_DONE_STOCKS_KEY = "easy10k.stock-reports.show-done-stocks";
 let showDoneStocks = localStorage.getItem(SHOW_DONE_STOCKS_KEY) === "true";
 let selectedReports: Report[] = [];
@@ -311,6 +324,7 @@ function renderReports(reports: Report[]): void {
     const reportsForDate = reports.filter(report => report.reporting_date === date);
     const deprecatedOnly = reportsForDate.length > 0
       && reportsForDate.every(report => report.digestion_stage === "Deprecated");
+    const hasCashFlowOk = reportsForDate.some(report => report.digestion_stage === "CashFlowOK");
     const chip = document.createElement("span");
     const missing = !actualDates.has(date);
     const stages = [...new Set(reportsForDate
@@ -322,6 +336,11 @@ function renderReports(reports: Report[]): void {
         : stages.length ? `${date} · ${stages.join(", ")}` : date;
     chip.className = missing ? "missing-date" : "";
     if (stages.length || deprecatedOnly) chip.classList.add("stage-date");
+    stages.forEach(stage => {
+      const stageClass = ERROR_STAGE_CHIP_CLASSES[stage];
+      if (stageClass) chip.classList.add(stageClass);
+    });
+    if (hasCashFlowOk && stages.length === 0 && !deprecatedOnly) chip.classList.add("stage-cash-flow-ok");
     chip.title = missing
       ? `${date} has no enrolled report`
       : deprecatedOnly ? `${date} has only deprecated reports`
@@ -448,13 +467,14 @@ function renderStatement(): void {
 }
 
 function renderTabCounts(): void {
-  for (const tab of statementTabs) {
-    const statement = tab.dataset.statement as Statement;
-    const count = statement === "all"
+  for (const countElement of statementCounts) {
+    const category = countElement.dataset.countFor;
+    const count = category === "all"
       ? countNonCashFlowOkChips()
-      : selectedReports.filter(report => report.digestion_stage === ERROR_STAGES[statement]).length;
-    const badge = tab.querySelector<HTMLElement>(".tab-count");
-    if (badge) badge.textContent = count.toLocaleString();
+      : category === "extract_err" || category === "audit_err"
+        ? selectedReports.filter(report => report.digestion_stage === (category === "extract_err" ? "ExtractErr" : "AuditErr")).length
+        : selectedReports.filter(report => report.digestion_stage === ERROR_STAGES[category as Exclude<Statement, "all">]).length;
+    countElement.textContent = count.toLocaleString();
   }
 }
 
@@ -476,6 +496,10 @@ function countNonCashFlowOkChips(): number {
 
 async function selectStock(stockCode: string): Promise<void> {
   selectedCode = stockCode;
+  const url = new URL(window.location.href);
+  url.searchParams.set("stock", stockCode);
+  url.hash = "";
+  window.history.replaceState(null, "", url);
   stockCodeInput.value = stockCode;
   document.title = `${stockCode} · ${basePageTitle}`;
   renderStocks();
@@ -571,13 +595,6 @@ stockCodeInput.addEventListener("keydown", event => {
     stockCodeInput.setAttribute("aria-expanded", "false");
   }
 });
-for (const tab of statementTabs) {
-  tab.addEventListener("click", () => {
-    activeStatement = tab.dataset.statement as Statement;
-    for (const other of statementTabs) other.setAttribute("aria-selected", String(other === tab));
-    renderStatement();
-  });
-}
 showDoneStocksToggle.checked = showDoneStocks;
 showDoneStocksToggle.addEventListener("change", () => {
   showDoneStocks = showDoneStocksToggle.checked;

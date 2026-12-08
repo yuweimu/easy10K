@@ -65,16 +65,25 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .eyebrow { margin: 0 0 8px; color: #6860ad; font-size: .72rem; font-weight: 700; letter-spacing: .14em; }
 .stock-report-heading h2 { margin: 0; font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.03em; }
 .selected-summary { color: #737c8e; font-size: .86rem; white-space: nowrap; }
-.statement-tabs { display: flex; gap: 8px; padding: 0 30px 18px; border-bottom: 1px solid #e8eaf1; overflow-x: auto; }
-.statement-tabs button { padding: 9px 13px; background: #f5f4fa; color: #51488e; font-size: .82rem; white-space: nowrap; }
-.statement-tabs button[aria-selected="true"] { background: #e3e0f4; color: #51488e; }
-.statement-tabs button .tab-count { margin-left: 4px; color: #b42318; opacity: 1; font-variant-numeric: tabular-nums; font-weight: 750; }
+.statement-counts { display: flex; flex-wrap: wrap; gap: 18px; padding: 0 30px 18px; border-bottom: 1px solid #e8eaf1; font-size: .88rem; font-weight: 650; }
+.count-balance-err { color: #8a5a00; }
+.count-income-err { color: #b42318; }
+.count-cash-flow-err { color: #245c91; }
+.count-extract-err { color: #6941a5; }
+.count-audit-err { color: #16756b; }
+.statement-counts .tab-count { margin-left: 4px; color: #b42318; font-variant-numeric: tabular-nums; font-weight: 750; }
 .report-dates { padding: 0 30px 24px; }
 .report-dates h3 { margin: 0 0 11px; color: #737c8e; font-size: .8rem; font-weight: 650; }
 .date-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .date-chips span { padding: 6px 10px; border-radius: 7px; background: #f5f4fa; color: #51488e; font-size: .82rem; font-variant-numeric: tabular-nums; }
 .date-chips span.missing-date { background: #fff0ee; color: #b42318; }
 .date-chips span.stage-date { background: #fff9e8; color: #8a5a00; }
+.date-chips span.stage-balance-err { background: #fff5dc; color: #8a5a00; }
+.date-chips span.stage-income-err { background: #fff0ee; color: #b42318; }
+.date-chips span.stage-cash-flow-err { background: #eaf3ff; color: #245c91; }
+.date-chips span.stage-cash-flow-ok { background: #e8f5e9; color: #28743b; }
+.date-chips span.stage-extract-err { background: #dc2626; color: #fff; }
+.date-chips span.stage-audit-err { background: #f27373; color: #fff; }
 .reports-table-wrap { overflow-x: auto; }
 table { width: 100%; min-width: 680px; border-collapse: collapse; }
 th, td { padding: 12px 30px; border-top: 1px solid #eceef4; text-align: left; }
@@ -104,7 +113,7 @@ code { color: #51488e; }
   .stock-directory-toolbar { align-items: flex-start; flex-direction: column; }
   .stock-reports-header, .stock-report-heading { flex-direction: column; align-items: flex-start; }
   .stock-directory-card, .stock-report-heading, .report-dates { padding-left: 18px; padding-right: 18px; }
-  .statement-tabs { padding-left: 18px; padding-right: 18px; }
+  .statement-counts { gap: 10px 16px; padding-left: 18px; padding-right: 18px; }
   th, td { padding-left: 18px; padding-right: 18px; }
   .error-message { margin-left: 18px; margin-right: 18px; }
 }
