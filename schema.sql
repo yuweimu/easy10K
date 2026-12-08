@@ -51,37 +51,6 @@ CREATE TABLE IF NOT EXISTS report_digestion (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Drop legacy external-import columns from existing databases.
-ALTER TABLE report_digestion
-    DROP COLUMN IF EXISTS extraction_report_ex,
-    DROP COLUMN IF EXISTS balance_sheet_ex,
-    DROP COLUMN IF EXISTS income_statement_ex,
-    DROP COLUMN IF EXISTS cash_flow_statement_ex;
-
--- Normalize legacy stages before replacing the constraint on existing databases.
-UPDATE report_digestion
-SET digestion_stage = CASE digestion_stage
-    WHEN 'NoStatements' THEN 'ExtractErr'
-    WHEN 'ManualPass' THEN 'AuditOK'
-    WHEN 'ExExtractOK' THEN 'ExtractOK'
-    WHEN 'ExExtractErr' THEN 'ExtractErr'
-    WHEN 'ExAuditOK' THEN 'AuditOK'
-    WHEN 'ExAuditErr' THEN 'AuditErr'
-    WHEN 'ExBalanceOK' THEN 'BalanceOK'
-    WHEN 'ExBalanceErr' THEN 'BalanceErr'
-    WHEN 'ExIncomeOK' THEN 'IncomeOK'
-    WHEN 'ExIncomeErr' THEN 'IncomeErr'
-    WHEN 'ExCashFlowOK' THEN 'CashFlowOK'
-    WHEN 'ExCashFlowErr' THEN 'CashFlowErr'
-END
-WHERE digestion_stage IN (
-    'NoStatements', 'ManualPass', 'ExExtractOK', 'ExExtractErr', 'ExAuditOK', 'ExAuditErr',
-    'ExBalanceOK', 'ExBalanceErr', 'ExIncomeOK', 'ExIncomeErr',
-    'ExCashFlowOK', 'ExCashFlowErr'
-);
-
-ALTER TABLE report_digestion
-    DROP CONSTRAINT IF EXISTS report_digestion_digestion_stage_check;
 ALTER TABLE report_digestion
     ADD CONSTRAINT report_digestion_digestion_stage_check CHECK (digestion_stage IN (
         'FileOK', 'FileErr', 'DuplicateDate',
