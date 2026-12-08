@@ -737,6 +737,13 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
             show_passed=emit_equations,
         )
         checks.append({"check": "parent_sum", "item_id": parent_id, "children": sorted(children),
+                       "child_amounts": {
+                           str(item_id): str(amount)
+                           for item_id, amount in zip(children, child_amounts)
+                       },
+                       "terms": [{"item_id": item_id, "coefficient": 1,
+                                  "amount": str(amount)}
+                                 for item_id, amount in zip(children, child_amounts)],
                        "amount": str(parent_amount), "children_sum": str(total),
                        "difference": str(difference), "tolerance": str(tolerance), "passed": passed})
         if not passed:
@@ -746,8 +753,26 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
     # subtotal equations: Assets = Liabilities + Equity.
     identity_ids = (ASSETS_ID, LIABILITIES_ID, EQUITY_ID)
     missing_ids = [item_id for item_id in identity_ids if item_id not in amounts]
-    if not missing_ids:
-        assets_amount = amounts[ASSETS_ID]
+    assets_amount = amounts.get(ASSETS_ID)
+    identity_children = [LIABILITIES_ID, EQUITY_ID]
+    available_children = [item_id for item_id in identity_children if item_id in amounts]
+    child_amounts = {str(item_id): str(amounts[item_id]) for item_id in available_children}
+    if missing_ids:
+        checks.append({
+            "check": "balance_sheet_equation", "item_id": ASSETS_ID,
+            "children": identity_children,
+            "child_amounts": child_amounts,
+            "coefficients": {str(item_id): 1 for item_id in identity_children},
+            "terms": [
+                {"item_id": item_id, "coefficient": 1,
+                 "amount": str(amounts[item_id])}
+                for item_id in available_children
+            ],
+            "amount": str(assets_amount) if assets_amount is not None else None,
+            "children_sum": None, "difference": None, "tolerance": None,
+            "missing_item_ids": missing_ids, "passed": False,
+        })
+    else:
         total = amounts[LIABILITIES_ID] + amounts[EQUITY_ID]
         difference = abs(assets_amount - total)
         tolerance = subtotal_tolerance(
@@ -764,8 +789,14 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
         )
         checks.append({
             "check": "balance_sheet_equation", "item_id": ASSETS_ID,
-            "children": [LIABILITIES_ID, EQUITY_ID],
-            "coefficients": {str(LIABILITIES_ID): 1, str(EQUITY_ID): 1},
+            "children": identity_children,
+            "child_amounts": child_amounts,
+            "coefficients": {str(item_id): 1 for item_id in identity_children},
+            "terms": [
+                {"item_id": item_id, "coefficient": 1,
+                 "amount": str(amounts[item_id])}
+                for item_id in identity_children
+            ],
             "amount": str(assets_amount), "children_sum": str(total),
             "difference": str(difference), "tolerance": str(tolerance),
             "missing_item_ids": [], "passed": passed,

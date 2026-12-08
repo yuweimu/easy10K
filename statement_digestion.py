@@ -2318,7 +2318,14 @@ def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance):
     tolerance = subtotal_tolerance(amount, total, absolute_tolerance, relative_tolerance)
     return {"check": equation.name, "item_id": equation.target,
             "children": [item_id for item_id, _ in equation.terms],
+            "child_amounts": {
+                str(item_id): str(values.get(item_id) or Decimal(0))
+                for item_id, _ in equation.terms
+            },
             "coefficients": {str(item_id): sign for item_id, sign in equation.terms},
+            "terms": [{"item_id": item_id, "coefficient": sign,
+                       "amount": str(values.get(item_id) or Decimal(0))}
+                      for item_id, sign in equation.terms],
             "amount": str(amount), "children_sum": str(total),
             "difference": str(abs(amount - total)), "tolerance": str(tolerance),
             "missing_item_ids": missing, "passed": not missing and abs(amount - total) <= tolerance}

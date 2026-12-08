@@ -103,6 +103,125 @@ def search_stocks(
     return {"stocks": [stock.output() for stock in stocks]}
 
 
+@router.get("/statement-equations/{stock_code}/{statement_slug}")
+def get_statement_equations(
+    stock_code: str,
+    statement_slug: str,
+    reporting_date: str = Query(pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    language: Literal["zh", "en"] = Query(default="zh", alias="lang"),
+) -> dict[str, object]:
+    """Return the exact saved digestion checks for one statement and report period."""
+    if not re.fullmatch(r"\d{6}", stock_code):
+        raise HTTPException(status_code=404, detail="Stock not found")
+    statement_info = PUBLIC_STATEMENTS.get(statement_slug)
+    if statement_info is None or statement_info[0] not in {"balance_sheet", "income_statement", "cash_flow_statement"}:
+        raise HTTPException(status_code=404, detail="Statement equations not found")
+    statement = statement_info[0]
+    with _storage_factory() as storage:
+        if not storage.database_url:
+            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+        try:
+            saved = storage.get_statement_equation_report(statement, stock_code, reporting_date)
+        except Exception as exc:
+            _logger().warning("Unable to fetch saved statement equations", exc_info=True)
+            raise HTTPException(status_code=503, detail="Unable to fetch statement equations") from exc
+    if saved is None:
+        return {"statement": statement, "reporting_date": reporting_date,
+                "amount_unit": None, "equations": []}
+
+    report = saved["report"]
+    source_unit = report.get("amount_unit")
+    amount_unit = source_unit or ("未知单位" if language == "zh" else "Unknown unit")
+    source_multiplier = PUBLIC_AMOUNT_UNITS.get(source_unit)
+    display_multiplier = source_multiplier or 1
+
+    def equation_number(value: object) -> str:
+        if value is None:
+            return "—"
+        try:
+            number = Decimal(str(value))
+            if source_multiplier is not None:
+                number = number * Decimal(source_multiplier)
+            number /= Decimal(display_multiplier)
+            return f"{number:,.2f}"
+        except (InvalidOperation, ValueError):
+            return str(value)
+
+    equations = []
+    for check in report.get("checks", []):
+        if not isinstance(check, dict) or "amount" not in check or "children_sum" not in check:
+            continue
+        item_id = check.get("item_id")
+        item = line_item_chart._items_by_id.get(item_id)
+        label = item.name if item else (f"项目 {item_id}" if language == "zh" else f"Item {item_id}")
+        terms = check.get("terms")
+        child_amounts = check.get("child_amounts")
+        children = check.get("children", [])
+        if isinstance(children, dict):
+            child_amounts = children
+            children = list(children)
+        if not terms and isinstance(child_amounts, dict):
+            coefficients = check.get("coefficients", {})
+            terms = [
+                {"item_id": int(child_id), "coefficient": coefficients.get(str(child_id), 1),
+                 "amount": amount}
+                for child_id, amount in child_amounts.items()
+            ]
+        if terms:
+            expression_parts = []
+            for term in terms:
+                try:
+                    term_amount = Decimal(str(term.get("amount", "0")))
+                    coefficient = int(term.get("coefficient", 1))
+                    effective_amount = term_amount * coefficient
+                    if effective_amount == 0:
+                        continue
+                except (InvalidOperation, ValueError):
+                    continue
+                child_id = term.get("item_id")
+                child = line_item_chart._items_by_id.get(child_id)
+                child_label = child.name if child else str(child_id)
+                sign = "-" if effective_amount < 0 else "+"
+                separator = ("-" if sign == "-" else "") if not expression_parts else f" {sign} "
+                coefficient_prefix = f"{abs(coefficient)} × " if abs(coefficient) != 1 else ""
+                expression_parts.append(
+                    f"{separator}{coefficient_prefix}{equation_number(abs(term_amount))} ({child_label})"
+                )
+            expression = " ".join(expression_parts) or equation_number(check.get("children_sum"))
+        else:
+            child_ids = children
+            child_names = [
+                (line_item_chart._items_by_id.get(child_id).name
+                 if line_item_chart._items_by_id.get(child_id)
+                 else str(child_id))
+                for child_id in child_ids
+            ]
+            expression = (
+                f"sum({', '.join(child_names)})" if child_names
+                else ("小计" if language == "zh" else "subtotal")
+            )
+        missing_ids = check.get("missing_item_ids", [])
+        if missing_ids:
+            missing_label = "缺少项目" if language == "zh" else "Missing items"
+            formula = f"{equation_number(check.get('amount'))} ≈ {expression} · {missing_label}: {', '.join(map(str, missing_ids))}"
+        else:
+            formula = f"{equation_number(check['amount'])} ≈ {expression} = {equation_number(check['children_sum'])}"
+        equations.append({
+            "label": label,
+            "formula": formula,
+            "difference": equation_number(check.get("difference")),
+            "tolerance": equation_number(check.get("tolerance")),
+            "passed": check.get("passed"),
+        })
+    return {
+        "statement": statement,
+        "reporting_date": reporting_date,
+        "pdf_hash": saved["pdf_hash"],
+        "amount_unit": amount_unit,
+        "equations": equations,
+    }
+
+
 def _statement_content(items, dates, statement, stock_code, stock_name, language, default_amount_unit):
     latest_items: dict[tuple[str, int], dict] = {}
     for item in items:
@@ -600,7 +719,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         )
     notes = (f'<section class="table-note"><h2>{"说明" if language == "zh" else "Note"}</h2>{table_notes_markup}</section>'
              if table_notes else '')
-    checks = f"""  <details class="equation-disclaimer">
+    checks = f"""  <details class="equation-disclaimer" id="equation-disclaimer">
     <summary>{escape(equation_disclaimer_title)}</summary>
     <p>{escape(equation_disclaimer_intro)}</p>
     <ul>{equation_markup}</ul>
@@ -823,6 +942,14 @@ def get_public_statement_page(
     else:
         empty_state = ""
         rows, notes, checks = _statement_content(items, dates, statement, stock_code, stock_name, language, default_amount_unit)
+    equation_popup = "" if is_ratio or not items else f'''<dialog class="equation-popup" id="equation-popup" aria-labelledby="equation-popup-title">
+    <div class="equation-popup-heading">
+      <div><h2 id="equation-popup-title"></h2><p id="equation-popup-period"></p></div>
+      <button type="button" class="equation-popup-close" aria-label="{"关闭" if language == "zh" else "Close"}">×</button>
+    </div>
+    <p class="equation-popup-status" id="equation-popup-status" role="status"></p>
+    <ul id="equation-popup-list"></ul>
+  </dialog>'''
     period_caption_labels = (
         {"03": "一季报", "06": "半年报", "09": "三季报", "12": "年报"}
         if language == "zh" else
@@ -926,7 +1053,7 @@ def get_public_statement_page(
       <div id="trend-modal-chart-host"></div>
     </div>
   </div>
-  {checks}
+  {equation_popup}
 </main>
 {_public_data_disclaimer(language)}
 <script>
@@ -938,6 +1065,95 @@ def get_public_statement_page(
   const itemRows = document.querySelectorAll('[data-item-id]');
   const itemToggles = document.querySelectorAll('[data-item-toggle]');
   const hierarchyToggleAll = document.querySelector('[data-hierarchy-toggle-all]');
+  const equationPopup = document.getElementById('equation-popup');
+  if (equationPopup) {{
+    const equationPopupTitle = document.getElementById('equation-popup-title');
+    const equationPopupPeriod = document.getElementById('equation-popup-period');
+    const equationPopupStatus = document.getElementById('equation-popup-status');
+    const equationPopupList = document.getElementById('equation-popup-list');
+    const equationPopupClose = equationPopup.querySelector('.equation-popup-close');
+    const equationStockName = {json.dumps(stock_name, ensure_ascii=False).replace("<", "\\u003c")};
+    const equationPeriodLabels = {json.dumps(period_caption_labels, ensure_ascii=False)};
+    function equationPeriodTitle(reportingDate) {{
+      const [year, month] = reportingDate.split('-');
+      const label = equationPeriodLabels[month];
+      if (!label) return reportingDate;
+      return '{language}' === 'zh' ? `${{year}}年${{label}}` : `${{label}} ${{year}}`;
+    }}
+    let equationRequestId = 0;
+    equationPopupClose.addEventListener('click', () => equationPopup.close());
+    equationPopup.addEventListener('click', (event) => {{
+      if (event.target !== equationPopup) return;
+      const bounds = equationPopup.getBoundingClientRect();
+      const clickedOutsideDialog = event.clientX < bounds.left || event.clientX > bounds.right
+        || event.clientY < bounds.top || event.clientY > bounds.bottom;
+      if (clickedOutsideDialog) equationPopup.close();
+    }});
+    document.querySelectorAll('thead th[data-reporting-date]').forEach((header) => {{
+      header.tabIndex = 0;
+      header.setAttribute('aria-haspopup', 'dialog');
+      header.setAttribute('aria-controls', 'equation-popup');
+      const revealEquations = async () => {{
+        const reportingDate = header.dataset.reportingDate;
+        if (!reportingDate) return;
+        const currentRequest = ++equationRequestId;
+        equationPopupTitle.textContent = '{language}' === 'zh'
+          ? `数据校验(${{equationStockName}}${{equationPeriodTitle(reportingDate)}})`
+          : `${{equationStockName}} ${{equationPeriodTitle(reportingDate)}} Number validation`;
+        equationPopupPeriod.textContent = '';
+        equationPopupStatus.textContent = {json.dumps("正在加载校验关系…" if language == "zh" else "Loading subtotal validations…", ensure_ascii=False)};
+        equationPopupList.replaceChildren();
+        if (!equationPopup.open) equationPopup.showModal();
+        try {{
+          const params = new URLSearchParams({{ reporting_date: reportingDate, lang: '{language}' }});
+          const response = await fetch(`/api/statement-equations/{stock_code}/{statement_slug}?${{params.toString()}}`, {{
+            headers: {{ Accept: 'application/json' }},
+          }});
+          if (!response.ok) throw new Error();
+          const payload = await response.json();
+          if (currentRequest !== equationRequestId) return;
+          equationPopupPeriod.textContent = `${{{json.dumps("单位" if language == "zh" else "Unit", ensure_ascii=False)}}}: ${{payload.amount_unit || ''}}`;
+          const equations = Array.isArray(payload.equations) ? payload.equations : [];
+          for (const equation of equations) {{
+            const row = document.createElement('li');
+            const label = document.createElement('strong');
+            const formula = document.createElement('code');
+            label.textContent = equation.label;
+            const equationText = equation.formula;
+            const numberPattern = /[+-]?\\d[\\d,]*(?:\\.\\d+)?/g;
+            let textOffset = 0;
+            for (const match of equationText.matchAll(numberPattern)) {{
+              formula.append(document.createTextNode(equationText.slice(textOffset, match.index)));
+              const number = document.createElement('strong');
+              number.className = 'equation-number';
+              number.textContent = match[0];
+              formula.append(number);
+              textOffset = match.index + match[0].length;
+            }}
+            formula.append(document.createTextNode(equationText.slice(textOffset)));
+            const result = document.createElement('span');
+            result.className = equation.passed ? 'equation-result equation-passed' : 'equation-result equation-failed';
+            result.textContent = equation.passed
+              ? {json.dumps("通过" if language == "zh" else "PASS", ensure_ascii=False)}
+              : {json.dumps("未通过" if language == "zh" else "FAIL", ensure_ascii=False)};
+            const tolerance = document.createElement('small');
+            tolerance.textContent = {json.dumps("差额" if language == "zh" else "Difference", ensure_ascii=False)} + `: ${{equation.difference ?? '—'}} · ` + {json.dumps("容差" if language == "zh" else "Tolerance", ensure_ascii=False)} + `: ${{equation.tolerance ?? '—'}}`;
+            row.append(label, formula, result, tolerance);
+            equationPopupList.append(row);
+          }}
+          equationPopupStatus.textContent = equations.length ? '' : {json.dumps("该报告期暂无可显示的计算关系。" if language == "zh" else "No equations are available for this reporting period.", ensure_ascii=False)};
+        }} catch (_) {{
+          if (currentRequest === equationRequestId) equationPopupStatus.textContent = {json.dumps("计算关系加载失败，请重试。" if language == "zh" else "Unable to load equations. Please try again.", ensure_ascii=False)};
+        }}
+      }};
+      header.addEventListener('click', revealEquations);
+      header.addEventListener('keydown', (event) => {{
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        revealEquations();
+      }});
+    }});
+  }}
   const expandAllLabel = {json.dumps("全部展开" if language == "zh" else "Expand all", ensure_ascii=False)};
   const collapseAllLabel = {json.dumps("全部收起" if language == "zh" else "Collapse all", ensure_ascii=False)};
   const amountUnitPreferenceKey = 'easy10k.amountUnit';

@@ -4,7 +4,7 @@
 0|其中：客户资金存款|Skip
 0|其中：客户存款|Skip
 0|其中：客户备付金|Skip
-99000001|其中：数据资源|Includes: Data Resources
+0|其中：数据资源|Includes: Data Resources
 
 11|资产|Assets
 	1101|流动资产|Current Assets
@@ -371,16 +371,11 @@
 	4203|非银行业务利息支出|Non-banking Interest Expense
 	4205|保险业务手续费及佣金支出|Insurance Fee and Commission Expense
 	4201|其他业务成本|Other Business Costs
-	42|营业支出合计|Total Operating Expenses
-	51|2022年度三、营业利润|Operating Profit
-	55|所得税|Income Tax
-	57|其他综合收益合计|Total Other Comprehensive Income
+
 	5703|归属于少数股东的其他综合收益的税后净额|Other Comprehensive Income Attributable to Non-controlling Interests, Net of Tax
-	57010303|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动|Fair Value Changes in FVOCI Debt Instruments
 	57010307|以公允价值计量且其变动计入其他综合收益的债务工具信用减值准备|Credit Impairment of FVOCI Debt Instruments
 	57010325|可转损益的保险合同金融变动|Reclassifiable Insurance Contract Finance Changes
 	57010327|可转损益的分出再保险合同金融变动|Reclassifiable Reinsurance Contract Finance Changes
-	57010111|不能转损益的保险合同金融变动|Non-reclassifiable Insurance Contract Finance Changes
 
 43|其他收益|Other Income
 44|投资收益|Investment Income
@@ -498,7 +493,7 @@
 			57010105|其他权益工具投资公允价值变动|Changes in Fair Value of Investments in Other Equity Instruments
 			57010105|以公允价值计量且其变动计入其他综合收益的其他权益工具投资公允价值变动|Changes in Fair Value of Other Equity Instrument Investments Measured at Fair Value through Other Comprehensive Income
 			57010105|指定为以公允价值计量且其变动计入其他综合收益的权益工具投资公允价值变动|Changes in Fair Value of Designated Equity Investments Measured at Fair Value through Other Comprehensive Income
-		57010105|指定以公允价值计量且其变动计入其他综合收益的权益工具投资公允价值变动|Changes in Fair Value of Designated Equity Investments Measured at Fair Value through Other Comprehensive Income
+			57010105|指定以公允价值计量且其变动计入其他综合收益的权益工具投资公允价值变动|Changes in Fair Value of Designated Equity Investments Measured at Fair Value through Other Comprehensive Income
 			57010105|其他权益工具公允价值变动|Changes in Fair Value of Investments in Other Equity Instruments
 			57010105|以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动|Changes in Fair Value of Equity Instruments Measured at Fair Value through Other Comprehensive Income
 			57010105|以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动损益|Changes in Fair Value Gains/Losses of Financial Assets Measured at Fair Value through Other Comprehensive Income
@@ -506,6 +501,7 @@
 			57010109|所得税影响|Income Tax Effect
 			57010109|所得税|Income Tax Effect
 			57010111|影子会计调整|Shadow Accounting Adjustment, Non-reclassifiable
+			57010111|不能转损益的保险合同金融变动|Non-reclassifiable Insurance Contract Finance Changes
 			57010199|其他|Other
 		570103|将重分类进损益的其他综合收益|Other Comprehensive Income That May Be Reclassified to Profit or Loss
 		570103|将重分类进损益的其他综合损失|Other Comprehensive Income That May Be Reclassified to Profit or Loss
@@ -522,10 +518,11 @@
 			57010303|其他债权投资公允价值变动|Changes in Fair Value of Other Debt Investments
 			57010303|以公允价值计量且其变动计入其他综合收益的债务工具投资公允价值变动|Changes in Fair Value of Debt Investments Measured at Fair Value through Other Comprehensive Income
 			57010303|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动|Changes in Fair Value of Debt Instruments Measured at Fair Value through Other Comprehensive Income
+			57010303|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动|Fair Value Changes in FVOCI Debt Instruments
 			57010323|可供出售金融资产公允价值变动损益|Changes in Fair Value Gains/Losses of Available-for-sale Financial Assets
 			57010323|可供出售的证券|Available-for-sale Securities OCI Change
 			57010303|可供出售金融资产公允价值变动|Changes in Fair Value Gains/Losses of Available-for-sale Financial Assets
-		57010303|可供出售金融资产变动|Changes in Fair Value of Available-for-sale Financial Assets
+			57010303|可供出售金融资产变动|Changes in Fair Value of Available-for-sale Financial Assets
 			57010305|金融资产重分类计入其他综合收益的金额|Amounts Recognized in Other Comprehensive Income on Reclassification of Financial Assets
 			57010305|持有至到期投资重分类为可供出售金融资产损益|Gains/Losses on Reclassification of Held-to-maturity Investments to Available-for-sale Financial Assets
 			57010306|应收款项融资公允价值变动|Changes in Fair Value of Receivables Financing

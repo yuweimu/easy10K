@@ -551,6 +551,30 @@ class LineItemStorage:
                            + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 
+    def get_statement_equation_report(self, statement: str, stock_code: str,
+                                      reporting_date: str) -> dict | None:
+        """Return the saved digestion checks for one stock's statement and period."""
+        if statement == "balance_sheet":
+            report_field = "bs_digestion_report"
+        elif statement in STATEMENT_DIGESTION:
+            _queued, _success, _failure, report_field, _table = STATEMENT_DIGESTION[statement]
+        else:
+            raise ValueError("Unsupported statement")
+        with self._connect().cursor() as cursor:
+            cursor.execute(
+                f"SELECT pdf_hash, {report_field} FROM report_digestion "
+                "WHERE stock_code = %s AND reporting_date = %s AND digestion_stage = %s "
+                "ORDER BY updated_at DESC, pdf_hash LIMIT 1",
+                (stock_code, reporting_date, "CashFlowOK"),
+            )
+            row = cursor.fetchone()
+        if row is None:
+            return None
+        payload = row[1]
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+        return {"pdf_hash": row[0], "report": payload or {}}
+
     def store_statement_digestion(self, statement: str, row: dict, report: dict, *, allow_any_stage=False, ex: bool = False) -> None:
         """Commit one statement's items, validation JSON, and processing stage atomically."""
         if statement not in STATEMENT_DIGESTION:

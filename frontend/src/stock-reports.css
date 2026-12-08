@@ -81,7 +81,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .date-chips span.stage-balance-err { background: #fff5dc; color: #8a5a00; }
 .date-chips span.stage-income-err { background: #fff0ee; color: #b42318; }
 .date-chips span.stage-cash-flow-err { background: #eaf3ff; color: #245c91; }
-.date-chips span.stage-cash-flow-ok { background: #e8f5e9; color: #28743b; }
+.date-chips span.stage-cash-flow-ok { background: #e8f5e9; color: #4bbc68; }
 .date-chips span.stage-extract-err { background: #dc2626; color: #fff; }
 .date-chips span.stage-audit-err { background: #f27373; color: #fff; }
 .reports-table-wrap { overflow-x: auto; }
