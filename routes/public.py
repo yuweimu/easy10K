@@ -481,11 +481,54 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
                         gross_margin_values[date] = f"{Decimal(str(gross_profit)) / Decimal(str(revenue)) * 100:.4f}"
                 except (InvalidOperation, TypeError, ValueError):
                     continue
-        cells = "".join(
-            f"<td class=\"amount-column\" data-reporting-date=\"{escape(date, quote=True)}\" data-amount=\"{escape(str(latest_items.get((date, item_id), {}).get('amount') if latest_items.get((date, item_id), {}).get('amount') is not None else ''), quote=True)}\" data-per-share=\"{'true' if per_share else 'false'}\" data-zero-display=\"{'blank' if is_income_statement_blank_item else ''}\" data-gross-margin=\"{gross_margin_values.get(date, '')}\">"
-            f"{' ' if is_income_statement_blank_item else amount_text(latest_items.get((date, item_id), {}).get('amount'), per_share=per_share)}</td>"
-            for date in dates
-        )
+        def reported_amount(date: str) -> object:
+            return latest_items.get((date, item_id), {}).get("amount")
+
+        def standalone_amount(date: str, previous_date: str | None) -> str:
+            current = reported_amount(date)
+            previous = reported_amount(previous_date) if previous_date else None
+            if current is None or str(current).strip() == "":
+                return ""
+            if previous is None or str(previous).strip() == "":
+                return ""
+            try:
+                return str(Decimal(str(current)) - Decimal(str(previous)))
+            except (InvalidOperation, TypeError, ValueError):
+                return ""
+
+        cells_list = []
+        for date in dates:
+            raw_amount = reported_amount(date)
+            month = date[5:7]
+            year = date[:4]
+            quarter_previous = {
+                "06": f"{year}-03-31",
+                "09": f"{year}-06-30",
+                "12": f"{year}-09-30",
+            }.get(month)
+            half_year_previous = f"{year}-06-30" if month == "12" else None
+            quarterly_amount = (
+                standalone_amount(date, quarter_previous)
+                if statement in {"income_statement", "cash_flow_statement"} and quarter_previous
+                else "" if raw_amount is None else str(raw_amount)
+            )
+            half_year_amount = (
+                standalone_amount(date, half_year_previous)
+                if statement in {"income_statement", "cash_flow_statement"} and half_year_previous
+                else "" if raw_amount is None else str(raw_amount)
+            )
+            cells_list.append(
+                f"<td class=\"amount-column\" data-reporting-date=\"{escape(date, quote=True)}\" "
+                f"data-amount=\"{escape('' if raw_amount is None else str(raw_amount), quote=True)}\" "
+                f"data-reported-amount=\"{escape('' if raw_amount is None else str(raw_amount), quote=True)}\" "
+                f"data-quarterly-amount=\"{escape(quarterly_amount, quote=True)}\" "
+                f"data-half-year-amount=\"{escape(half_year_amount, quote=True)}\" "
+                f"data-per-share=\"{'true' if per_share else 'false'}\" "
+                f"data-zero-display=\"{'blank' if is_income_statement_blank_item else ''}\" "
+                f"data-gross-margin=\"{gross_margin_values.get(date, '')}\">"
+                f"{' ' if is_income_statement_blank_item else amount_text(raw_amount, per_share=per_share)}</td>"
+            )
+        cells = "".join(cells_list)
         is_other_profit_loss_group = item_id == OTHER_PROFIT_LOSS_GROUP_ID
         is_other_profit_loss_detail = item_id in other_profit_loss_detail_ids
         initially_collapsed = (
@@ -982,7 +1025,10 @@ def get_public_statement_page(
         ("06-30", "半年报", "Semiannual"),
         ("03-31", "一季报", "Q1"),
         ("09-30", "三季报", "Q3"),
-    )
+    ) + (() if statement not in {"income_statement", "cash_flow_statement"} else (
+        ("quarterly", "每季度", "Quarterly"),
+        ("half-year", "每半年", "Half-year"),
+    ))
     statement_tabs_label = "财务报表" if language == "zh" else "Financial statements"
     period_filters_label = "报告期筛选" if language == "zh" else "Reporting period filter"
     statement_tab_links = "".join(
@@ -1064,6 +1110,9 @@ def get_public_statement_page(
   const decimalsToggle = document.getElementById('show-decimals');
   const periodButtons = document.querySelectorAll('.period-filters button');
   let activePeriodEnding = '';
+  const standaloneFlowPeriods = {str(statement in {'income_statement', 'cash_flow_statement'}).lower()};
+  const dateHeaders = Array.from(document.querySelectorAll('thead th[data-reporting-date]'));
+  dateHeaders.forEach((header) => {{ header.dataset.originalLabel = header.textContent; }});
   const itemRows = document.querySelectorAll('[data-item-id]');
   const itemToggles = document.querySelectorAll('[data-item-toggle]');
   const hierarchyToggleAll = document.querySelector('[data-hierarchy-toggle-all]');
@@ -1213,9 +1262,32 @@ def get_public_statement_page(
   }}
   function renderPeriods(ending) {{
     activePeriodEnding = ending;
-    document.querySelectorAll('[data-reporting-date]').forEach((cell) => {{
+    const syntheticMode = ending === 'quarterly' || ending === 'half-year';
+    document.querySelectorAll('td.amount-column').forEach((cell) => {{
+      if (syntheticMode && standaloneFlowPeriods) {{
+        cell.dataset.amount = ending === 'quarterly'
+          ? cell.dataset.quarterlyAmount : cell.dataset.halfYearAmount;
+      }} else {{
+        cell.dataset.amount = cell.dataset.reportedAmount ?? '';
+      }}
+    }});
+    const visibleMonths = ending === 'quarterly' ? ['03', '06', '09', '12']
+      : ending === 'half-year' ? ['06', '12'] : null;
+    document.querySelectorAll('col.amount-column, thead th[data-reporting-date], td.amount-column').forEach((cell) => {{
       const date = cell.dataset.reportingDate;
-      cell.hidden = Boolean(ending) && !date.endsWith(ending);
+      if (!date) return;
+      const month = date.slice(5, 7);
+      cell.hidden = syntheticMode
+        ? !visibleMonths.includes(month)
+        : Boolean(ending) && !date.endsWith(ending);
+      if (cell.matches('thead th')) {{
+        const year = date.slice(0, 4);
+        const q = {{'03': 'Q1', '06': 'Q2', '09': 'Q3', '12': 'Q4'}}[month];
+        const h = month === '06' ? 'H1' : 'H2';
+        cell.textContent = syntheticMode
+          ? ('{language}' === 'zh' ? `${{year}}年${{ending === 'quarterly' ? q : h}}` : `${{year}} ${{ending === 'quarterly' ? q : h}}`)
+          : cell.dataset.originalLabel;
+      }}
     }});
     renderItemHierarchy();
     periodButtons.forEach((button) => {{

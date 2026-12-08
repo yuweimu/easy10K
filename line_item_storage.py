@@ -189,9 +189,15 @@ class LineItemStorage:
         if self._schema_ready:
             return
         connection = self._connect()
-        with connection.cursor() as cursor:
-            cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
-        connection.commit()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+            connection.commit()
+        except Exception:
+            # PostgreSQL marks the transaction failed after any schema error;
+            # roll it back before the caller continues or retries the next PDF.
+            connection.rollback()
+            raise
         self._schema_ready = True
         self._report_digestion_ready = True
 

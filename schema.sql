@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS report_digestion (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- CREATE TABLE's inline CHECK gets this same generated name on a fresh
+-- database. Drop it first so the explicit constraint below is safe both on
+-- fresh databases and when this schema is reapplied for migrations.
+ALTER TABLE report_digestion
+    DROP CONSTRAINT IF EXISTS report_digestion_digestion_stage_check;
+
 ALTER TABLE report_digestion
     ADD CONSTRAINT report_digestion_digestion_stage_check CHECK (digestion_stage IN (
         'FileOK', 'FileErr', 'DuplicateDate',
