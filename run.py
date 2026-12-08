@@ -34,13 +34,11 @@ DEFAULT_AI_EXTRACT_DIR = PROJECT_DIR / "reports" / "ai-extract"
 MANUAL_EXTRACTION_CUTOFF = date(2025, 11, 30)
 MANUAL_EXTRACTION_SKILL = Path(".agents/skills/manual-consolidated-statement-extraction/SKILL.md")
 MANUAL_EXTRACTION_REQUEST_DIR = DEFAULT_AI_EXTRACT_DIR / "manual-extraction-requests"
-TERMINAL_STAGES = {"CashFlowOK", "ExCashFlowOK", "FileErr", "DuplicateDate"}
+TERMINAL_STAGES = {"CashFlowOK", "FileErr", "DuplicateDate"}
 REPORT_STAGES = (
     "FileOK", "FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
     "Deprecated", "DuplicateDate", "BalanceOK", "BalanceErr", "IncomeOK",
-    "IncomeErr", "CashFlowOK", "CashFlowErr", "ExExtractOK", "ExExtractErr",
-    "ExAuditOK", "ExAuditErr", "ExBalanceOK", "ExBalanceErr", "ExIncomeOK",
-    "ExIncomeErr", "ExCashFlowOK", "ExCashFlowErr",
+    "IncomeErr", "CashFlowOK", "CashFlowErr",
 )
 
 
@@ -279,7 +277,7 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
                     )
             continue
 
-        if stage in {"AuditOK", "ManualPass", "BalanceErr"}:
+        if stage in {"AuditOK", "BalanceErr"}:
             print(f"{pdf_hash}: digesting balance sheet", flush=True)
             _release_storage_connection(storage)
             return_code = _run_report_digest(digest_bs, report)
@@ -354,7 +352,7 @@ def _print_stage_summary(stock_code: str, rows: list[dict]) -> None:
     print(f"{bold_purple}  Total non-deprecated files: {len(rows)}{reset}", flush=True)
     for stage in REPORT_STAGES:
         count = counts.get(stage, 0)
-        color = red if stage.endswith("Err") and count else green if stage in {"CashFlowOK", "ExCashFlowOK"} else ""
+        color = red if stage.endswith("Err") and count else green if stage == "CashFlowOK" else ""
         suffix = reset if color else ""
         print(f"{color}  {stage}: {count}{suffix}", flush=True)
 

@@ -12,42 +12,15 @@ import line_item_storage
 
 
 class LineItemStorageTests(unittest.TestCase):
-    def test_external_queue_reads_and_transitions(self):
-        with LineItemStorage("postgresql://test") as storage:
-            storage._report_digestion_ready = True
-            self.cursor.fetchall.return_value = [("hash", "report.pdf", "{}", "600398", "2020-12-31", "bs", "is", "cf")]
-            result = storage.get_extracted_reports(ex=True)
-            self.assertEqual(result[0]["balance_sheet_ex"], "bs")
-            self.assertIn("extraction_report_ex", self.cursor.execute.call_args.args[0])
-            self.assertEqual(self.cursor.execute.call_args.args[1], ("ExExtractOK",))
-            storage.store_extraction_audit("hash", [], {}, ex=True)
-            self.assertEqual(self.cursor.execute.call_args.args[1][1], "ExAuditOK")
-            self.cursor.fetchall.return_value = [("hash", "bs", "600398", "2020-12-31", "created")]
-            self.assertEqual(storage.get_audit_pass_reports(ex=True)[0]["balance_sheet"], "bs")
-            self.assertIn("balance_sheet_ex AS balance_sheet", self.cursor.execute.call_args.args[0])
-            self.assertEqual(self.cursor.execute.call_args.args[1], ("ExAuditOK",))
-            self.cursor.fetchone.return_value = ("ExAuditOK",)
-            storage.store_line_item_digestion({"pdf_hash": "hash"}, {"passed": False, "issues": []}, ex=True)
-            self.assertEqual(self.cursor.execute.call_args.args[1][1], "ExBalanceErr")
-            for statement, queued, success in (("income_statement", "ExBalanceOK", "ExIncomeOK"),
-                                               ("cash_flow_statement", "ExIncomeOK", "ExCashFlowOK")):
-                self.cursor.fetchall.return_value = [("hash", "markdown", "600398", "2020-12-31", "created")]
-                self.assertEqual(storage.get_statement_reports(statement, ex=True)[0][statement], "markdown")
-                self.assertIn(f"{statement}_ex AS {statement}", self.cursor.execute.call_args.args[0])
-                self.assertEqual(self.cursor.execute.call_args.args[1], (queued,))
-                self.cursor.fetchone.return_value = (queued,)
-                storage.store_statement_digestion(statement, {"pdf_hash": "hash"},
-                                                 {"passed": False, "issues": []}, ex=True)
-                self.assertEqual(self.cursor.execute.call_args.args[1][1],
-                                 "ExIncomeErr" if statement == "income_statement" else "ExCashFlowErr")
-
-    def test_schema_replaces_external_file_stages_with_cash_flow_stages(self):
+    def test_schema_removes_legacy_external_columns_and_stages(self):
         schema = Path(__file__).resolve().parents[1].joinpath("schema.sql").read_text(encoding="utf-8")
         constraint = schema.split("ADD CONSTRAINT report_digestion_digestion_stage_check", 1)[1].split("));", 1)[0]
-        self.assertNotIn("'ExFileOK'", constraint)
-        self.assertNotIn("'ExFileErr'", constraint)
-        self.assertIn("'ExCashFlowOK'", constraint)
-        self.assertIn("'ExCashFlowErr'", constraint)
+        for stage in ("ExExtractOK", "ExExtractErr", "ExAuditOK", "ExAuditErr", "ExBalanceOK", "ExBalanceErr",
+                      "ExIncomeOK", "ExIncomeErr", "ExCashFlowOK", "ExCashFlowErr"):
+            self.assertNotIn(f"'{stage}'", constraint)
+        self.assertIn("WHEN 'ExCashFlowOK' THEN 'CashFlowOK'", schema)
+        for column in ("extraction_report_ex", "balance_sheet_ex", "income_statement_ex", "cash_flow_statement_ex"):
+            self.assertIn(f"DROP COLUMN IF EXISTS {column}", schema)
 
     def test_normalizes_pdf_creation_date_with_utc_suffix(self):
         self.assertEqual(
@@ -235,7 +208,7 @@ class LineItemStorageTests(unittest.TestCase):
         count, rows = self.cursor.execute.call_args_list
         for query in (count.args[0], rows.args[0]):
             self.assertIn(
-                "WHERE digestion_stage NOT IN ('ManualPass', 'Deprecated', 'FileErr', 'ExtractErr', 'AuditErr', "
+                "WHERE digestion_stage NOT IN ('AuditOK', 'Deprecated', 'DuplicateDate', 'FileErr', 'ExtractErr', 'AuditErr', "
                 "'BalanceErr', 'IncomeErr', "
                 "'CashFlowErr', 'CashFlowOK')",
                 query,
@@ -323,7 +296,7 @@ class LineItemStorageTests(unittest.TestCase):
                              for call in self.cursor.execute.call_args_list))
 
     def test_line_item_digestion_leaves_reports_at_other_stages_unchanged(self):
-        self.cursor.fetchone.return_value = ("ManualPass",)
+        self.cursor.fetchone.return_value = ("Deprecated",)
         with LineItemStorage("postgresql://test") as storage:
             storage._report_digestion_ready = True
             with self.assertRaisesRegex(ValueError, "no longer at AuditOK"):
@@ -383,7 +356,7 @@ class LineItemStorageTests(unittest.TestCase):
     def test_explicit_hash_can_save_digestion_at_other_stages(self):
         row = {"pdf_hash": "hash", "stock_code": "600519", "reporting_date": "2025-12-31",
                "pdf_creation_date": "created"}
-        for current_stage in ("ManualPass", "Deprecated", "BalanceErr", "BalanceOK", "FileOK", "FileErr"):
+        for current_stage in ("AuditOK", "Deprecated", "BalanceErr", "BalanceOK", "FileOK", "FileErr"):
             for passed in (True, False):
                 with self.subTest(stage=current_stage, passed=passed):
                     self.cursor.fetchone.return_value = (current_stage,)
@@ -406,7 +379,7 @@ class LineItemStorageTests(unittest.TestCase):
 
     def test_get_report_digestion_stage_by_hash(self):
         with LineItemStorage("postgresql://test") as storage:
-            for stage in ("AuditOK", "AuditErr", "ManualPass", "ExtractOK", None):
+            for stage in ("AuditOK", "AuditErr", "ExtractOK", None):
                 self.cursor.fetchone.return_value = (stage,) if stage else None
                 self.assertEqual(storage.get_report_digestion_stage("hash"), stage)
                 self.cursor.execute.assert_called_with(
@@ -440,15 +413,14 @@ class LineItemStorageTests(unittest.TestCase):
             self.cursor.fetchone.return_value = None
             self.assertIsNone(storage.update_report_digestion_stage("missing", "FileOK"))
 
-    def test_manual_pass_and_no_statements_stages_are_persisted_and_allowed_by_schema(self):
-        for stage in ("ManualPass", "NoStatements"):
-            with self.subTest(stage=stage):
-                self.cursor.fetchone.return_value = ("hash", stage, "now")
-                with LineItemStorage("postgresql://test") as storage:
-                    result = storage.update_report_digestion_stage("hash", stage)
-                self.assertEqual(result["digestion_stage"], stage)
-                self.assertEqual(self.cursor.execute.call_args.args[1], (stage, "hash"))
-                self.assertIn(f"'{stage}'", self.cursor.execute.call_args_list[0].args[0])
+    def test_removed_manual_pass_stage_is_migrated_to_audit_ok(self):
+        schema = Path(__file__).resolve().parents[1].joinpath("schema.sql").read_text(encoding="utf-8")
+        self.assertIn("WHEN 'ManualPass' THEN 'AuditOK'", schema)
+        self.assertNotIn("'ManualPass'", schema.split("ADD CONSTRAINT report_digestion_digestion_stage_check", 1)[1])
+        with LineItemStorage("postgresql://test") as storage:
+            with self.assertRaises(ValueError):
+                storage.update_report_digestion_stage("hash", "ManualPass")
+        self.driver.connect.assert_not_called()
 
     def test_manual_stage_update_does_not_commit_on_write_failure(self):
         with LineItemStorage("postgresql://test") as storage:

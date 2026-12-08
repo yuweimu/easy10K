@@ -79,8 +79,6 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
     parser.add_argument("--retry", action="store_true", help=retry_help)
     parser.add_argument("--equation", action="store_true",
                         help="Print every evaluated accounting equation")
-    parser.add_argument("--ex", action="store_true",
-                        help="Digest externally extracted *_ex Markdown through Ex* stages")
     parser.add_argument("--absolute-tolerance", type=nonnegative_decimal,
                         default=absolute_tolerance)
     parser.add_argument("--relative-tolerance", type=nonnegative_decimal,
@@ -111,12 +109,10 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
         chart = LineItemChart()
         for row in rows:
             try:
-                print(f"{row['pdf_hash']}: Markdown source: "
-                      f"{markdown_source(row, external=args.ex)}", flush=True)
-                if not args.ex:
-                    exported = load_exported_markdown(row)
-                    if exported is not None:
-                        row = {**row, statement: exported[statement]}
+                print(f"{row['pdf_hash']}: Markdown source: {markdown_source(row)}", flush=True)
+                exported = load_exported_markdown(row)
+                if exported is not None:
+                    row = {**row, statement: exported[statement]}
                 result = check_report(
                     row, chart,
                     absolute_tolerance=args.absolute_tolerance,

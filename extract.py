@@ -59,6 +59,7 @@ STATEMENTS = {
     "中期合并现金流量表": "cash_flow_statement",
 }
 STATEMENT_FIELDS = tuple(dict.fromkeys(STATEMENTS.values()))
+PROJECT_DIR = Path(__file__).resolve().parent
 # This report's balance-sheet table date detector picks up the audit/sign-off
 # date (2017-03-16) instead of the reporting period (2016-12-31).
 REPORTING_DATE_OVERRIDES = {
@@ -1197,11 +1198,46 @@ def _load_reports(storage: LineItemStorage, pdf_hash: str | None,
                   stock_code: str | None, retry: bool = False) -> list[dict]:
     if pdf_hash:
         report = storage.get_report_by_hash(pdf_hash)
-        return [report] if report and (not stock_code or report.get("stock_code") == stock_code) else []
-    if retry:
-        return storage.get_reports_at_FileOK(stock_code=stock_code, retry=True)
-    return (storage.get_reports_at_FileOK(stock_code=stock_code)
-            if stock_code else storage.get_reports_at_FileOK())
+        reports = [report] if report and (not stock_code or report.get("stock_code") == stock_code) else []
+    elif retry:
+        reports = storage.get_reports_at_FileOK(stock_code=stock_code, retry=True)
+    else:
+        reports = (storage.get_reports_at_FileOK(stock_code=stock_code)
+                   if stock_code else storage.get_reports_at_FileOK())
+    return [_resolve_report_path(report) for report in reports]
+
+
+def _resolve_report_path(report: dict) -> dict:
+    """Resolve a stored PDF path, including the legacy CNINFO directory layout."""
+    path_value = report.get("local_path")
+    if not path_value:
+        return report
+    path = Path(path_value).expanduser()
+    if not path.is_absolute():
+        path = PROJECT_DIR / path
+    path = path.resolve()
+    if path.is_file():
+        return {**report, "local_path": str(path)}
+
+    parts = path.parts
+    reports_index = next((index for index in range(len(parts) - 2)
+                          if parts[index] == "reports"
+                          and parts[index + 1] == "cninfo"), None)
+    if reports_index is None:
+        return {**report, "local_path": str(path)}
+    stock_dir = parts[reports_index + 2]
+    if not re.fullmatch(r"\d{6}", stock_dir):
+        return {**report, "local_path": str(path)}
+    stock_code = str(report.get("stock_code") or stock_dir)
+    if stock_code != stock_dir or not re.fullmatch(r"\d{6}", stock_code):
+        return {**report, "local_path": str(path)}
+    mapped_parts = (parts[:reports_index]
+                    + ("reports", "download", stock_code[-2:], stock_code)
+                    + parts[reports_index + 3:])
+    mapped_path = Path(*mapped_parts).resolve()
+    if mapped_path.is_file():
+        return {**report, "local_path": str(mapped_path)}
+    return {**report, "local_path": str(path)}
 
 
 def _reports_root(reports: list[dict]) -> Path:

@@ -22,10 +22,8 @@ type Statement = "all" | "balance_sheet" | "income_statement" | "cash_flow_state
 type StatementItem = { reporting_date: string };
 const REPORT_STAGES = [
   "FileOK", "FileErr", "ExtractOK", "ExtractErr", "DuplicateDate",
-  "AuditOK", "AuditErr", "ManualPass", "Deprecated", "BalanceOK", "BalanceErr",
-  "IncomeOK", "IncomeErr", "ExExtractOK", "ExExtractErr", "ExAuditOK", "ExAuditErr",
-  "ExBalanceOK", "ExBalanceErr", "ExIncomeOK", "ExIncomeErr", "ExCashFlowOK",
-  "ExCashFlowErr", "CashFlowOK", "CashFlowErr",
+  "AuditOK", "AuditErr", "Deprecated", "BalanceOK", "BalanceErr",
+  "IncomeOK", "IncomeErr", "CashFlowOK", "CashFlowErr",
 ];
 const STATEMENT_ENDPOINTS: Record<Exclude<Statement, "all">, string> = {
   balance_sheet: "/api/balance_sheet_items",
@@ -44,7 +42,7 @@ const ERROR_STAGE_CHIP_CLASSES: Record<string, string> = {
   ExtractErr: "stage-extract-err",
   AuditErr: "stage-audit-err",
 };
-const CASH_FLOW_OK_STAGES = new Set(["CashFlowOK", "ExCashFlowOK"]);
+const CASH_FLOW_OK_STAGES = new Set(["CashFlowOK"]);
 
 const refresh = document.querySelector<HTMLButtonElement>("#refresh")!;
 const stockCodeInput = document.querySelector<HTMLInputElement>("#stock-code-input")!;
@@ -54,6 +52,7 @@ const stockCount = document.querySelector<HTMLElement>("#stock-count")!;
 const showDoneStocksToggle = document.querySelector<HTMLInputElement>("#show-done-stocks")!;
 const reportTotal = document.querySelector<HTMLElement>("#report-total")!;
 const selectedTitle = document.querySelector<HTMLElement>("#selected-stock-title")!;
+const selectedStatusEditor = document.querySelector<HTMLElement>("#selected-stock-status-editor")!;
 const selectedSummary = document.querySelector<HTMLElement>("#selected-summary")!;
 const reportDates = document.querySelector<HTMLElement>("#report-dates")!;
 const dateChips = document.querySelector<HTMLDivElement>("#date-chips")!;
@@ -100,26 +99,27 @@ function fullPath(path: string | null): string | null {
 
 function stageClass(stage: string): string {
   if (stage.endsWith("Err") || stage === "AuditErr") return "stage-error";
-  if (stage.endsWith("OK") || stage === "AuditOK" || stage === "ManualPass") return "stage-done";
+  if (stage.endsWith("OK") || stage === "AuditOK") return "stage-done";
   return "stage-pending";
 }
 
-function copyButton(value: string | null, label: string): HTMLButtonElement {
+function copyButton(value: string | null, label: string, compactLabel?: "F" | "H"): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "copy-button";
-  button.textContent = "Copy";
+  button.className = compactLabel ? "copy-button chip-copy-button" : "copy-button";
+  button.textContent = compactLabel || "Copy";
+  if (compactLabel) button.setAttribute("aria-label", `Copy ${label}`);
   button.title = value ? `${label}: ${value}` : `No ${label.toLowerCase()} available`;
   button.disabled = !value;
   button.addEventListener("click", async () => {
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
-      button.textContent = "Copied";
-      window.setTimeout(() => { button.textContent = "Copy"; }, 1500);
+      button.textContent = compactLabel ? `${compactLabel}✓` : "Copied";
+      window.setTimeout(() => { button.textContent = compactLabel || "Copy"; }, 1500);
     } catch {
-      button.textContent = "Copy failed";
-      window.setTimeout(() => { button.textContent = "Copy"; }, 1500);
+      button.textContent = compactLabel ? `${compactLabel}!` : "Copy failed";
+      window.setTimeout(() => { button.textContent = compactLabel || "Copy"; }, 1500);
     }
   });
   return button;
@@ -137,6 +137,69 @@ function quarterEndsFrom(start: string, end: string): string[] {
     }
   }
   return dates;
+}
+
+function createEnrollmentEditor(stock: Stock, selected = false): HTMLDivElement {
+  const editor = document.createElement("div");
+  editor.className = selected ? "enrollment-editor selected-stock-status-editor" : "enrollment-editor";
+  if (selected) {
+    const label = document.createElement("span");
+    label.className = "selected-stock-status-label";
+    label.textContent = "Status:";
+    editor.append(label);
+  }
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", `Status for ${stock.stock_code}`);
+  const currentEnrollment = stock.enrollment || "Pending";
+  for (const status of ["Pending", "InProgress", "Error", "Done"]) {
+    select.add(new Option(status, status));
+  }
+  select.value = currentEnrollment;
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "enrollment-save";
+  save.textContent = "Save";
+  save.disabled = true;
+  const feedback = document.createElement("small");
+  feedback.className = "enrollment-feedback";
+  feedback.setAttribute("role", "status");
+  select.addEventListener("change", () => {
+    save.disabled = select.value === (stock.enrollment || "Pending");
+    feedback.textContent = "";
+  });
+  save.addEventListener("click", async () => {
+    select.disabled = save.disabled = true;
+    feedback.textContent = "Saving…";
+    try {
+      const response = await fetch(`/api/stock-metadata/${encodeURIComponent(stock.stock_code)}/enrollment`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enrollment: select.value }),
+      });
+      if (!response.ok) throw new Error(`Unable to save status (HTTP ${response.status}).`);
+      const updated: Pick<Stock, "enrollment" | "stock_name"> = await response.json();
+      stock.enrollment = updated.enrollment;
+      stock.stock_name = updated.stock_name;
+      if (selectedCode === stock.stock_code) {
+        selectedTitle.textContent = `${stock.stock_code} · ${stock.stock_name || "Unnamed"}`;
+        renderSelectedStatusEditor();
+      }
+      renderStocks();
+    } catch (reason) {
+      feedback.textContent = reason instanceof Error ? reason.message : "Unable to save status.";
+    } finally {
+      select.disabled = false;
+      save.disabled = select.value === (stock.enrollment || "Pending");
+    }
+  });
+  editor.append(select, save, feedback);
+  return editor;
+}
+
+function renderSelectedStatusEditor(): void {
+  selectedStatusEditor.replaceChildren();
+  const activeStock = stocks.find(stock => stock.stock_code === selectedCode);
+  if (activeStock) selectedStatusEditor.append(createEnrollmentEditor(activeStock, true));
 }
 
 function renderStocks(): void {
@@ -170,49 +233,7 @@ function renderStocks(): void {
     });
     button.append(label);
 
-    const editor = document.createElement("div");
-    editor.className = "enrollment-editor";
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", `Status for ${stock.stock_code}`);
-    const currentEnrollment = stock.enrollment || "Pending";
-    for (const status of ["Pending", "InProgress", "Error", "Done"]) {
-      select.add(new Option(status, status));
-    }
-    select.value = currentEnrollment;
-    const save = document.createElement("button");
-    save.type = "button";
-    save.className = "enrollment-save";
-    save.textContent = "Save";
-    save.disabled = true;
-    const feedback = document.createElement("small");
-    feedback.className = "enrollment-feedback";
-    feedback.setAttribute("role", "status");
-    select.addEventListener("change", () => {
-      save.disabled = select.value === currentEnrollment;
-      feedback.textContent = "";
-    });
-    save.addEventListener("click", async () => {
-      select.disabled = save.disabled = true;
-      feedback.textContent = "Saving…";
-      try {
-        const response = await fetch(`/api/stock-metadata/${encodeURIComponent(stock.stock_code)}/enrollment`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enrollment: select.value }),
-        });
-        if (!response.ok) throw new Error(`Unable to save status (HTTP ${response.status}).`);
-        const updated: Pick<Stock, "enrollment" | "stock_name"> = await response.json();
-        stock.enrollment = updated.enrollment;
-        stock.stock_name = updated.stock_name;
-        renderStocks();
-      } catch (reason) {
-        feedback.textContent = reason instanceof Error ? reason.message : "Unable to save status.";
-      } finally {
-        select.disabled = false;
-        save.disabled = select.value === (stock.enrollment || "Pending");
-      }
-    });
-    editor.append(select, save, feedback);
+    const editor = createEnrollmentEditor(stock);
     item.append(button, editor);
     stocksElement.append(item);
   }
@@ -324,11 +345,13 @@ function renderReports(reports: Report[]): void {
     const reportsForDate = reports.filter(report => report.reporting_date === date);
     const deprecatedOnly = reportsForDate.length > 0
       && reportsForDate.every(report => report.digestion_stage === "Deprecated");
+    const hasNonCashFlowOkReport = reportsForDate.some(report =>
+      report.digestion_stage !== "Deprecated" && !CASH_FLOW_OK_STAGES.has(report.digestion_stage));
     const hasCashFlowOk = reportsForDate.some(report => report.digestion_stage === "CashFlowOK");
     const chip = document.createElement("span");
     const missing = !actualDates.has(date);
     const stages = [...new Set(reportsForDate
-      .filter(report => report.digestion_stage !== "Deprecated" && !["CashFlowOK", "ExCashFlowOK"].includes(report.digestion_stage))
+      .filter(report => report.digestion_stage !== "Deprecated" && report.digestion_stage !== "CashFlowOK")
       .map(report => report.digestion_stage))];
     chip.textContent = missing
       ? `${date} · Missing`
@@ -345,6 +368,16 @@ function renderReports(reports: Report[]): void {
       ? `${date} has no enrolled report`
       : deprecatedOnly ? `${date} has only deprecated reports`
       : stages.length ? `${date}: ${stages.join(", ")}` : `${date} has a completed cash-flow report`;
+    if (missing || deprecatedOnly || hasNonCashFlowOkReport) {
+      const reportForCopy = reportsForDate.find(report =>
+        report.digestion_stage !== "Deprecated" && !CASH_FLOW_OK_STAGES.has(report.digestion_stage),
+      ) || reportsForDate[0];
+      const filePath = fullPath(reportForCopy?.local_path || null);
+      chip.append(
+        copyButton(filePath, "full file path", "F"),
+        copyButton(reportForCopy?.pdf_hash || null, "full hash", "H"),
+      );
+    }
     dateChips.append(chip);
   }
   reportDates.hidden = dateChips.childElementCount === 0;
@@ -505,6 +538,7 @@ async function selectStock(stockCode: string): Promise<void> {
   renderStocks();
   const stock = stocks.find(item => item.stock_code === stockCode);
   selectedTitle.textContent = stock ? `${stock.stock_code} · ${stock.stock_name || "Unnamed"}` : stockCode;
+  renderSelectedStatusEditor();
   selectedSummary.textContent = "Loading…";
   rows.replaceChildren();
   reportDates.hidden = true;

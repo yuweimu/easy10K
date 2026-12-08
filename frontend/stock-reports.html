@@ -42,16 +42,18 @@
             <p class="eyebrow">Report list</p>
             <h2 id="selected-stock-title">Select a stock</h2>
           </div>
+          <div id="selected-stock-status-editor" class="selected-stock-status-editor"></div>
           <div id="selected-summary" class="selected-summary"></div>
         </div>
         <div id="error" class="error-message" role="alert" hidden></div>
-        <div id="statement-counts" class="statement-counts" aria-label="Report counts by statement">
-          <span>All Reports <strong class="tab-count" data-count-for="all">—</strong></span>
-          <span class="count-extract-err">ExtractErr <strong class="tab-count" data-count-for="extract_err">—</strong></span>
-          <span class="count-audit-err">AuditErr <strong class="tab-count" data-count-for="audit_err">—</strong></span>
-          <span class="count-balance-err">Balance Sheet <strong class="tab-count" data-count-for="balance_sheet">—</strong></span>
-          <span class="count-income-err">Income Statement <strong class="tab-count" data-count-for="income_statement">—</strong></span>
-          <span class="count-cash-flow-err">Cash Flow Statement <strong class="tab-count" data-count-for="cash_flow_statement">—</strong></span>
+        <div id="statement-counts" class="statement-counts" aria-label="Errors by category">
+          <strong class="statement-counts-heading">Errors:</strong>
+          <span>Total: <strong class="tab-count" data-count-for="all">—</strong></span>
+          <span class="count-extract-err">ExtractErr: <strong class="tab-count" data-count-for="extract_err">—</strong></span>
+          <span class="count-audit-err">AuditErr: <strong class="tab-count" data-count-for="audit_err">—</strong></span>
+          <span class="count-balance-err">BalanceErr: <strong class="tab-count" data-count-for="balance_sheet">—</strong></span>
+          <span class="count-income-err">IncomeErr: <strong class="tab-count" data-count-for="income_statement">—</strong></span>
+          <span class="count-cash-flow-err">CashFlowErr: <strong class="tab-count" data-count-for="cash_flow_statement">—</strong></span>
         </div>
         <div id="report-dates" class="report-dates" hidden>
           <h3>Reporting dates (earliest through 2026-09-30)</h3>

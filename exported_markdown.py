@@ -80,8 +80,8 @@ def has_exported_markdown(report: dict) -> bool:
     return bool(paths and all(path.is_file() for path in paths.values()))
 
 
-def markdown_source(report: dict, *, external: bool = False) -> str:
-    """Describe the Markdown source used by a standard or external pipeline run."""
-    if not external and has_exported_markdown(report):
+def markdown_source(report: dict) -> str:
+    """Describe whether the pipeline uses manual exports or stored extraction data."""
+    if has_exported_markdown(report):
         return "manual-edited"
     return "in-database"

@@ -25,7 +25,8 @@ main, .site-header-inner { width: min(1512px, calc(100% - 64px)); margin-inline:
 h1 { margin: 0; font: 600 clamp(1.6rem, 2.5vw, 2.25rem)/1.25 Georgia, 'Songti SC', 'Noto Serif CJK SC', serif; letter-spacing: -.025em; text-wrap: balance; }
 .site-header { background: var(--navy); color: white; }
 .site-header-inner { display: flex; align-items: center; gap: 20px; min-height: 64px; padding-block: 10px; }
-.site-header-inner-no-search .site-languages { margin-left: auto; }
+.site-header-inner-no-search .site-home-link { margin-left: auto; }
+.site-header-inner-no-search .site-languages { margin-left: 0; }
 .site-header a { color: inherit; text-decoration: none; }
 .site-header :focus-visible { outline-color: #a8c9ff; }
 .site-brand { display: inline-flex; align-items: center; gap: 8px; font: bold 1.65rem/1 Georgia, serif; letter-spacing: -.045em; }
@@ -33,6 +34,8 @@ h1 { margin: 0; font: 600 clamp(1.6rem, 2.5vw, 2.25rem)/1.25 Georgia, 'Songti SC
 .site-languages { display: flex; align-items: center; gap: 2px; border: 1px solid #536881; padding: 2px; border-radius: 6px; font-size: .82rem; white-space: nowrap; }
 .site-languages a { padding: 4px 8px; border-radius: 3px; }
 .site-languages [aria-current="page"] { background: #e7eff8; color: var(--navy); font-weight: 650; }
+.site-home-link { padding: 6px 10px; border-radius: 5px; white-space: nowrap; }
+.site-home-link:hover { background: #213a55; text-decoration: underline; text-underline-offset: 3px; }
 .stock-search { position: relative; display: flex; width: clamp(190px, 24vw, 340px); margin-left: auto; border: 1px solid #617792; border-radius: 7px; background: #213a55; }
 .stock-search:focus-within { border-color: #a8c9ff; }
 .stock-search input { flex: 1; width: 0; min-width: 0; padding: 8px 12px; border: 0; border-radius: 6px; color: white; background: transparent; }

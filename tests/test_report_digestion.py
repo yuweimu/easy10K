@@ -32,19 +32,9 @@ class ReportDigestionTests(unittest.TestCase):
             storage.update_report_digestion_stage.assert_called_once_with("hash", "ExtractOK")
 
     def test_api_stage_update_validates_stage(self):
-        for value in ("invalid", "", "HandPass", "AuditOK'; DROP TABLE report_digestion", None):
+        for value in ("invalid", "", "HandPass", "ManualPass", "AuditOK'; DROP TABLE report_digestion", None):
             with self.subTest(value=value), self.assertRaises(ValidationError):
                 ReportStageUpdate(digestion_stage=value)
-
-    def test_api_accepts_manual_pass_stage(self):
-        with patch("main.LineItemStorage") as factory:
-            storage = factory.return_value.__enter__.return_value
-            storage.update_report_digestion_stage.return_value = {
-                "pdf_hash": "hash", "digestion_stage": "ManualPass", "updated_at": "now",
-            }
-            result = update_report_digestion_stage("hash", ReportStageUpdate(digestion_stage="ManualPass"))
-            self.assertEqual(result["digestion_stage"], "ManualPass")
-            storage.update_report_digestion_stage.assert_called_once_with("hash", "ManualPass")
 
     def test_api_stage_update_missing_report_and_unavailable_database(self):
         data = ReportStageUpdate(digestion_stage="FileOK")
@@ -123,7 +113,7 @@ class ReportDigestionTests(unittest.TestCase):
         self.assertIn("ORDER BY updated_at DESC NULLS LAST, pdf_hash", sql)
         self.assertEqual(parameters, (25, 25))
         for call in cursor.execute.call_args_list:
-            self.assertIn("WHERE digestion_stage NOT IN ('ManualPass', 'AuditOK')", call.args[0])
+            self.assertIn("WHERE digestion_stage <> 'AuditOK'", call.args[0])
         connection.commit.assert_not_called()
 
     def test_storage_can_include_passed_reports(self):
@@ -151,49 +141,28 @@ class ReportDigestionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     storage.get_report_digestion(page, size)
 
-    def test_storage_filters_manual_pass_before_counting_and_pagination(self):
-        for show_passed in (False, True):
-            with self.subTest(show_passed=show_passed):
-                connection = MagicMock()
-                cursor = connection.cursor.return_value.__enter__.return_value
-                cursor.fetchone.return_value = (11,)
-                cursor.fetchall.return_value = []
-                storage = LineItemStorage("test")
-                with patch.object(storage, "_connect", return_value=connection):
-                    result = storage.get_report_digestion(
-                        99, 10, show_passed=show_passed, only_manual_pass=True)
-                self.assertEqual((result["total"], result["total_pages"], result["page"]), (11, 2, 2))
-                for call in cursor.execute.call_args_list:
-                    self.assertIn("WHERE digestion_stage = 'ManualPass'", call.args[0])
-                self.assertEqual(cursor.execute.call_args.args[1], (10, 10))
-                connection.commit.assert_not_called()
-
     def test_api_forwards_pagination(self):
         with patch("main.LineItemStorage") as factory:
             storage = factory.return_value.__enter__.return_value
             storage.get_report_digestion.return_value = {"items": [], "page": 2}
             self.assertEqual(get_report_digestion(2, 10, pdf_hash=None, stock_code=None, reporting_date=None), {"items": [], "page": 2})
             storage.get_report_digestion.assert_called_once_with(
-                2, 10, show_passed=False, only_manual_pass=False, report_group=None,
+                2, 10, show_passed=False, report_group=None,
                 pdf_hash=None, stock_code=None, reporting_date=None, digestion_stage=None)
             get_report_digestion(1, 25, show_passed=True, pdf_hash=None, stock_code=None, reporting_date=None)
             storage.get_report_digestion.assert_called_with(
-                1, 25, show_passed=True, only_manual_pass=False, report_group=None,
+                1, 25, show_passed=True, report_group=None,
                 pdf_hash=None, stock_code=None, reporting_date=None, digestion_stage=None)
-            get_report_digestion(1, 25, only_manual_pass=True, pdf_hash=None, stock_code=None, reporting_date=None)
-            storage.get_report_digestion.assert_called_with(
-                1, 25, show_passed=False, only_manual_pass=True, report_group=None,
-                pdf_hash=None, stock_code=None, reporting_date=None, digestion_stage=None)
-            for group in ("InProgress", "AuditOK", "ManualPass"):
+            for group in ("InProgress", "AuditOK"):
                 get_report_digestion(1, 25, report_group=group, pdf_hash=None, stock_code=None, reporting_date=None)
                 storage.get_report_digestion.assert_called_with(
-                    1, 25, show_passed=False, only_manual_pass=False, report_group=group,
+                    1, 25, show_passed=False, report_group=group,
                     pdf_hash=None, stock_code=None, reporting_date=None, digestion_stage=None)
 
     def test_report_tabs_filter_counts_and_rows_consistently(self):
         for group in ("InProgress", "FileErr", "ExtractErr", "AuditErr", "BalanceErr",
                       "IncomeErr", "CashFlowErr", "CashFlowOK",
-                      "AuditOK", "ManualPass"):
+                      "AuditOK"):
             with self.subTest(group=group):
                 connection = MagicMock()
                 cursor = connection.cursor.return_value.__enter__.return_value
@@ -207,7 +176,7 @@ class ReportDigestionTests(unittest.TestCase):
                 for call in cursor.execute.call_args_list:
                     if group == "InProgress":
                         self.assertIn("WHERE digestion_stage NOT IN (", call.args[0])
-                        for stage in ("ManualPass", "Deprecated", "FileErr", "ExtractErr", "AuditErr", "BalanceErr",
+                        for stage in ("AuditOK", "Deprecated", "FileErr", "ExtractErr", "AuditErr", "BalanceErr",
                                       "IncomeErr", "CashFlowErr", "CashFlowOK"):
                             self.assertIn(f"'{stage}'", call.args[0])
                     else:

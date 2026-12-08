@@ -7,6 +7,6 @@ DRY_RUN="--dry-run"
 DRY_RUN=""
 
 python extract.py $DRY_RUN --hash "$hash"
-python autit_extraction.py $DRY_RUN --hash "$hash"
+python audit_extraction.py $DRY_RUN --hash "$hash"
 
 

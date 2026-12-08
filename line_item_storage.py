@@ -19,10 +19,8 @@ load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
 
 ReportDigestionStage = Literal[
     "FileOK", "FileErr", "ExtractOK", "ExtractErr", "DuplicateDate",
-    "AuditOK", "AuditErr", "ManualPass", "Deprecated", "BalanceOK", "BalanceErr",
-    "IncomeOK", "IncomeErr", "ExExtractOK", "ExExtractErr",
-    "ExAuditOK", "ExAuditErr", "ExBalanceOK", "ExBalanceErr", "ExIncomeOK", "ExIncomeErr",
-    "ExCashFlowOK", "ExCashFlowErr", "CashFlowOK", "CashFlowErr",
+    "AuditOK", "AuditErr", "Deprecated", "BalanceOK", "BalanceErr",
+    "IncomeOK", "IncomeErr", "CashFlowOK", "CashFlowErr",
 ]
 StockEnrollment = Literal["Pending", "InProgress", "Error", "Done"]
 
@@ -30,12 +28,6 @@ STATEMENT_DIGESTION = {
     "income_statement": ("BalanceOK", "IncomeOK", "IncomeErr", "is_digestion_report", "income_statement_items"),
     "cash_flow_statement": ("IncomeOK", "CashFlowOK", "CashFlowErr", "cfs_digestion_report", "cash_flow_statement_items"),
 }
-EX_STATEMENT_DIGESTION = {
-    "income_statement": ("ExBalanceOK", "ExIncomeOK", "ExIncomeErr", "is_digestion_report", "income_statement_items"),
-    "cash_flow_statement": ("ExIncomeOK", "ExCashFlowOK", "ExCashFlowErr", "cfs_digestion_report", "cash_flow_statement_items"),
-}
-
-
 def _has_missing_quarters(reporting_dates: list[date]) -> bool:
     """Check quarter ends only within the stock's available reporting range."""
     if not reporting_dates:
@@ -164,41 +156,6 @@ class LineItemStorage:
             )
         connection.commit()
         self._report_digestion_ready = True
-
-    def store_extracted_report_extras(
-        self, pdf_hash: str, *, extraction_report_ex: str | None = None,
-        balance_sheet_ex: str | None = None, income_statement_ex: str | None = None,
-        cash_flow_statement_ex: str | None = None, stock_code: str | None = None,
-        reporting_date: str | date | None = None,
-        pdf_creation_date: str | datetime | None = None,
-    ) -> bool:
-        """Store externally extracted metadata/Markdown without changing stage."""
-        if not self.database_url:
-            return False
-        self._ensure_schema()
-        connection = self._connect()
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                UPDATE report_digestion
-                SET extraction_report_ex = COALESCE(%s, extraction_report_ex),
-                    balance_sheet_ex = COALESCE(%s, balance_sheet_ex),
-                    income_statement_ex = COALESCE(%s, income_statement_ex),
-                    cash_flow_statement_ex = COALESCE(%s, cash_flow_statement_ex),
-                    stock_code = COALESCE(%s, stock_code),
-                    reporting_date = COALESCE(%s, reporting_date),
-                    pdf_creation_date = COALESCE(%s, pdf_creation_date),
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE pdf_hash = %s AND digestion_stage NOT IN ('CashFlowOK', 'ExCashFlowOK')
-                """,
-                (extraction_report_ex, balance_sheet_ex, income_statement_ex,
-                 cash_flow_statement_ex, stock_code, reporting_date,
-                 _normalize_pdf_creation_date(pdf_creation_date), pdf_hash),
-            )
-            updated = cursor.rowcount > 0
-        connection.commit()
-        self._report_digestion_ready = True
-        return updated
 
     def _connect(self):
         if not self.database_url:
@@ -439,12 +396,9 @@ class LineItemStorage:
 
     def get_extracted_reports(self, pdf_hash: str | None = None,
                               stock_code: str | None = None,
-                              *, retry: bool = False, ex: bool = False) -> list[dict]:
+                              *, retry: bool = False) -> list[dict]:
         """Read extraction inputs, optionally retrying AuditErr reports."""
         fields = ("pdf_hash", "local_path", "extraction_report", "stock_code", "reporting_date")
-        source = "extraction_report_ex" if ex else "extraction_report"
-        extra = (", stock_code, reporting_date, balance_sheet_ex, income_statement_ex, cash_flow_statement_ex"
-                 if ex else ", stock_code, reporting_date")
         with self._connect().cursor() as cursor:
             conditions = []
             parameters = []
@@ -453,22 +407,21 @@ class LineItemStorage:
                 parameters.append(pdf_hash)
             else:
                 conditions.append("digestion_stage = %s")
-                parameters.append(("ExAuditErr" if retry else "ExExtractOK") if ex else ("AuditErr" if retry else "ExtractOK"))
+                parameters.append("AuditErr" if retry else "ExtractOK")
             if stock_code:
                 conditions.append("stock_code = %s")
                 parameters.append(stock_code)
             cursor.execute(
-                f"SELECT pdf_hash, local_path, {source}{extra} FROM report_digestion WHERE "
+                "SELECT pdf_hash, local_path, extraction_report, stock_code, reporting_date FROM report_digestion WHERE "
                 + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
-            extra_fields = ("balance_sheet_ex", "income_statement_ex", "cash_flow_statement_ex") if ex else ()
-            return [dict(zip(fields + extra_fields, row)) for row in cursor.fetchall()]
+            return [dict(zip(fields, row)) for row in cursor.fetchall()]
 
     def get_audit_pass_reports(self, pdf_hash: str | None = None, *, retry: bool = False,
-                               stock_code: str | None = None, ex: bool = False) -> list[dict]:
+                               stock_code: str | None = None) -> list[dict]:
         """Read queued balance sheets, retrying BalanceErr reports when requested."""
         fields = ("pdf_hash", "balance_sheet", "stock_code", "reporting_date", "pdf_creation_date")
         conditions = ["digestion_stage = %s"]
-        parameters = [("ExBalanceErr" if retry else "ExAuditOK") if ex else ("BalanceErr" if retry else "AuditOK")]
+        parameters = ["BalanceErr" if retry else "AuditOK"]
         if pdf_hash is not None:
             conditions = ["pdf_hash = %s"]
             parameters = [pdf_hash]
@@ -477,12 +430,12 @@ class LineItemStorage:
             parameters.append(stock_code)
         with self._connect().cursor() as cursor:
             cursor.execute(
-                "SELECT pdf_hash, " + ("balance_sheet_ex AS balance_sheet" if ex else "balance_sheet") + ", stock_code, reporting_date, pdf_creation_date FROM report_digestion " +
+                "SELECT pdf_hash, balance_sheet, stock_code, reporting_date, pdf_creation_date FROM report_digestion " +
                 "WHERE " + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters),
             )
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 
-    def store_line_item_digestion(self, row: dict, report: dict, *, allow_any_stage: bool = False, ex: bool = False) -> None:
+    def store_line_item_digestion(self, row: dict, report: dict, *, allow_any_stage: bool = False) -> None:
         """Commit validated items, the JSON check report, and the stage together."""
         pdf_hash = row["pdf_hash"]
         if not isinstance(pdf_hash, str) or not pdf_hash.strip():
@@ -502,7 +455,7 @@ class LineItemStorage:
                 current = cursor.fetchone()
                 if current is None:
                     raise ValueError(f"Report {pdf_hash} not found")
-                queued = "ExAuditOK" if ex else "AuditOK"
+                queued = "AuditOK"
                 if not allow_any_stage and current[0] != queued:
                     raise ValueError(f"Report {pdf_hash} is no longer at {queued}")
                 if passed:
@@ -518,7 +471,7 @@ class LineItemStorage:
                 cursor.execute(
                     "UPDATE report_digestion SET bs_digestion_report = %s, digestion_stage = %s, "
                     "updated_at = CURRENT_TIMESTAMP WHERE pdf_hash = %s",
-                    (payload, ("ExBalanceOK" if passed else "ExBalanceErr") if ex else ("BalanceOK" if passed else "BalanceErr"), pdf_hash),
+                    (payload, "BalanceOK" if passed else "BalanceErr", pdf_hash),
                 )
             connection.commit()
         except Exception:
@@ -527,27 +480,25 @@ class LineItemStorage:
         self._report_digestion_ready = True
 
     def get_statement_reports(self, statement: str, *, pdf_hash: str | None = None,
-                              retry: bool = False, stock_code: str | None = None, ex: bool = False) -> list[dict]:
+                              retry: bool = False, stock_code: str | None = None) -> list[dict]:
         """Read queued statements, retrying only the matching error stage when requested."""
         if statement not in STATEMENT_DIGESTION:
             raise ValueError("Unsupported statement")
         fields = ("pdf_hash", statement, "stock_code", "reporting_date", "pdf_creation_date")
         if statement != "balance_sheet":
             fields += ("fallback_balance_sheet",)
-        stages = EX_STATEMENT_DIGESTION if ex else STATEMENT_DIGESTION
-        stage = stages[statement][2] if retry else stages[statement][0]
+        stage = STATEMENT_DIGESTION[statement][2] if retry else STATEMENT_DIGESTION[statement][0]
         conditions = ["pdf_hash = %s" if pdf_hash is not None else "digestion_stage = %s"]
         parameters = [pdf_hash if pdf_hash is not None else stage]
         if stock_code:
             conditions.append("stock_code = %s")
             parameters.append(stock_code)
-        balance_sheet_column = "balance_sheet_ex" if ex else "balance_sheet"
         fallback_column = (
-            f", {balance_sheet_column} AS fallback_balance_sheet"
+            ", balance_sheet AS fallback_balance_sheet"
             if statement != "balance_sheet" else ""
         )
         with self._connect().cursor() as cursor:
-            cursor.execute("SELECT pdf_hash, " + (f"{statement}_ex AS {statement}" if ex else statement) + ", stock_code, reporting_date, pdf_creation_date" + fallback_column + " FROM report_digestion WHERE "
+            cursor.execute("SELECT pdf_hash, " + statement + ", stock_code, reporting_date, pdf_creation_date" + fallback_column + " FROM report_digestion WHERE "
                            + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 
@@ -575,11 +526,11 @@ class LineItemStorage:
             payload = json.loads(payload)
         return {"pdf_hash": row[0], "report": payload or {}}
 
-    def store_statement_digestion(self, statement: str, row: dict, report: dict, *, allow_any_stage=False, ex: bool = False) -> None:
+    def store_statement_digestion(self, statement: str, row: dict, report: dict, *, allow_any_stage=False) -> None:
         """Commit one statement's items, validation JSON, and processing stage atomically."""
         if statement not in STATEMENT_DIGESTION:
             raise ValueError("Unsupported statement")
-        queued, success, failure, report_field, table = (EX_STATEMENT_DIGESTION if ex else STATEMENT_DIGESTION)[statement]
+        queued, success, failure, report_field, table = STATEMENT_DIGESTION[statement]
         pdf_hash = row["pdf_hash"]
         if not isinstance(pdf_hash, str) or not pdf_hash.strip():
             raise ValueError("PDF hash must be a nonblank string")
@@ -727,12 +678,12 @@ class LineItemStorage:
             raise
         self._report_digestion_ready = True
 
-    def store_extraction_audit(self, pdf_hash: str, issues: list[str], statements: dict, *, ex: bool = False) -> None:
+    def store_extraction_audit(self, pdf_hash: str, issues: list[str], statements: dict) -> None:
         """Save audit details and the resulting stage together for one report."""
         if not isinstance(pdf_hash, str) or not pdf_hash.strip():
             raise ValueError("PDF hash must be a nonblank string")
         payload = json.dumps({"issues": issues, "statements": statements}, ensure_ascii=False)
-        stage = ("ExAuditErr" if issues else "ExAuditOK") if ex else ("AuditErr" if issues else "AuditOK")
+        stage = "AuditErr" if issues else "AuditOK"
         connection = self._connect()
         with connection.cursor() as cursor:
             if not self._report_digestion_ready:
@@ -748,7 +699,7 @@ class LineItemStorage:
         self._report_digestion_ready = True
 
     def get_report_digestion(self, page: int = 1, page_size: int = 25, *, show_passed: bool = False,
-                             only_manual_pass: bool = False, report_group: str | None = None,
+                             report_group: str | None = None,
                              pdf_hash: str | None = None, stock_code: str | None = None,
                              reporting_date: str | None = None,
                              digestion_stage: str | None = None) -> dict:
@@ -757,31 +708,28 @@ class LineItemStorage:
             raise ValueError("Page must be positive and page_size must be between 1 and 100")
         if report_group not in (None, "InProgress", "FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                                 "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
-                                "ManualPass", "Deprecated", "DuplicateDate", "Search"):
+                                "Deprecated", "DuplicateDate", "Search"):
             raise ValueError("Unknown report group")
         if digestion_stage is not None and digestion_stage not in get_args(ReportDigestionStage):
             raise ValueError("Invalid report digestion stage")
         fields = (
             "pdf_hash", "pdf_creation_date", "download_url", "local_path", "download_report", "digestion_stage",
             "stock_code", "reporting_date", "extraction_report",
-            "balance_sheet", "balance_sheet_ex", "income_statement", "income_statement_ex",
-            "cash_flow_statement", "cash_flow_statement_ex", "extraction_audit",
+            "balance_sheet", "income_statement", "cash_flow_statement", "extraction_audit",
             "bs_digestion_report", "is_digestion_report", "cfs_digestion_report", "updated_at",
         )
-        where = "" if show_passed else "WHERE digestion_stage NOT IN ('ManualPass', 'AuditOK') "
-        if only_manual_pass:
-            where = "WHERE digestion_stage = 'ManualPass' "
+        where = "" if show_passed else "WHERE digestion_stage <> 'AuditOK' "
         if report_group == "InProgress":
-            where = ("WHERE digestion_stage NOT IN ('ManualPass', 'Deprecated', 'DuplicateDate', 'FileErr', 'ExtractErr', 'AuditErr', "
+            where = ("WHERE digestion_stage NOT IN ('AuditOK', 'Deprecated', 'DuplicateDate', 'FileErr', 'ExtractErr', 'AuditErr', "
                      "'BalanceErr', 'IncomeErr', 'CashFlowErr', "
                      "'CashFlowOK') ")
         elif report_group in ("FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                               "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
-                              "ManualPass", "Deprecated", "DuplicateDate"):
+                              "Deprecated", "DuplicateDate"):
             where = "WHERE digestion_stage = %s "
         parameters = (report_group,) if report_group in ("FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                                                         "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
-                                                        "ManualPass", "Deprecated", "DuplicateDate") else ()
+                                                        "Deprecated", "DuplicateDate") else ()
         if report_group == "Search":
             where = ""
         for column, value in (("pdf_hash", pdf_hash), ("stock_code", stock_code),

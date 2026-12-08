@@ -496,18 +496,6 @@ class StatementDigestionTests(unittest.TestCase):
             storage.get_statement_reports.assert_called_with(field, pdf_hash=None, retry=True)
 
     @patch("statement_digestion.LineItemStorage")
-    def test_cli_ex_forwards_external_source_for_both_statements(self, factory):
-        storage = factory.return_value.__enter__.return_value
-        for module, field, values in ((income, "income_statement", self.income),
-                                      (cash, "cash_flow_statement", self.cash)):
-            storage.reset_mock()
-            storage.get_statement_reports.return_value = [self.row(field, values)]
-            with redirect_stdout(io.StringIO()):
-                self.assertEqual(module.main(["--ex"]), 0)
-            storage.get_statement_reports.assert_called_once_with(field, pdf_hash=None, retry=False, ex=True)
-            self.assertTrue(storage.store_statement_digestion.call_args.kwargs["ex"])
-
-    @patch("statement_digestion.LineItemStorage")
     def test_cli_saves_failure_and_continues_after_storage_error(self, factory):
         storage = factory.return_value.__enter__.return_value
         storage.get_statement_reports.return_value = [self.row("income_statement", self.income)] * 2

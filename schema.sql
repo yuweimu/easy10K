@@ -22,43 +22,27 @@ CREATE TABLE IF NOT EXISTS report_digestion (
         CHECK (digestion_stage IN (
             'FileOK',
             'FileErr',
+            'DuplicateDate',
             'ExtractOK',
             'ExtractErr',
             'AuditOK',
             'AuditErr',
-            'ManualPass',
-            'Deprecated',
-            'DuplicateDate',
             'BalanceOK',
             'BalanceErr',
             'IncomeOK',
             'IncomeErr',
             'CashFlowOK',
             'CashFlowErr',
-            
-            'ExExtractOK',
-            'ExExtractErr',
-            'ExAuditOK',
-            'ExAuditErr',
-            'ExBalanceOK',
-            'ExBalanceErr',
-            'ExIncomeOK',
-            'ExIncomeErr',
-            'ExCashFlowOK',
-            'ExCashFlowErr'
+            'Deprecated'
         )),
 
     stock_code VARCHAR(12),
     reporting_date DATE,
 
     extraction_report TEXT,
-    extraction_report_ex TEXT,
     balance_sheet TEXT,
-    balance_sheet_ex TEXT,
     income_statement TEXT,
-    income_statement_ex TEXT,
     cash_flow_statement TEXT,
-    cash_flow_statement_ex TEXT,
     extraction_audit TEXT,
     -- JSON-serialized digestion results for each financial statement.
     bs_digestion_report TEXT,
@@ -67,22 +51,46 @@ CREATE TABLE IF NOT EXISTS report_digestion (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- CREATE TABLE IF NOT EXISTS does not update a stage check on existing databases.
--- Keep existing databases valid when removing the obsolete stage.
+-- Drop legacy external-import columns from existing databases.
+ALTER TABLE report_digestion
+    DROP COLUMN IF EXISTS extraction_report_ex,
+    DROP COLUMN IF EXISTS balance_sheet_ex,
+    DROP COLUMN IF EXISTS income_statement_ex,
+    DROP COLUMN IF EXISTS cash_flow_statement_ex;
+
+-- Normalize legacy stages before replacing the constraint on existing databases.
 UPDATE report_digestion
-SET digestion_stage = 'ExtractErr'
-WHERE digestion_stage = 'NoStatements';
+SET digestion_stage = CASE digestion_stage
+    WHEN 'NoStatements' THEN 'ExtractErr'
+    WHEN 'ManualPass' THEN 'AuditOK'
+    WHEN 'ExExtractOK' THEN 'ExtractOK'
+    WHEN 'ExExtractErr' THEN 'ExtractErr'
+    WHEN 'ExAuditOK' THEN 'AuditOK'
+    WHEN 'ExAuditErr' THEN 'AuditErr'
+    WHEN 'ExBalanceOK' THEN 'BalanceOK'
+    WHEN 'ExBalanceErr' THEN 'BalanceErr'
+    WHEN 'ExIncomeOK' THEN 'IncomeOK'
+    WHEN 'ExIncomeErr' THEN 'IncomeErr'
+    WHEN 'ExCashFlowOK' THEN 'CashFlowOK'
+    WHEN 'ExCashFlowErr' THEN 'CashFlowErr'
+END
+WHERE digestion_stage IN (
+    'NoStatements', 'ManualPass', 'ExExtractOK', 'ExExtractErr', 'ExAuditOK', 'ExAuditErr',
+    'ExBalanceOK', 'ExBalanceErr', 'ExIncomeOK', 'ExIncomeErr',
+    'ExCashFlowOK', 'ExCashFlowErr'
+);
 
 ALTER TABLE report_digestion
     DROP CONSTRAINT IF EXISTS report_digestion_digestion_stage_check;
 ALTER TABLE report_digestion
     ADD CONSTRAINT report_digestion_digestion_stage_check CHECK (digestion_stage IN (
-        'FileOK', 'FileErr', 'ExtractOK', 'ExtractErr', 'AuditOK', 'AuditErr',
-        'ManualPass', 'Deprecated', 'DuplicateDate',
-        'BalanceOK', 'BalanceErr', 'IncomeOK', 'IncomeErr', 'CashFlowOK', 'CashFlowErr',
-        'ExExtractOK', 'ExExtractErr', 'ExAuditOK', 'ExAuditErr',
-        'ExBalanceOK', 'ExBalanceErr', 'ExIncomeOK', 'ExIncomeErr',
-        'ExCashFlowOK', 'ExCashFlowErr'
+        'FileOK', 'FileErr', 'DuplicateDate',
+        'ExtractOK', 'ExtractErr',
+        'AuditOK', 'AuditErr',
+        'BalanceOK', 'BalanceErr',
+        'IncomeOK', 'IncomeErr',
+        'CashFlowOK', 'CashFlowErr',
+        'Deprecated'
     ));
 
 CREATE INDEX IF NOT EXISTS report_digestion_pdf_hash_digestion_stage_idx

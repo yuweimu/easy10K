@@ -789,11 +789,13 @@ def _public_header(language: str, page_url: str, *, include_search: bool = True)
 
     home = f"/?lang={language}"
     search = _public_search_form(language) if include_search else ""
+    home_link = "" if include_search else f'<a class="site-home-link" href="{home}">{t("主页", "Home")}</a>'
     header_class = "site-header-inner site-header-inner-no-search" if not include_search else "site-header-inner"
     search_script = f"<script>{PUBLIC_SEARCH_SCRIPT}</script>" if include_search else ""
     return f"""<header class="site-header"><div class="{header_class}">
       <a class="site-brand" href="{home}" aria-label="{t('ValuePaper 首页', 'ValuePaper home')}">{VALUEPAPER_MARK}ValuePaper</a>
       {search}
+      {home_link}
       <nav class="site-languages" aria-label="{t('语言', 'Language')}">
         <a href="{page_url}?lang=en" lang="en" aria-current="{'page' if language == 'en' else 'false'}">EN</a>
         <a href="{page_url}?lang=zh" lang="zh-CN" aria-current="{'page' if language == 'zh' else 'false'}">中文</a>

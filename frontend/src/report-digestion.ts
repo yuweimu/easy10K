@@ -21,16 +21,15 @@ const searchStock = document.querySelector<HTMLInputElement>("#search-stock-code
 const searchReportingDate = document.querySelector<HTMLInputElement>("#search-reporting-date")!;
 const searchStage = document.querySelector<HTMLSelectElement>("#search-stage")!;
 let searchFilters: Record<string, string> = {};
-let reportGroup = "InProgress";
+let reportGroup = "Search";
 const summary = document.querySelector<HTMLElement>("#summary")!;
 const label = document.querySelector<HTMLElement>("#page-label")!;
 const error = document.querySelector<HTMLElement>("#error")!;
 let page = 1, totalPages = 1, loading = false;
 const stages = ["FileOK", "FileErr", "ExtractOK", "ExtractErr",
-  "AuditOK", "AuditErr", "ManualPass", "Deprecated", "DuplicateDate", "BalanceOK", "BalanceErr",
+  "AuditOK", "AuditErr", "Deprecated", "DuplicateDate", "BalanceOK", "BalanceErr",
   "IncomeOK", "IncomeErr", "CashFlowOK", "CashFlowErr",
-  "ExExtractOK", "ExExtractErr", "ExAuditOK", "ExAuditErr", "ExBalanceOK", "ExBalanceErr",
-  "ExIncomeOK", "ExIncomeErr", "ExCashFlowOK", "ExCashFlowErr"];
+];
 for (const stage of stages) {
   searchStage.add(new Option(stage, stage));
 }
@@ -161,11 +160,9 @@ function render(items: Report[]): void {
     badge.type = "button";
     const hasIssues = report.digestion_stage.endsWith("Error") || report.digestion_stage === "AuditErr"
       || report.digestion_stage.endsWith("Err");
-    const passed = report.digestion_stage.endsWith("Success") || report.digestion_stage.endsWith("OK")
-      || ["AuditOK", "ManualPass"].includes(report.digestion_stage);
+    const passed = report.digestion_stage.endsWith("Success") || report.digestion_stage.endsWith("OK");
     badge.className = `badge ${hasIssues ? "error" : passed ? "done" : "pending"}`;
     badge.textContent = report.digestion_stage;
-    if (report.digestion_stage === "ManualPass") badge.title = "Manually marked as passed";
     badge.setAttribute("aria-expanded", "false");
     badge.setAttribute("aria-label", `Edit stage ${report.digestion_stage}`);
     const editor = stageEditor(report);
@@ -275,13 +272,11 @@ function render(items: Report[]): void {
     files.replaceChildren(sourceLine, localLine, creationLine, metadataLine, downloadReportLine);
     const content = document.createElement("div");
     const fields = [
-      ["balance_sheet", "Balance sheet"], ["balance_sheet_ex", "Balance sheet (extended)"],
-      ["income_statement", "Income statement"], ["income_statement_ex", "Income statement (extended)"],
-      ["cash_flow_statement", "Cash flow statement"], ["cash_flow_statement_ex", "Cash flow statement (extended)"],
+      ["balance_sheet", "Balance sheet"],
+      ["income_statement", "Income statement"],
+      ["cash_flow_statement", "Cash flow statement"],
     ];
     for (const [key, title] of fields) {
-      // Keep the three main statements discoverable even before extraction.
-      if (!report[key] && key.endsWith("_ex")) continue;
       if (!content.querySelector("details")) content.replaceChildren();
       const details = document.createElement("details");
       const heading = document.createElement("summary");

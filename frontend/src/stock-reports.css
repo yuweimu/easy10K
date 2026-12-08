@@ -62,10 +62,16 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .enrollment-feedback { color: #465268; font-size: .75rem; }
 .stock-report-card { overflow: hidden; }
 .stock-report-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 28px 30px 22px; }
+.selected-stock-status-editor { display: flex; align-items: center; gap: 7px; margin-left: auto; }
+.selected-stock-status-label { color: #737c8e; font-size: .82rem; font-weight: 650; }
+.selected-stock-status-editor select { min-height: 32px; border: 1px solid #cbd2df; border-radius: 6px; background: #fff; color: #263249; font: inherit; font-size: .82rem; }
+.selected-stock-status-editor .enrollment-save { min-height: 32px; }
+.selected-stock-status-editor .enrollment-feedback { white-space: nowrap; }
 .eyebrow { margin: 0 0 8px; color: #6860ad; font-size: .72rem; font-weight: 700; letter-spacing: .14em; }
 .stock-report-heading h2 { margin: 0; font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.03em; }
 .selected-summary { color: #737c8e; font-size: .86rem; white-space: nowrap; }
 .statement-counts { display: flex; flex-wrap: wrap; gap: 18px; padding: 0 30px 18px; border-bottom: 1px solid #e8eaf1; font-size: .88rem; font-weight: 650; }
+.statement-counts-heading { color: #737c8e; }
 .count-balance-err { color: #8a5a00; }
 .count-income-err { color: #b42318; }
 .count-cash-flow-err { color: #245c91; }
@@ -84,6 +90,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .date-chips span.stage-cash-flow-ok { background: #e8f5e9; color: #4bbc68; }
 .date-chips span.stage-extract-err { background: #dc2626; color: #fff; }
 .date-chips span.stage-audit-err { background: #f27373; color: #fff; }
+.date-chips .chip-copy-button { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; margin-left: 5px; padding: 1px 4px; border: 1px solid currentColor; border-radius: 5px; background: rgb(255 255 255 / 72%); color: inherit; font-size: .68rem; font-weight: 800; line-height: 1; vertical-align: middle; }
+.date-chips .chip-copy-button:disabled { opacity: .45; }
 .reports-table-wrap { overflow-x: auto; }
 table { width: 100%; min-width: 680px; border-collapse: collapse; }
 th, td { padding: 12px 30px; border-top: 1px solid #eceef4; text-align: left; }

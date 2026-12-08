@@ -189,11 +189,11 @@ On the report digestion page, select a stage beneath the current stage badge
 and click **Save** to update it manually. Setting `ExtractOK` makes the
 report eligible for another audit. Stage changes preserve extraction and audit
 content; the audit is displayed only at `AuditOK` or `AuditErr`.
-Use `ManualPass` to record a human's manual pass decision; it has a success badge
-and is preserved during extraction reruns.
-The table has six tabs: **InProgress** (all stages except `ExtractOK`,
-`AuditOK`, `ManualPass`, and `Deprecated`), **ExtractOK**, **AuditOK**,
-**ManualPass**, **Deprecated**, and **Search**. Search covers all stages and lets
+Use `AuditOK` to record a human's manual pass decision; this continues the report
+through balance-sheet digestion.
+The table has five tabs: **InProgress** (all stages except `ExtractOK`,
+`AuditOK`, and `Deprecated`), **ExtractOK**, **AuditOK**,
+**Deprecated**, and **Search**. Search covers all stages and lets
 you filter by full PDF hash, exact stock code, and/or stage. Combined filters must
 all match. Clear resets the filters. It opens on **InProgress**;
 switching tabs resets to page one, with totals and pagination for that tab.

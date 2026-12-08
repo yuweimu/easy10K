@@ -121,10 +121,9 @@ def get_report_digestion(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
     show_passed: bool = False,
-    only_manual_pass: bool = False,
     report_group: Literal["InProgress", "FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                           "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
-                          "ManualPass", "Deprecated", "DuplicateDate", "Search"] | None = None,
+                          "Deprecated", "DuplicateDate", "Search"] | None = None,
     pdf_hash: str | None = Query(default=None, max_length=128),
     stock_code: str | None = Query(default=None, max_length=12),
     reporting_date: str | None = Query(default=None, max_length=10),
@@ -136,7 +135,7 @@ def get_report_digestion(
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
         try:
             result = storage.get_report_digestion(
-                page, page_size, show_passed=show_passed, only_manual_pass=only_manual_pass,
+                page, page_size, show_passed=show_passed,
                 report_group=report_group, pdf_hash=pdf_hash, stock_code=stock_code,
                 reporting_date=reporting_date, digestion_stage=digestion_stage)
             for item in result["items"]:
