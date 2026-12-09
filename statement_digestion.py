@@ -5,7 +5,8 @@ from decimal import Decimal
 import re
 
 from digest_bs import check_report_metadata, clean_cell, parse_amount, select_amount_column
-from digest_cli import is_insurance_company, print_equation, run_digest_cli
+from digest_cli import (is_banking_company, is_insurance_company, print_equation,
+                        run_digest_cli)
 from item_ids import (
     ASSET_DISPOSAL_INCOME_ID, ASSET_IMPAIRMENT_LOSS_ID, CREDIT_IMPAIRMENT_ID,
     FAIR_VALUE_CHANGE_ID, INVESTMENT_INCOME_ID, OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
@@ -320,12 +321,6 @@ SOURCE_CASH_FLOW_ROWS = {
     # the source caption and map it to the dedicated chart item.
     "18d4f7542d9d3ab9a6303e2d80dba85f": {
         "购买少数股东权益支付的现金净额": 830216,
-    },
-    # Ningbo Bank 2023 annual statement places the asset-disposal cash row
-    # under investing inflows but prints the caption with “支付”; preserve
-    # that exact source label and classify the positive receipt as disposal cash.
-    "a2b02ea306e969664a6de87b56858c32": {
-        "处置固定资产、无形资产和其他长期资产支付的现金": 820105,
     },
     # CITIC Securities 2026 Q3 reports perpetual-bond proceeds as an included
     # detail of capital contributions and other-equity distributions as an
@@ -960,12 +955,6 @@ SOURCE_INCOME_ROWS = {
         "资产减值损失（转回以“－”号填列）": 4227,
         "权益法下在被投资单位以后将重分类进损益的其他综合收益中享受的份额": 57010301,
     },
-    # Ningbo Bank's 2023 annual report spells out the fair-value change in
-    # equity instruments within OCI; retain the source caption and map to the
-    # existing specific non-reclassifiable OCI item.
-    "a2b02ea306e969664a6de87b56858c32": {
-        "以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动": 57010105,
-    },
     # China Shenhua 2017 annual report uses the older combined "(损失)收益"
     # captions for OCI attribution and its reclassifiable subsection. Map the
     # source's four OCI rows to their existing chart items without altering
@@ -1418,6 +1407,8 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                "现金及现金等价物净减少额": NET_CASH_INCREASE_ID,
                "投资损失": INVESTMENT_INCOME_ID, "公允价值变动损失": FAIR_VALUE_CHANGE_ID,
                "资产处置损失": ASSET_DISPOSAL_INCOME_ID}
+    if is_insurance_company(str(stock_code or "")) or is_banking_company(str(stock_code or "")):
+        aliases = {}
     amount_column, finance_details, oci_group = 1, False, None
     in_operating_costs = False
     in_comprehensive_income_section = False
@@ -1743,6 +1734,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         if (statement == "cash_flow_statement"
                 and in_investing_cash_flow_section
                 and not is_insurance_company(str(stock_code or ""))
+                and not is_banking_company(str(stock_code or ""))
                 and label not in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {})
                 and not re.search(r"联营|合营", label)
                 and not re.search(r"部分少数股权", label)

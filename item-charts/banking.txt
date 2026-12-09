@@ -96,6 +96,7 @@
             57010101|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动|FVOCI Debt Investment Fair Value Changes 
             57010104|以公允价值计量且其变动计入其他综合收益的债务工具投资信用损失准备|FVOCI Debt Investment Credit Loss Allowance
             57010104|以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备|FVOCI Debt Investment Credit Loss Allowance
+            57010105|自用房地产转换为以公允价值模式计量的投资性房地产|empty
 
         570102|不能重分类进损益的其他综合收益|Items That Will Not Be Reclassified to Profit or Loss
             57010201|以公允价值计量且其变动计入其他综合收益的权益工具投资公允价值变动|FVOCI Equity Investment Fair Value Changes
@@ -135,6 +136,7 @@
         810217|卖出回购金融资产款净减少额|Net Decrease in Financial Assets Sold under Repurchase Agreements
         810221|为交易目的而持有的金融资产净增加额|Net Increase in Financial Assets Held for Trading
         810225|支付利息、手续费及佣金的现金|Cash Paid for Interest, Fees and Commissions
+        810229|支付给职工及为职工支付的现金|Cash Paid to Employees
         810229|支付给职工以及为职工支付的现金|Cash Paid to Employees
         810233|支付的各项税费|Cash Paid for Taxes
         810268|支付其他与经营活动有关的现金|Other Cash Paid Relating to Operating Activities
@@ -146,10 +148,14 @@
         820101|收回投资收到的现金|Cash Received from Recovery of Investments
         820106|取得投资收益收到的现金|Cash Received from Investment Income
         820111|处置固定资产、无形资产和其他长期资产收回的现金|Cash Received from Disposal of Long-term Assets
+        820111|处置固定资产、无形资产和其他长期资产收回的现金净额|Cash Received from Disposal of Long-term Assets
+        820111|处置固定资产、无形资产和其他长期资产支付的现金|Cash Received from Disposal of Long-term Assets
     8202|投资活动现金流出小计|Subtotal of Investing Cash Outflows
         820201|投资支付的现金|Cash Paid for Investments
         820204|购建固定资产、无形资产和其他长期资产支付的现金|Cash Paid for Acquiring Long-term Assets
+        820204|购建固定资产、无形资产和其他长期资产支付的现金净额|Cash Paid for Acquiring Long-term Assets
 82|投资活动使用的现金流量|Net Cash from Investing Activities
+82|投资活动使用的现金流量净额|Net Cash from Investing Activities
 
 
 83|筹资活动产生的现金流量净额|Cash Flows from Financing Activities
@@ -165,6 +171,8 @@
         830252|支付其他与筹资活动有关的现金|empty
 83|筹资活动产生的现金流量|Net Cash from Financing Activities
 83|筹资活动产生/(使用)的现金流量净额|Net Cash from Financing Activities
+83|筹资活动（使用）/产生的现金流量净额|Net Cash from Financing Activities
+
 
 84|汇率变动对现金及现金等价物的影响额|Effect of Foreign Exchange Rate Changes
 85|现金及现金等价物净增加额|Net Increase in Cash and Cash Equivalents
@@ -172,4 +180,7 @@
 85|本年现金及现金等价物净增加额|Net Increase in Cash and Cash Equivalents
 
 86|加：期初现金及现金等价物余额|Add: Opening Cash and Cash Equivalents
+86|加：年初现金及现金等价物余额|Add: Opening Cash and Cash Equivalents
 87|期末现金及现金等价物余额|Closing Cash and Cash Equivalents
+87|年末现金及现金等价物余额|Closing Cash and Cash Equivalents
+
