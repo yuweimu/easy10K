@@ -24,6 +24,50 @@ def pdf_hash_argument(value: str) -> str:
     return value.strip().lower()
 
 
+def write_statement_items_file(statement: str, row: dict, result: dict) -> Path | None:
+    """Write the digested statement items in the compact public JSON format."""
+    stock_code = str(row.get("stock_code") or "").strip()
+    reporting_date = str(row.get("reporting_date") or "").strip()
+    if (not stock_code or not re.fullmatch(r"\d{6}", stock_code)
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", reporting_date)):
+        return None
+    suffix = {
+        "balance_sheet": "bs",
+        "income_statement": "is",
+        "cash_flow_statement": "cf",
+    }.get(statement)
+    if suffix is None:
+        return None
+
+    items = []
+    for item in result.get("items", []):
+        amount = item.get("amount")
+        if amount is None:
+            continue
+        items.append({
+            "k": int(item["item_id"]),
+            "v": float(Decimal(str(amount))),
+            "n": item.get("original_name") or item.get("name") or str(item["item_id"]),
+        })
+
+    payload = {
+        "pdf_hash": row.get("pdf_hash"),
+        "stock_code": stock_code,
+        "reporting_date": reporting_date,
+        "items": items,
+    }
+    output_dir = Path(__file__).resolve().parent / "statement-items" / stock_code[-2:] / stock_code
+    output_dir.mkdir(parents=True, exist_ok=True)
+    pdf_hash = str(row.get("pdf_hash") or "").strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", pdf_hash):
+        return None
+    output_path = output_dir / f"{stock_code}.{reporting_date}.{pdf_hash.lower()}.{suffix}.json"
+    temporary_path = output_path.with_suffix(output_path.suffix + ".tmp")
+    temporary_path.write_text(json.dumps(payload, ensure_ascii=False, indent=4) + "\n", encoding="utf-8")
+    temporary_path.replace(output_path)
+    return output_path
+
+
 def _print_result(row: dict, result: dict, storage=None) -> None:
     if result["passed"]:
         print(f"{row['pdf_hash']}: PASS", flush=True)
@@ -127,6 +171,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
             if not dry_run:
                 try:
                     save_row(storage, row, result, args)
+                    write_statement_items_file(statement, row, result)
                 except Exception as error:
                     storage.close()
                     result["passed"] = False

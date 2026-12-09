@@ -201,6 +201,7 @@ class ParsedBalanceSheet:
     shifted_items: set[int] = field(default_factory=set)
     issues: list[str] = field(default_factory=list)
     unmapped_rows: list[dict] = field(default_factory=list)
+    original_names: dict[int, str] = field(default_factory=dict)
 
 
 def check_report_metadata(row: dict, result: dict) -> tuple[str, int | None]:
@@ -293,6 +294,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         cells = split_cells(line)
         if len(cells) < 2:
             continue
+        original_name = clean_cell(cells[0]).strip()
         label = normalize_balance_label(cells[0])
         # Some PDF text extraction joins the current-period amount directly
         # onto the item label in the first cell, while leaving the prior
@@ -315,6 +317,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
                 if concatenated_amounts:
                     current_amount, prior_amount = concatenated_amounts.groups()
                     cells = [chart_label, current_amount, prior_amount]
+                    original_name = chart_label
                     label = chart_label
                     break
                 try:
@@ -322,6 +325,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
                 except ValueError:
                     continue
                 cells = [chart_label, suffix, *cells[1:]]
+                original_name = chart_label
                 label = chart_label
                 break
         # These rows disclose components already included in a parent balance
@@ -528,6 +532,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
                 continue
             if item.item_id == 110107 and previous[1] == 0 and amount not in (None, 0):
                 parsed[item.item_id] = (item, amount)
+                state.original_names[item.item_id] = original_name
                 continue
             if item.item_id == 110217 and amount == 0 and previous[1] != 0:
                 # Some reports repeat this legacy financial-asset label with
@@ -536,6 +541,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             if item.item_id == 110217 and previous[1] == 0 and amount not in (None, 0):
                 # Prefer the actual amount if the zero placeholder appeared first.
                 parsed[item.item_id] = (item, amount)
+                state.original_names[item.item_id] = original_name
                 continue
             if (amount is not None
                     and abs(previous[1] - amount) >= DUPLICATE_AMOUNT_ROUNDING_TOLERANCE):
@@ -544,6 +550,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
                 break
             continue
         parsed[item.item_id] = (item, amount)
+        state.original_names[item.item_id] = original_name
         if amount is not None and row_amount_column == 1 and amount_column == 2:
             shifted_items.add(item.item_id)
         if (amount is not None and amount_column == row_amount_column == 2
@@ -808,12 +815,14 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
             )
 
 
-def build_line_items(parsed: dict[int, tuple[LineItem, Decimal | None]], multiplier: int | None) -> list[dict]:
+def build_line_items(parsed: dict[int, tuple[LineItem, Decimal | None]], multiplier: int | None,
+                     original_names: dict[int, str] | None = None) -> list[dict]:
     """Convert validated statement amounts to proposed database item values."""
     items = []
     for item_id, (item, amount) in parsed.items():
         if amount is not None:
             items.append({"item_id": item_id, "english_name": item.english_name,
+                          "original_name": (original_names or {}).get(item_id, item.name),
                           "statement_amount": str(amount),
                           "amount": str(amount * multiplier) if multiplier is not None else None})
     return items
@@ -843,7 +852,7 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
         SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()))
     check_parent_totals(row, state.items, result, absolute_tolerance, relative_tolerance,
                         emit_equations=emit_equations)
-    result["items"] = build_line_items(state.items, multiplier)
+    result["items"] = build_line_items(state.items, multiplier, state.original_names)
     result.pop("_bank_layout", None)
     result["passed"] = not result["issues"]
     return result

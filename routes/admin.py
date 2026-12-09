@@ -88,7 +88,7 @@ def update_report_digestion_stage(pdf_hash: str, data: ReportStageUpdate) -> dic
 
 @router.delete("/report-digestion/{pdf_hash}")
 def delete_report_digestion(pdf_hash: str) -> dict:
-    """Remove a report's enrollment and its local PDF file."""
+    """Remove a report's enrollment and delete its PDF when it is in reports/."""
     project_dir = _project_dir_provider()
     with _storage_factory() as storage:
         if not storage.database_url:
@@ -98,8 +98,10 @@ def delete_report_digestion(pdf_hash: str) -> dict:
             if registered_path is None:
                 raise HTTPException(status_code=404, detail="Report not found")
             path = (project_dir / registered_path).resolve()
-            if not path.is_relative_to((project_dir / "reports").resolve()) or path.suffix.lower() != ".pdf":
-                raise HTTPException(status_code=403, detail="PDF is outside report directories")
+            delete_pdf = (
+                path.is_relative_to((project_dir / "reports").resolve())
+                and path.suffix.lower() == ".pdf"
+            )
             local_path = storage.delete_report_digestion(pdf_hash)
         except HTTPException:
             raise
@@ -108,12 +110,13 @@ def delete_report_digestion(pdf_hash: str) -> dict:
             raise HTTPException(status_code=503, detail="Unable to delete report enrollment") from exc
         if local_path is None:
             raise HTTPException(status_code=404, detail="Report not found")
-        try:
-            path.unlink(missing_ok=True)
-        except OSError as exc:
-            _logger().warning("Report enrollment was deleted but its PDF could not be removed", exc_info=True)
-            raise HTTPException(status_code=500, detail="Enrollment deleted, but unable to delete report PDF") from exc
-        return {"pdf_hash": pdf_hash, "deleted": True, "pdf_deleted": True}
+        if delete_pdf:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                _logger().warning("Report enrollment was deleted but its PDF could not be removed", exc_info=True)
+                raise HTTPException(status_code=500, detail="Enrollment deleted, but unable to delete report PDF") from exc
+        return {"pdf_hash": pdf_hash, "deleted": True, "pdf_deleted": delete_pdf}
 
 
 @router.get("/report-digestion")

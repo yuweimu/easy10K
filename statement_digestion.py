@@ -36,6 +36,7 @@ from statement_tolerance import subtotal_tolerance
 class ParsedStatement:
     amounts: dict[int, Decimal | None] = field(default_factory=dict)
     labels: dict[int, str] = field(default_factory=dict)
+    original_names: dict[int, str] = field(default_factory=dict)
     fuzzy_rows: dict[int, dict] = field(default_factory=dict)
     ambiguous_rows: dict[int, int] = field(default_factory=dict)
     shifted_items: set[int] = field(default_factory=set)
@@ -2074,6 +2075,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                             for previous in state.labels.get(item_id, "").split("、"))):
                 state.amounts[item_id] += amount
                 state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
                 continue
             if item_id == 820202 and amount is not None:
                 development_label = "购建开发支出支付的现金"
@@ -2085,6 +2087,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     # Add both rows even when their amounts are equal.
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{previous_label}、{label}"
+                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
                     continue
             # Distinct rows matching a cash-receipt pattern share one item,
             # even when their amounts are equal. Track whole labels because
@@ -2110,6 +2113,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     # shareholder-dividend payment row.
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
                     continue
                 # Reports may show the same cash-flow receipt/payment under
                 # two labels, with one presentation explicitly zero. Keep
@@ -2121,6 +2125,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
                         and item_id == 810127 and state.amounts[item_id] == 0):
                     state.amounts[item_id], state.labels[item_id] = amount, label
+                    state.original_names[item_id] = raw
                     continue
                 # A dash/blank duplicate presentation is zero, not a competing
                 # amount. Ignore it if the same mapped item already has value.
@@ -2138,6 +2143,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                         "f6c8521d7431f387de79df7185f8720f",
                 } and state.amounts[item_id] == 0 and amount != 0):
                     state.amounts[item_id], state.labels[item_id] = amount, label
+                    state.original_names[item_id] = raw
                     continue
                 if (pdf_hash == "e9d5799e4d801e8715e1b7d30bc26aca"
                         and item_id == 110107 and amount == 0):
@@ -2148,12 +2154,14 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     continue
                 if item_id in (820107, 820207, 830104) and state.amounts[item_id] == 0:
                     state.amounts[item_id], state.labels[item_id] = amount, label
+                    state.original_names[item_id] = raw
                     if item_id in cash_receipt_labels:
                         cash_receipt_labels[item_id] = {label}
                     continue
                 if separate_receipt:
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
                     cash_receipt_labels[item_id].add(label)
                     continue
                 if item_id == 57010105 and amount == 0:
@@ -2162,6 +2170,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     continue
                 if item_id == 57010105 and state.amounts[item_id] == 0:
                     state.amounts[item_id], state.labels[item_id] = amount, label
+                    state.original_names[item_id] = raw
                     continue
                 if (pdf_hash == "721cf2bf3ebc5dbff53650dd00b98e48"
                         and item_id == 820201 and "在建工程" in label):
@@ -2169,6 +2178,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     # alongside its fixed-asset construction payments.
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
                     continue
                 if (pdf_hash == "37a853a5c9a2ba57c52ec7b005cc2640"
                         and item_id == 820207
@@ -2177,12 +2187,14 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     # subsidiary cash-payment details under combined item 820207.
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
                     continue
                 if (pdf_hash == "25adfef7f624057fb755889a67f86ac2"
                         and item_id == 820207
                         and label != state.labels.get(item_id)):
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
                     continue
                 aggregate_rows = {
                     830210: {
@@ -2272,10 +2284,12 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                         or icbc_fixed_asset_aggregation):
                     state.amounts[item_id] += amount
                     state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
                     continue
                 state.issues.append(f"Conflicting amounts for item {item_id}: {state.amounts[item_id]} and {amount}")
             continue
         state.amounts[item_id], state.labels[item_id] = amount, label
+        state.original_names[item_id] = raw
         if item_id in cash_receipt_labels:
             cash_receipt_labels[item_id] = {label}
         if fuzzy_match:
@@ -2483,6 +2497,7 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
                                                    NET_PROFIT_OWNERSHIP_ID,
                                                    PER_SHARE_ITEMS_ID}:
             result["items"].append({"item_id": item_id, "english_name": chart._items_by_id[item_id].english_name,
+                                    "original_name": state.original_names.get(item_id, chart._items_by_id[item_id].name),
                                     "statement_amount": str(amount), "amount_unit": "元/股" if item_id in per_share_ids else "元",
                                     "amount": str(amount if item_id in per_share_ids else amount * multiplier) if multiplier else None})
     result["passed"] = not result["issues"]
