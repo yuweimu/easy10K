@@ -97,6 +97,9 @@ def _print_result(row: dict, result: dict, storage=None) -> None:
         print(json.dumps({key: value for key, value in result.items()
                           if key != "items"}, ensure_ascii=False), flush=True)
 
+def is_insurance_company(code: str) -> bool:
+    return code in {"601318", "601319", "601628"}
+
 
 def print_equation(pdf_hash: str, item_id: int, item_name: str,
                    amount, expression: str, total, difference, tolerance,
@@ -163,8 +166,9 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                     row = {**row, statement: exported[statement]}
                 result = check_report(
                     row,
-                    insurance_chart if str(row.get("stock_code", ""))
-                    in {"601318", "601319", "601628"} else default_chart,
+                    insurance_chart if is_insurance_company(
+                        str(row.get("stock_code", ""))
+                    ) else default_chart,
                     absolute_tolerance=args.absolute_tolerance,
                     relative_tolerance=args.relative_tolerance,
                     emit_equations=args.equation,

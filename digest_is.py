@@ -483,7 +483,7 @@ def accounting_equations(state, result):
     # children have themselves been derived from their reported components.
     for parent in sorted((OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID,
                           OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID,
+                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, 570102,
                           OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
                          key=lambda item_id: len(str(item_id)), reverse=True):
         children = [item_id for item_id in values

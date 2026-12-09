@@ -6,7 +6,7 @@ from difflib import SequenceMatcher
 import re
 
 from digest_bs import check_report_metadata, clean_cell, parse_amount, select_amount_column
-from digest_cli import print_equation, run_digest_cli
+from digest_cli import is_insurance_company, print_equation, run_digest_cli
 from item_ids import (
     ASSET_DISPOSAL_INCOME_ID, ASSET_IMPAIRMENT_LOSS_ID, CREDIT_IMPAIRMENT_ID,
     FAIR_VALUE_CHANGE_ID, INVESTMENT_INCOME_ID, OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
@@ -1260,7 +1260,8 @@ SOURCE_INCOME_IGNORED_ROWS = {
 }
 
 
-def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash=None):
+def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash=None,
+                    stock_code=None):
     state = ParsedStatement()
     cash_receipt_labels = {item_id: set() for item_id in CASH_RECEIPT_PATTERNS}
     allowed = lambda item_id: (int(str(OPERATING_REVENUE_ID)[:2])
@@ -1281,7 +1282,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # The chart repeats these captions under bank revenue item 4111.
             # In a standard income statement they belong to investment
             # income/loss item 44 instead.
-            return chart._items_by_id.get(INVESTMENT_INCOME_ID), False, 1.0
+            item = (chart._items_by_id.get(INVESTMENT_INCOME_ID)
+                    or chart.get(matching_label))
+            return item, False, 1.0
         if (statement == "income_statement"
                 and matching_label.startswith("财务费用（收益以")
                 and "号填列）" in matching_label):
@@ -1478,6 +1481,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
     income_statement_text = clean_cell(markdown)
     bank_income_statement = (
         statement == "income_statement"
+        and not is_insurance_company(str(stock_code or ""))
         and any(label in income_statement_text
                 for label in ("利息净收入", "利息净支出"))
         and "手续费及佣金净收入" in income_statement_text
@@ -1499,6 +1503,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
     }
     bank_cash_flow_statement = (
         statement == "cash_flow_statement"
+        and not is_insurance_company(str(stock_code or ""))
         and any(
             normalize_label(cells[0]) in bank_cash_flow_markers
             and any(parse_amount(cell) is not None for cell in cells[1:])
@@ -1772,6 +1777,13 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         item, fuzzy_match, fuzzy_score = ((None, False, None)
                                           if label.endswith(("产生的现金流量", "使用的现金流量"))
                                           else find_item(label, fuzzy=label not in aliases))
+        if (statement == "cash_flow_statement"
+                and is_insurance_company(str(stock_code or ""))):
+            # Insurance charts carry their own cash-flow item IDs. Prefer an
+            # exact chart caption over generic aliases shared with bank charts.
+            item = chart.items.get(label) or item
+            if item is not None and item.name == label:
+                fuzzy_match = False
         item_id = item.item_id if item else aliases.get(label)
         source_income_item_id = SOURCE_INCOME_ROWS.get(pdf_hash, {}).get(label)
         if source_income_item_id is not None:
@@ -1812,6 +1824,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             fuzzy_match = False
         if (statement == "cash_flow_statement"
                 and in_financing_cash_flow_section
+                and 830203 in chart._items_by_id
                 and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
             item_id = 830203
             fuzzy_match = False
@@ -1968,6 +1981,10 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             if label in ("利息收入", "息收入"):
                 if bank_income_statement:
                     item_id = 410301
+                elif is_insurance_company(str(stock_code or "")):
+                    chart_item = chart.items.get(label) or chart.items.get("利息收入")
+                    if chart_item is not None:
+                        item_id = chart_item.item_id
                 else:
                     item_id = INTEREST_INCOME_ID if finance_details else 4103
             elif label.lstrip("－-–—−") == "其他" and oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
@@ -2427,7 +2444,8 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
     result["issues"] = [issue.replace("balance_sheet", statement) for issue in result["issues"]]
     if row.get("stock_code") and not re.fullmatch(r"\d{6}", str(row["stock_code"])):
         result["issues"].append("Invalid stock_code")
-    state = parse_statement(markdown, chart, statement, row.get("reporting_date"), pdf_hash=row["pdf_hash"])
+    state = parse_statement(markdown, chart, statement, row.get("reporting_date"),
+                            pdf_hash=row["pdf_hash"], stock_code=row.get("stock_code"))
     result["issues"].extend(state.issues)
     if (statement == "income_statement"
             and OPERATING_REVENUE_ID in state.amounts
@@ -2475,15 +2493,19 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
     adjustments = resolve_shifted_amounts(state, equations, required_ids, absolute_tolerance, relative_tolerance)
     if adjustments:
         result["column_adjustments"] = adjustments
+    def item_name(item_id):
+        item = chart._items_by_id.get(item_id)
+        return state.original_names.get(item_id) or (item.name if item else str(item_id))
+
     for equation in equations:
         check = evaluate_equation(equation, state, absolute_tolerance, relative_tolerance)
         result["checks"].append(check)
         if not check["passed"] or emit_equations:
-            expression = " + ".join(f"{sign} × {state.amounts.get(item_id) or 0}({state.original_names.get(item_id, chart._items_by_id[item_id].name)}, {item_id})"
+            expression = " + ".join(f"{sign} × {state.amounts.get(item_id) or 0}({item_name(item_id)}, {item_id})"
                                     for item_id, sign in equation.terms)
             print_equation(
                 row["pdf_hash"], equation.target,
-                state.original_names.get(equation.target, chart._items_by_id[equation.target].name),
+                item_name(equation.target),
                 check["amount"], expression, check["children_sum"],
                 check["difference"], check["tolerance"], check["passed"],
                 show_passed=emit_equations,

@@ -18,9 +18,7 @@ from item_ids import (
     ASSETS_ID, CAPITAL_RESERVE_ID, CASH_ID, CURRENT_ASSETS_ID,
     CURRENT_ASSETS_OTHER_DETAIL_ID, CURRENT_ASSETS_TOTAL_DETAIL_ID,
     CURRENT_ASSETS_TOTAL_ID, CURRENT_ASSETS_AMBIGUOUS_IDS,
-    CURRENT_ASSETS_LOANS_ID, NONCURRENT_ASSETS_LOANS_ID,
-    CURRENT_LIABILITIES_AMBIGUOUS_IDS, CURRENT_LIABILITIES_LEASE_ID,
-    NONCURRENT_LIABILITIES_LEASE_ID, EQUITY_ID, EQUITY_TOTAL_ID,
+    CURRENT_LIABILITIES_AMBIGUOUS_IDS, EQUITY_ID, EQUITY_TOTAL_ID,
     CURRENT_LIABILITIES_ID, LIABILITIES_ID, OTHER_EQUITY_DETAIL_ID,
     OTHER_RECEIVABLES_ID, OTHER_EQUITY_TOTAL_ID,
     RECEIVABLE_COMPONENT_IDS, RECEIVABLES_TOTAL_ID, RECEIVABLE_ACCOUNTS_ID,
@@ -275,7 +273,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
 
     lines = markdown.splitlines()
     bank_layout = is_bank_balance_sheet(markdown)
-    insurance_layout = "保险合同负债" in markdown and "分出再保险合同负债" in markdown
     table_width = None
     # Consolidated balance sheets normally list current assets first, but some
     # reports omit the section-heading row and begin directly with its items.
@@ -336,7 +333,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             # deposit breakdown; retain it in the export without counting it
             # as a separate balance-sheet asset.
             continue
-        if label in ("其中：衍生金融资产", "其中：衍生金融负债", "其中：可续期公司债",
+        if label in ("其中：可续期公司债",
                      "其中：存放财务公司款项", "其中：已完工尚未结算",
                      "其中：已结算尚未完工"):
             continue
@@ -387,7 +384,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             # Some reports omit the section-heading rows and show only the
             # current-assets subtotal between the current and non-current
             # detail. Use that subtotal as the context boundary for ambiguous
-            # labels such as 衍生金融资产.
+            # asset labels.
             asset_section = "noncurrent"
         if label.startswith("流动负债") and "合计" not in label:
             liability_section = "current"
@@ -417,11 +414,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             # China Life's legacy "贷款" balance-sheet presentation maps to
             # the chart's loans-and-advances line; keep the source label.
             item = chart._items_by_id.get(110201)
-        if insurance_layout and label == "应付债券":
-            # Insurer statements present debt without a current/non-current split.
-            item = chart._items_by_id.get(210203)
-        elif insurance_layout and label == "租赁负债":
-            item = chart._items_by_id.get(210205)
         if label == "可供出售金融资产":
             # Legacy available-for-sale assets can be reported in either
             # current or non-current assets. Resolve the shared source
@@ -434,26 +426,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             # The same legacy label can appear under non-current assets; map
             # that occurrence to other non-current financial assets.
             item = chart._items_by_id.get(110217)
-        elif label == "衍生金融资产":
-            # The same line-item name is used for current (110109) and
-            # non-current (110202) assets; resolve it from the active section.
-            item = chart._items_by_id.get(
-                110109 if asset_section == "current" else 110202
-            )
-        elif label in ("发放贷款和垫款", "发放贷款及垫款"):
-            item = chart._items_by_id.get(
-                CURRENT_ASSETS_LOANS_ID if asset_section == "current"
-                else NONCURRENT_ASSETS_LOANS_ID
-            )
-        elif label == "租赁负债":
-            lease_item_id = {
-                "current": CURRENT_LIABILITIES_LEASE_ID,
-                "noncurrent": NONCURRENT_LIABILITIES_LEASE_ID,
-            }.get(liability_section)
-            if (bank_layout or insurance_layout) and lease_item_id is None:
-                lease_item_id = NONCURRENT_LIABILITIES_LEASE_ID
-            item = (chart._items_by_id.get(lease_item_id)
-                    if lease_item_id is not None else None)
         elif label == "预计负债":
             provision_item_id = {
                 "current": 210146,
@@ -463,24 +435,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
                 provision_item_id = 210146
             item = (chart._items_by_id.get(provision_item_id)
                     if provision_item_id is not None else None)
-        elif label == "衍生金融负债":
-            derivative_liability_id = {
-                "current": 210109,
-                "noncurrent": 210202,
-            }.get(liability_section)
-            if bank_layout and derivative_liability_id is None:
-                derivative_liability_id = 210202
-            item = (chart._items_by_id.get(derivative_liability_id)
-                    if derivative_liability_id is not None else None)
-        elif label == "应付债券":
-            bonds_payable_id = {
-                "current": 210106,
-                "noncurrent": 210203,
-            }.get(liability_section)
-            if (bank_layout or insurance_layout) and bonds_payable_id is None:
-                bonds_payable_id = 210203
-            item = (chart._items_by_id.get(bonds_payable_id)
-                    if bonds_payable_id is not None else None)
         if label == "其他权益工具":
             equity_instruments_context = True
         elif equity_instruments_context:
@@ -499,7 +453,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             "优先股", "其中：优先股", "永续债", "其中：永续债",
         }:
             # These names also occur below 其他权益工具. In the liability
-            # section, they are the children of 应付债券 instead.
+            # section, they are the bond detail rows instead.
             bond_detail_id = 21020301 if "优先股" in label else 21020302
             item = chart._items_by_id.get(bond_detail_id)
         if item is None or item.item_id in (0, ROOT_ITEM_ID, UNMAPPED_ITEM_ID):
@@ -660,7 +614,7 @@ def resolve_shifted_amounts(state: ParsedBalanceSheet, absolute_tolerance: Decim
 
 def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], result: dict,
                          stock_code: str | None = None,
-                         source_exceptions=()) -> None:
+                         source_exceptions=(), chart: LineItemChart | None = None) -> None:
     """Summarize the required nonzero checks and record any failures."""
     issues, checks = result["issues"], result["checks"]
     failed_required_ids = []
@@ -674,6 +628,11 @@ def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], res
     optional_ids = OPTIONAL_REQUIRED_ITEMS_BY_STOCK.get(str(stock_code), set())
     optional_ids = optional_ids | set(source_exceptions)
     required_ids = tuple(item_id for item_id in required_ids if item_id not in optional_ids)
+    if chart is not None:
+        # A chart may use a different item hierarchy (for example, the
+        # insurance chart). Only require items that exist in the active chart.
+        required_ids = tuple(item_id for item_id in required_ids
+                             if item_id in chart._items_by_id)
     if source_exceptions:
         checks.append({"check": "source_report_required_item_exception",
                        "pdf_hash": result["pdf_hash"],
@@ -853,7 +812,7 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
         result["issues"].append(f"Unmapped balance-sheet rows: {len(state.unmapped_rows)}")
     check_required_items(
         state.items, result, row.get("stock_code"),
-        SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()))
+        SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()), chart)
     check_parent_totals(row, state.items, result, absolute_tolerance, relative_tolerance,
                         original_names=state.original_names,
                         emit_equations=emit_equations)
