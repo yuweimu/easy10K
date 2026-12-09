@@ -14,7 +14,7 @@ import tempfile
 import pymupdf
 
 from digest_bs import clean_cell, parse_amount, UNITS
-from digest_cli import is_insurance_company
+from digest_cli import is_banking_company, is_insurance_company
 from line_item_chart import LineItemChart
 
 
@@ -114,9 +114,13 @@ def locate_source(record, item_id, path, cache_dir):
         raise ValueError("The source statement's currency unit cannot be verified")
     unit = next(iter(units))
     target = Decimal(str(record["amount"])) / UNITS[unit]
-    chart = LineItemChart(
-        Path(__file__).with_name("item-charts") / "insurance.txt"
-    ) if is_insurance_company(str(record.get("stock_code") or "")) else LineItemChart()
+    stock_code = str(record.get("stock_code") or "")
+    chart_path = None
+    if is_insurance_company(stock_code):
+        chart_path = Path(__file__).with_name("item-charts") / "insurance.txt"
+    elif is_banking_company(stock_code):
+        chart_path = Path(__file__).with_name("item-charts") / "banking.txt"
+    chart = LineItemChart(chart_path) if chart_path else LineItemChart()
     matches = {}
     for row in _source_rows(path, statement, record["pdf_hash"], cache_dir):
         cells = row.get("cells") or []

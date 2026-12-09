@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from line_item_chart import LineItem, LineItemChart
-from digest_cli import is_insurance_company, print_equation, run_digest_cli
+from digest_cli import is_banking_company, is_insurance_company, print_equation, run_digest_cli
 from statement_tolerance import subtotal_tolerance
 from item_ids import (
     ASSETS_ID, CAPITAL_RESERVE_ID, CASH_ID, CURRENT_ASSETS_ID,
@@ -143,7 +143,8 @@ SECURITIES_LAYOUT_MARKERS = (
 
 
 def is_bank_balance_sheet(markdown: str, stock_code: str | None = None) -> bool:
-    if is_insurance_company(str(stock_code or "")):
+    if (is_insurance_company(str(stock_code or ""))
+            or is_banking_company(str(stock_code or ""))):
         return False
     compact = clean_cell(markdown)
     return (
@@ -435,7 +436,8 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             # The same legacy label can appear under non-current assets; map
             # that occurrence to other non-current financial assets.
             item = chart._items_by_id.get(110217)
-        elif label == "预计负债":
+        elif (label == "预计负债" and not bank_layout
+              and not is_banking_company(str(stock_code or ""))):
             provision_item_id = {
                 "current": 210146,
                 "noncurrent": 210221,

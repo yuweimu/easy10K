@@ -165,6 +165,9 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
         insurance_chart = LineItemChart(
             Path(__file__).with_name("item-charts") / "insurance.txt"
         )
+        banking_chart = LineItemChart(
+            Path(__file__).with_name("item-charts") / "banking.txt"
+        )
         for row in rows:
             try:
                 print(f"{row['pdf_hash']}: Markdown source: {markdown_source(row)}", flush=True)
@@ -173,9 +176,9 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                     row = {**row, statement: exported[statement]}
                 result = check_report(
                     row,
-                    insurance_chart if is_insurance_company(
-                        str(row.get("stock_code", ""))
-                    ) else default_chart,
+                    insurance_chart if is_insurance_company(str(row.get("stock_code", "")))
+                    else banking_chart if is_banking_company(str(row.get("stock_code", "")))
+                    else default_chart,
                     absolute_tolerance=args.absolute_tolerance,
                     relative_tolerance=args.relative_tolerance,
                     emit_equations=args.equation,

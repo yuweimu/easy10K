@@ -21,7 +21,7 @@ from item_ids import (
     OPERATING_REVENUE_ID,
 )
 from line_item_chart import LineItemChart
-from digest_cli import is_insurance_company
+from digest_cli import is_banking_company, is_insurance_company
 from line_item_storage import LineItemStorage
 from ratio_analysis import ratio_rows
 from report_sources import locate_source, render_page
@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 line_item_chart = LineItemChart()
 insurance_line_item_chart = LineItemChart(PROJECT_DIR / "item-charts" / "insurance.txt")
+banking_line_item_chart = LineItemChart(PROJECT_DIR / "item-charts" / "banking.txt")
 stock_search_engine = StockSearchEngine(
     PROJECT_DIR / "suggest" / "stock_list.txt",
     PROJECT_DIR / "suggest" / "pinyin_dict.txt",
@@ -52,7 +53,11 @@ _source_cache_dir_provider = lambda: SOURCE_CACHE_DIR
 
 
 def _line_item_chart_for_stock(stock_code: str) -> LineItemChart:
-    return insurance_line_item_chart if is_insurance_company(stock_code) else line_item_chart
+    if is_insurance_company(stock_code):
+        return insurance_line_item_chart
+    if is_banking_company(stock_code):
+        return banking_line_item_chart
+    return line_item_chart
 
 
 def configure_runtime(*, storage_factory, logger_provider, project_dir_provider,
