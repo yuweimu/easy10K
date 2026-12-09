@@ -1816,6 +1816,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 item_id = 810221
         if (statement == "cash_flow_statement"
                 and in_investing_cash_flow_section
+                and not is_insurance_company(str(stock_code or ""))
                 and label not in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {})
                 and not re.search(r"联营|合营", label)
                 and not re.search(r"部分少数股权", label)
