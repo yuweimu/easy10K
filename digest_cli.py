@@ -151,7 +151,10 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
             print("Summary: 0 succeeded, 1 failed", flush=True)
             return 1
 
-        chart = LineItemChart()
+        default_chart = LineItemChart()
+        insurance_chart = LineItemChart(
+            Path(__file__).with_name("item-charts") / "insurance.txt"
+        )
         for row in rows:
             try:
                 print(f"{row['pdf_hash']}: Markdown source: {markdown_source(row)}", flush=True)
@@ -159,7 +162,9 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                 if exported is not None:
                     row = {**row, statement: exported[statement]}
                 result = check_report(
-                    row, chart,
+                    row,
+                    insurance_chart if str(row.get("stock_code", ""))
+                    in {"601318", "601319", "601628"} else default_chart,
                     absolute_tolerance=args.absolute_tolerance,
                     relative_tolerance=args.relative_tolerance,
                     emit_equations=args.equation,
