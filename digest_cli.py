@@ -100,6 +100,13 @@ def _print_result(row: dict, result: dict, storage=None) -> None:
 def is_insurance_company(code: str) -> bool:
     return code in {"601318", "601319", "601628"}
 
+def is_banking_company(code: str) -> bool:
+    return code in {
+        "000001", "001227",
+        "002142", "600000", "600015", "600016", "600036",
+        "600919", "601398", "601288", "601988"
+    }
+
 
 def print_equation(pdf_hash: str, item_id: int, item_name: str,
                    amount, expression: str, total, difference, tolerance,

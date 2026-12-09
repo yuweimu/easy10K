@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from line_item_chart import LineItem, LineItemChart
-from digest_cli import print_equation, run_digest_cli
+from digest_cli import is_insurance_company, print_equation, run_digest_cli
 from statement_tolerance import subtotal_tolerance
 from item_ids import (
     ASSETS_ID, CAPITAL_RESERVE_ID, CASH_ID, CURRENT_ASSETS_ID,
@@ -142,7 +142,9 @@ SECURITIES_LAYOUT_MARKERS = (
 )
 
 
-def is_bank_balance_sheet(markdown: str) -> bool:
+def is_bank_balance_sheet(markdown: str, stock_code: str | None = None) -> bool:
+    if is_insurance_company(str(stock_code or "")):
+        return False
     compact = clean_cell(markdown)
     return (
         sum(marker in compact for marker in BANK_LAYOUT_MARKERS) >= 2
@@ -256,7 +258,8 @@ def select_amount_column(cells: list[str], amount_column: int) -> int:
     return row_amount_column
 
 
-def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | None = None) -> ParsedBalanceSheet:
+def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | None = None,
+                        stock_code: str | None = None) -> ParsedBalanceSheet:
     """Map Markdown rows to items, retaining column-shift evidence and errors."""
     amount_column = 1
     state = ParsedBalanceSheet()
@@ -272,20 +275,13 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         return label.replace(":", "：").rstrip("=＝")
 
     lines = markdown.splitlines()
-    bank_layout = is_bank_balance_sheet(markdown)
+    bank_layout = is_bank_balance_sheet(markdown, stock_code)
     table_width = None
     # Consolidated balance sheets normally list current assets first, but some
     # reports omit the section-heading row and begin directly with its items.
     asset_section = "current"
     liability_section = None
     equity_instruments_context = False
-    financial_investment_context = False
-    insurance_financial_investment_ids = {
-        "以公允价值计量且其变动计入当期损益的金融资产": 115001,
-        "债权投资": 115004,
-        "其他债权投资": 115007,
-        "其他权益工具投资": 115010,
-    }
     normalized_chart_labels = sorted(
         ((clean_cell(name).replace("(", "（").replace(")", "）"), name)
          for name in chart.items),
@@ -379,16 +375,11 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         section_heading = label.rstrip().endswith(("：", ":"))
         label = label.rstrip("：:")
         if label.startswith("金融投资："):
-            # Insurer statements may prefix the first detail row with the
-            # aggregate heading (for example, “金融投资：债权投资”).
+            # Some statements prefix an investment detail with its section heading.
             label = label[len("金融投资："):].strip()
-            financial_investment_context = True
         elif label == "金融投资":
-            financial_investment_context = True
             if not any(clean_cell(cell) for cell in cells[1:]):
                 continue
-        elif label not in insurance_financial_investment_ids:
-            financial_investment_context = False
         if (label in OPTIONAL_FINANCIAL_INSTITUTION_ROWS
                 and not any(clean_cell(cell) for cell in cells[1:])):
             # Some industrial-group reports include a banking template with
@@ -424,10 +415,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         if label in ("流动负债", "非流动负债"):
             continue
         item = chart.get(label)
-        if financial_investment_context:
-            detail_id = insurance_financial_investment_ids.get(label)
-            if detail_id is not None:
-                item = chart._items_by_id.get(detail_id)
         if label == "贷款" and pdf_hash in {
                 "a46ca96e6e0d9da29bb63307a1d502bc",
                 "de6c601a996aa46079fb9deb8596c572",
@@ -822,8 +809,8 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
               "tolerance": {"absolute_statement_units": str(absolute_tolerance),
                             "relative": str(relative_tolerance)}}
     markdown, multiplier = check_report_metadata(row, result)
-    state = parse_balance_sheet(markdown, chart, row["pdf_hash"])
-    result["_bank_layout"] = is_bank_balance_sheet(markdown)
+    state = parse_balance_sheet(markdown, chart, row["pdf_hash"], row.get("stock_code"))
+    result["_bank_layout"] = is_bank_balance_sheet(markdown, row.get("stock_code"))
     result["issues"].extend(state.issues)
     result["unmapped_rows"] = state.unmapped_rows
     adjustments = resolve_shifted_amounts(state, absolute_tolerance, relative_tolerance,
