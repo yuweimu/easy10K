@@ -537,7 +537,7 @@ function App() {
     setError(null);
     try {
       const [chart, statementItems] = await Promise.all([
-        getJson<LineItemChartResponse>("/line-item-chart"),
+        getJson<LineItemChartResponse>(`/line-item-chart?stock_code=${encodeURIComponent(code)}`),
         getJson<BalanceSheetItem[]>(
           `${statementEndpoint}/${encodeURIComponent(code)}`,
         ),
