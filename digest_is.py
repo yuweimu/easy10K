@@ -576,16 +576,7 @@ def accounting_equations(state, result):
         result["issues"].append("Missing revenue: expected 营业总收入 or 营业收入")
     if not costs:
         result["issues"].append("Missing operating cost or expense items")
-    # Blank generic template rows can map to bank-specific IDs. Only treat
-    # the statement as a bank layout when at least one such line has an amount.
-    # These IDs have aliases shared by ordinary industrial statements
-    # (investment income, fair-value changes, and asset disposals). They do
-    # not establish a bank presentation by themselves. Use only disclosures
-    # that are specific to the banking layout.
-    bank_income_statement = any(values.get(item_id) is not None
-                                for item_id in (410301, 410303, 410701, 410703,
-                                                4113, 4229))
-    adjustment_ids = () if bank_income_statement else PROFIT_ADJUSTMENT_IDS
+    adjustment_ids = PROFIT_ADJUSTMENT_IDS
     if credit_impairment_is_cost_child:
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != CREDIT_IMPAIRMENT_ID)
     elif (CREDIT_IMPAIRMENT_ID in state.labels and OPERATING_PROFIT_ID in state.labels

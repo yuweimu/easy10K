@@ -1277,11 +1277,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         if normalized_label in source_rows:
             return chart._items_by_id.get(source_rows[normalized_label]), False, None
         matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
-        if (statement == "income_statement" and not bank_income_statement
+        if (statement == "income_statement"
                 and matching_label in {"投资收益", "投资损失"}):
-            # The chart repeats these captions under bank revenue item 4111.
-            # In a standard income statement they belong to investment
-            # income/loss item 44 instead.
+            # Resolve repeated investment-income captions through the active chart.
             item = (chart._items_by_id.get(INVESTMENT_INCOME_ID)
                     or chart.get(matching_label))
             return item, False, 1.0
@@ -1478,40 +1476,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             if (cells := split_cells(line))
         )
     )
-    income_statement_text = clean_cell(markdown)
-    bank_income_statement = (
-        statement == "income_statement"
-        and not is_insurance_company(str(stock_code or ""))
-        and any(label in income_statement_text
-                for label in ("利息净收入", "利息净支出"))
-        and "手续费及佣金净收入" in income_statement_text
-        # Brokers and other financial companies also report net interest and
-        # commission income. The gross interest rows distinguish this layout
-        # before applying section-specific mappings to generic captions such
-        # as 投资收益, 其他收益, and 信用减值损失.
-        and all(label in income_statement_text for label in (
-            "利息收入", "利息支出",
-        ))
-    )
-    bank_cash_flow_markers = {
-        "客户存款净额",
-        "客户存款和同业存放款项净增加额",
-        "发放贷款及垫款净增加额",
-        "发放贷款和垫款净增加额",
-        "存放中央银行款项净增加额",
-        "吸收存款和同业存放款项净减少额",
-    }
-    bank_cash_flow_statement = (
-        statement == "cash_flow_statement"
-        and not is_insurance_company(str(stock_code or ""))
-        and any(
-            normalize_label(cells[0]) in bank_cash_flow_markers
-            and any(parse_amount(cell) is not None for cell in cells[1:])
-            for line in markdown.splitlines()
-            if (cells := split_cells(line))
-        )
-    )
-
     def statement_amount_column(cells):
         return select_amount_column(cells, amount_column)
 
@@ -1796,14 +1760,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # caption with its first cash inflow item.
             item_id = 830101
             in_financing_cash_flow_section = True
-        if bank_income_statement and label in {
-            # These brokerage commission lines are a breakdown of the
-            # aggregated "手续费及佣金净收入" row, not additional revenue.
-            "经纪业务手续费净收入",
-            "投资银行业务手续费净收入",
-            "资产管理业务手续费净收入",
-        }:
-            continue
         if statement == "cash_flow_statement":
             if item_id == 8101:
                 in_operating_cash_outflows = True
@@ -1829,136 +1785,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
             item_id = 830203
             fuzzy_match = False
-        if bank_cash_flow_statement:
-            # Bank statements distinguish cash inflows/outflows using paired
-            # "净增加/净减少" captions. Several resemble standard labels, so
-            # resolve them by the row's section and direction before using a
-            # fuzzy chart-name match.
-            bank_cash_flow_items = {
-                "发放贷款和垫款净增加额": 810203,
-                "发放贷款及垫款净增加额": 810203,
-                "存放中央银行款项净增加额": 810205,
-                "吸收存款和同业存放款项净减少额": 810221,
-                "向中央银行借款净增加额": 810105,
-                "向中央银行借款净减少额": 810229,
-                "向其他金融机构拆入资金净减少额": 810231,
-                # OCR occasionally confuses 项 with 型 in this bank row.
-                "存放中央银行和同业款型净减少额": 810129,
-                "卖出回购金融资产款净增加额": 810119,
-                "为交易目的而持有的金融资产净减少额": 810133,
-                "卖出回购金融资产款净减少额": 810225,
-                "为交易目的而持有的金融资产净增加额": 810227,
-                "为交易目的而持有的金融资产净变动额": 810227,
-                "偿还租赁负债支付的现金": 830207,
-                "客户存款净额": 810103,
-                "同业及其他金融机构存放款项净额": 810103,
-                "向中央银行借款净额": 810105,
-                "拆入资金净额": 810117,
-                "拆入资金净变动额": 810117,
-                "拆出资金净额": 810131,
-                "买入返售款项净额": 810141,
-                "卖出回购款项净额": 810119,
-                "以公允价值计量且其变动计入当期损益的金融资产净额": 810133,
-                "以公允价值计量且其变动计入当期损益的金融负债净额": 810143,
-                "存款证净额": 810145,
-                "收取的利息、手续费及佣金的现金": 810115,
-                "支付的利息、手续费及佣金的现金": 810211,
-                "处置抵债资产收到的现金": 810147,
-                "客户贷款及垫款净额": 810203,
-                "存放同业及其他金融机构款项净额": 810205,
-                        "收到的其他与经营活动有关的现金": 810125,
-                "增资子公司所支付的现金": 820207,
-                "发行其他权益工具收到的现金": 830108,
-                "发行债务证券所收到的现金": 830104,
-                "发行永续债收到的现金": 830104,
-                "其中：发行永续债收到的现金": 83010102,
-                "其中：发行永续债收到的现金": 83010102,
-                "偿还债务证券所支付的现金": 830201,
-                "支付其他与筹资活动有关的现金": 830205,
-            }
-            source_cash_flow_rows = SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {})
-            if label in bank_cash_flow_items and label not in source_cash_flow_rows:
-                item_id = bank_cash_flow_items[label]
-                fuzzy_match = False
-            if (pdf_hash == "7f03343ca3efe71dc5e8a43dd29ed0b0"
-                    and in_operating_cash_outflows
-                    and label == "以公允价值计量且其变动计入当期损益的金融负债净额"):
-                # The same caption appears in both operating sections; in
-                # outflows it is the decrease item, not the inflow item.
-                item_id = 810263
-                fuzzy_match = False
-            if (pdf_hash == "1dc200f30e090a018619fb0c03157edb"
-                    and in_operating_cash_outflows):
-                h1_bank_outflow_items = {
-                    "同业及其他金融机构存放款项净额": 810221,
-                    "存放同业及其他金融机构款项净额": 810205,
-                    "存放中央银行款项净额": 810205,
-                    "存款证净额": 810261,
-                    "以公允价值计量且其变动计入当期损益的金融负债净额": 810263,
-                }
-                if label in h1_bank_outflow_items:
-                    item_id = h1_bank_outflow_items[label]
-                    fuzzy_match = False
-            if in_operating_cash_outflows:
-                bank_outflow_items = {
-                    "向中央银行借款净额": 810229,
-                    "拆入资金净额": 810231,
-                    "拆出资金净额": 810209,
-                    "买入返售款项净额": 810223,
-                            }
-                if label in bank_outflow_items and label not in source_cash_flow_rows:
-                    item_id = bank_outflow_items[label]
-                    fuzzy_match = False
-            elif label in {"存放同业及其他金融机构款项净额",
-                           "存放中央银行款项净额"}:
-                # The neutral "net amount" caption appears in both
-                # operating sections. Inflow rows are deposit decreases;
-                # outflow rows are deposit increases.
-                item_id = 810129
-                fuzzy_match = False
-        if bank_income_statement:
-            # Banks report net interest/fee income and total operating
-            # revenue/expense as nested sections. Resolve identical labels by
-            # their section context rather than the standard industrial chart.
-            bank_items = {
-                "营业收入": 41,
-                "营业总收入": 41,
-                # Broker statements may label the total operating expense
-                # section this way. Keep it on the expense subtotal instead
-                # of allowing the fuzzy matcher to confuse it with
-                # non-operating expenses (53).
-                "营业总支出": 42,
-                "利息净收入": 4103,
-                "利息净支出": 4103,
-                "利息净收入／（支出）": 4103,
-                "利息净收入/（支出）": 4103,
-                "利息收入": 410301,
-                "息收入": 410301,
-                "利息支出": 410303,
-                "手续费及佣金净收入": 4107,
-                "手续费及佣金收入": 410701,
-                "手续费及佣金支出": 410703,
-                "投资收益": 4111,
-                "对联营企业和合营企业投资收益": 411101,
-                "其他收益": 4113,
-                "公允价值变动损益": 4115,
-                "公允价值变动收益": 4115,
-                "汇兑损益": 4117,
-                "汇兑收益": 4117,
-                "其他业务收入": 4119,
-                "资产处置收益": 4121,
-                "营业支出": 42,
-                "业务及管理费": 4221,
-                "信用减值损失": 4229,
-                "信用减值损失 (转回以负号列示)": 4229,
-                "信用减值（转回）／损失": 4229,
-                "资产减值损失": 4227,
-                "其他资产减值损失": 4227,
-                "其他资产减值损失 (转回以负号列示)": 4227,
-                "其他业务成本": 4201,
-            }
-            if label in bank_items:
-                item_id = bank_items[label]
         if item_id == COMPREHENSIVE_INCOME_ID:
             in_comprehensive_income_section = True
         elif (in_comprehensive_income_section
@@ -1978,14 +1804,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             item_id = None
         if statement == "income_statement":
             if label == "资产减值损失" and in_operating_costs:
-                item_id = 4227 if bank_income_statement else ASSET_IMPAIRMENT_LOSS_ID
-            if label in ("利息收入", "息收入"):
-                if bank_income_statement:
-                    item_id = 410301
-                elif is_insurance_company(str(stock_code or "")):
-                    chart_item = chart.items.get(label) or chart.items.get("利息收入")
-                    if chart_item is not None:
-                        item_id = chart_item.item_id
+                item_id = ASSET_IMPAIRMENT_LOSS_ID
+            if label in ("利息收入", "息收入") and item_id is None:
+                chart_item = chart.items.get(label) or chart.items.get("利息收入")
+                if chart_item is not None:
+                    item_id = chart_item.item_id
                 else:
                     item_id = INTEREST_INCOME_ID if finance_details else 4103
             elif label.lstrip("－-–—−") == "其他" and oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
