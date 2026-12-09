@@ -164,5 +164,6 @@
 
 84|汇率变动对现金及现金等价物的影响额|Effect of Foreign Exchange Rate Changes
 85|现金及现金等价物净增加额|Net Increase in Cash and Cash Equivalents
+85|本期现金及现金等价物净增加额|Net Increase in Cash and Cash Equivalents
 86|加：期初现金及现金等价物余额|Add: Opening Cash and Cash Equivalents
 87|期末现金及现金等价物余额|Closing Cash and Cash Equivalents

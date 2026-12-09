@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass, field
 from decimal import Decimal
-from difflib import SequenceMatcher
 import re
 
 from digest_bs import check_report_metadata, clean_cell, parse_amount, select_amount_column
@@ -37,7 +36,6 @@ class ParsedStatement:
     amounts: dict[int, Decimal | None] = field(default_factory=dict)
     labels: dict[int, str] = field(default_factory=dict)
     original_names: dict[int, str] = field(default_factory=dict)
-    fuzzy_rows: dict[int, dict] = field(default_factory=dict)
     ambiguous_rows: dict[int, int] = field(default_factory=dict)
     shifted_items: set[int] = field(default_factory=set)
     derived_items: set[int] = field(default_factory=set)
@@ -1271,7 +1269,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                                <= int(str(item_id)[:2]) <= int(str(CLOSING_CASH_ID)[:2]))
     names = {name: item for name, item in chart.items.items() if allowed(item.item_id)}
 
-    def find_item(label, fuzzy=True):
+    def find_item(label):
         normalized_label = normalize_label(label)
         source_rows = SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}) if statement == "cash_flow_statement" else {}
         if normalized_label in source_rows:
@@ -1319,7 +1317,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     if item is not None:
                         return item, False, 1.0
         # Tax effects and generic reclassifiable FVOCI disclosures require
-        # their OCI parent on every matching path, including fuzzy matching.
+        # their OCI parent on every matching path.
         eligible_names = [(name, item) for name, item in names.items()
                           if (item.item_id != NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID
                               or oci_group == OTHER_COMPREHENSIVE_GROUP_CURRENT_ID)
@@ -1329,31 +1327,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                      if normalize_label(name) == matching_label), None)
         if item is not None:
             return item, False, 1.0
-        if item is None and len(label) >= 8:
-            item = next((item for name, item in eligible_names
-                         if normalize_label(name).startswith(matching_label)), None)
-        if item is not None:
-            return item, False, 1.0
-        if fuzzy and len(matching_label) >= 4:
-            scores = {}
-            candidates = list(eligible_names)
-            candidates.extend(
-                (alias, chart._items_by_id[item_id])
-                for alias, item_id in aliases.items()
-                if item_id in chart._items_by_id and allowed(item_id)
-            )
-            for name, candidate in candidates:
-                normalized_name = normalize_label(name)
-                if len(normalized_name) < 4:
-                    continue
-                score = SequenceMatcher(None, matching_label, normalized_name).ratio()
-                previous = scores.get(candidate.item_id)
-                if previous is None or score > previous[0]:
-                    scores[candidate.item_id] = (score, candidate)
-            ranked = sorted(scores.values(), key=lambda match: match[0], reverse=True)
-            if (ranked and ranked[0][0] >= 0.70
-                    and (len(ranked) == 1 or ranked[0][0] - ranked[1][0] >= 0.12)):
-                return ranked[0][1], True, ranked[0][0]
         return None, False, None
 
     aliases = {"归属于母公司所有者的净利润": NET_PROFIT_OWNERSHIP_CURRENT_ID,
@@ -1630,7 +1603,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # A blank preceding row can be an independent disclosure rather
             # than a wrapped prefix. If this row already matches on its own,
             # keep it as a separate item instead of concatenating captions.
-            standalone_item, _, _ = find_item(label, fuzzy=False)
+            standalone_item, _, _ = find_item(label)
             if standalone_item is None and label not in aliases:
                 if (pending_amount_cells is not None
                         and not any(clean_cell(cell) for cell in cells[1:])):
@@ -1678,7 +1651,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             continue
         # Some Markdown extractors wrap a label after its first fragment but
         # leave the amount on that first row. Join it to a following empty
-        # continuation row before fuzzy matching, which could otherwise map a
+        # continuation row before exact caption matching, which could otherwise map a
         # short prefix to a different item (for example 归属于母公司所有).
         if (label not in aliases
                 and not any(normalize_label(name) == label for name in names)
@@ -1738,21 +1711,18 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         # Section headings such as "投资活动产生的现金流量：" are prefixes
         # of the corresponding "...现金流量净额" item, but are not rows with
         # an amount. Do not let prefix matching turn their placeholder into 0.
-        item, fuzzy_match, fuzzy_score = ((None, False, None)
-                                          if label.endswith(("产生的现金流量", "使用的现金流量"))
-                                          else find_item(label, fuzzy=label not in aliases))
+        item, _, _ = ((None, False, None)
+                      if label.endswith(("产生的现金流量", "使用的现金流量"))
+                      else find_item(label))
         if (statement == "cash_flow_statement"
                 and is_insurance_company(str(stock_code or ""))):
             # Insurance charts carry their own cash-flow item IDs. Prefer an
             # exact chart caption over generic aliases shared with bank charts.
             item = chart.items.get(label) or item
-            if item is not None and item.name == label:
-                fuzzy_match = False
         item_id = item.item_id if item else aliases.get(label)
         source_income_item_id = SOURCE_INCOME_ROWS.get(pdf_hash, {}).get(label)
         if source_income_item_id is not None:
             item_id = source_income_item_id
-            fuzzy_match = False
         if (statement == "cash_flow_statement"
                 and "筹资活动" in label
                 and "吸收投资收到的现金" in label):
@@ -1778,13 +1748,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 and not re.search(r"部分少数股权", label)
                 and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
             item_id = 820207
-            fuzzy_match = False
         if (statement == "cash_flow_statement"
                 and in_financing_cash_flow_section
                 and 830203 in chart._items_by_id
                 and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
             item_id = 830203
-            fuzzy_match = False
         if item_id == COMPREHENSIVE_INCOME_ID:
             in_comprehensive_income_section = True
         elif (in_comprehensive_income_section
@@ -2133,9 +2101,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         state.original_names[item_id] = raw
         if item_id in cash_receipt_labels:
             cash_receipt_labels[item_id] = {label}
-        if fuzzy_match:
-            state.fuzzy_rows[item_id] = {"line": number, "label": label,
-                                         "amount": amount, "score": fuzzy_score}
         if item_id in range(OTHER_OPERATING_INCOME_ID, ASSET_DISPOSAL_INCOME_ID + 1):
             state.signs[item_id] = (-1 if item_id == CREDIT_IMPAIRMENT_ID
                                     and raw.startswith(("减：", "减:")) else
@@ -2221,36 +2186,6 @@ def resolve_shifted_amounts(state, equations, required_ids, absolute_tolerance, 
     return adjustments
 
 
-def validate_fuzzy_matches(state, validation_context, equation_builder,
-                           absolute_tolerance, relative_tolerance):
-    """Keep fuzzy mappings only when their amount reconciles in a subtotal equation."""
-    while True:
-        validation_result = {**validation_context, "checks": [], "issues": []}
-        equations = equation_builder(state, validation_result)
-        rejected = []
-        accepted = []
-        for item_id, row in state.fuzzy_rows.items():
-            participating = [equation for equation in equations
-                             if equation.target == item_id
-                             or any(child_id == item_id for child_id, _ in equation.terms)]
-            checks = [evaluate_equation(equation, state, absolute_tolerance, relative_tolerance)
-                      for equation in participating]
-            if row["amount"] is None or not checks or any(not check["passed"] for check in checks):
-                rejected.append((item_id, row))
-                continue
-            accepted.append({"item_id": item_id, "line": row["line"], "label": row["label"],
-                             "similarity": round(row["score"], 3),
-                             "validated_by": [equation.name for equation in participating]})
-        if not rejected:
-            return accepted
-        for item_id, row in rejected:
-            state.amounts.pop(item_id, None)
-            state.labels.pop(item_id, None)
-            state.signs.pop(item_id, None)
-            state.unmapped_rows.append({"line": row["line"], "label": row["label"]})
-            state.fuzzy_rows.pop(item_id, None)
-
-
 def check_statement(row, chart, statement, required_ids, equation_builder, *,
                     absolute_tolerance=Decimal("0.01"), relative_tolerance=Decimal("0.0001"),
                     required_numeric_ids=(), required_item_exceptions=(),
@@ -2285,8 +2220,6 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
                 Decimal(0),
             )
             state.derived_items.add(OPERATING_REVENUE_ID)
-    fuzzy_matches = validate_fuzzy_matches(
-        state, result, equation_builder, absolute_tolerance, relative_tolerance)
     equations = equation_builder(state, result)
     excluded_equations = set(source_equation_exceptions)
     if excluded_equations:
@@ -2298,8 +2231,6 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
                                      {"check": name, "item_id": item_id}
                                      for name, item_id in sorted(excluded_equations)],
                                  "passed": True})
-    if fuzzy_matches:
-        result["fuzzy_matches"] = fuzzy_matches
     result["unmapped_rows"] = state.unmapped_rows
     if state.unmapped_rows:
         result["issues"].append(f"Unmapped {statement} rows: {len(state.unmapped_rows)}")
