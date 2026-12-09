@@ -694,9 +694,11 @@ def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], res
 
 def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | None]],
                         result: dict, absolute_tolerance: Decimal, relative_tolerance: Decimal,
-                        *, emit_equations: bool = False) -> None:
+                        *, original_names: dict[int, str] | None = None,
+                        emit_equations: bool = False) -> None:
     """Validate subtotals and print their arithmetic equations."""
     issues, checks = result["issues"], result["checks"]
+    original_names = original_names or {}
     amounts = {item_id: amount for item_id, (_, amount) in parsed.items() if amount is not None}
     # A blank combined row is a zero placeholder when its components are
     # also blank or zero. Nonzero components still require a stated subtotal.
@@ -736,10 +738,11 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
             parent_amount, total, absolute_tolerance, relative_tolerance)
         passed = difference <= tolerance
         expression = " + ".join(
-            (f"({amount})" if amount < 0 else str(amount)) + f"({parsed[item_id][0].name}, {item_id})"
+            (f"({amount})" if amount < 0 else str(amount)) +
+            f"({original_names.get(item_id, parsed[item_id][0].name)}, {item_id})"
             for item_id, amount in zip(children, child_amounts))
         print_equation(
-            row["pdf_hash"], parent_id, parsed[parent_id][0].name,
+            row["pdf_hash"], parent_id, original_names.get(parent_id, parsed[parent_id][0].name),
             parent_amount, expression, total, difference, tolerance, passed,
             show_passed=emit_equations,
         )
@@ -786,11 +789,11 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
             assets_amount, total, absolute_tolerance, relative_tolerance)
         passed = difference <= tolerance
         expression = (
-            f"{amounts[LIABILITIES_ID]}({parsed[LIABILITIES_ID][0].name}, {LIABILITIES_ID}) + "
-            f"{amounts[EQUITY_ID]}({parsed[EQUITY_ID][0].name}, {EQUITY_ID})"
+            f"{amounts[LIABILITIES_ID]}({original_names.get(LIABILITIES_ID, parsed[LIABILITIES_ID][0].name)}, {LIABILITIES_ID}) + "
+            f"{amounts[EQUITY_ID]}({original_names.get(EQUITY_ID, parsed[EQUITY_ID][0].name)}, {EQUITY_ID})"
         )
         print_equation(
-            row["pdf_hash"], ASSETS_ID, parsed[ASSETS_ID][0].name,
+            row["pdf_hash"], ASSETS_ID, original_names.get(ASSETS_ID, parsed[ASSETS_ID][0].name),
             assets_amount, expression, total, difference, tolerance, passed,
             show_passed=emit_equations,
         )
@@ -823,6 +826,7 @@ def build_line_items(parsed: dict[int, tuple[LineItem, Decimal | None]], multipl
         if amount is not None:
             items.append({"item_id": item_id, "english_name": item.english_name,
                           "original_name": (original_names or {}).get(item_id, item.name),
+                          "matched_name": item.name,
                           "statement_amount": str(amount),
                           "amount": str(amount * multiplier) if multiplier is not None else None})
     return items
@@ -851,6 +855,7 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
         state.items, result, row.get("stock_code"),
         SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()))
     check_parent_totals(row, state.items, result, absolute_tolerance, relative_tolerance,
+                        original_names=state.original_names,
                         emit_equations=emit_equations)
     result["items"] = build_line_items(state.items, multiplier, state.original_names)
     result.pop("_bank_layout", None)

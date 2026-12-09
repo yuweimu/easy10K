@@ -2479,11 +2479,11 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
         check = evaluate_equation(equation, state, absolute_tolerance, relative_tolerance)
         result["checks"].append(check)
         if not check["passed"] or emit_equations:
-            expression = " + ".join(f"{sign} × {state.amounts.get(item_id) or 0}({chart._items_by_id[item_id].name}, {item_id})"
+            expression = " + ".join(f"{sign} × {state.amounts.get(item_id) or 0}({state.original_names.get(item_id, chart._items_by_id[item_id].name)}, {item_id})"
                                     for item_id, sign in equation.terms)
             print_equation(
                 row["pdf_hash"], equation.target,
-                chart._items_by_id[equation.target].name,
+                state.original_names.get(equation.target, chart._items_by_id[equation.target].name),
                 check["amount"], expression, check["children_sum"],
                 check["difference"], check["tolerance"], check["passed"],
                 show_passed=emit_equations,
@@ -2498,6 +2498,7 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
                                                    PER_SHARE_ITEMS_ID}:
             result["items"].append({"item_id": item_id, "english_name": chart._items_by_id[item_id].english_name,
                                     "original_name": state.original_names.get(item_id, chart._items_by_id[item_id].name),
+                                    "matched_name": chart._items_by_id[item_id].name,
                                     "statement_amount": str(amount), "amount_unit": "元/股" if item_id in per_share_ids else "元",
                                     "amount": str(amount if item_id in per_share_ids else amount * multiplier) if multiplier else None})
     result["passed"] = not result["issues"]

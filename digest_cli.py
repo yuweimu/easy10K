@@ -47,7 +47,8 @@ def write_statement_items_file(statement: str, row: dict, result: dict) -> Path 
         items.append({
             "k": int(item["item_id"]),
             "v": float(Decimal(str(amount))),
-            "n": item.get("original_name") or item.get("name") or str(item["item_id"]),
+            "original_name": item.get("original_name") or item.get("matched_name") or str(item["item_id"]),
+            "matched_name": item.get("matched_name") or item.get("original_name") or str(item["item_id"]),
         })
 
     payload = {
