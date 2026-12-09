@@ -258,22 +258,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
     asset_section = "current"
     liability_section = None
     equity_instruments_context = False
-    financial_investment_context = False
-    financial_investment_detail_ids = (
-        {
-            "交易性金融资产": 115001,
-            "债权投资": 115002,
-            "其他债权投资": 115003,
-            "其他权益工具投资": 115004,
-        }
-        if 115002 in chart._items_by_id
-        else {
-            "以公允价值计量且其变动计入当期损益的金融资产": 115001,
-            "债权投资": 115004,
-            "其他债权投资": 115007,
-            "其他权益工具投资": 115010,
-        }
-    )
     normalized_chart_labels = sorted(
         ((clean_cell(name).replace("(", "（").replace(")", "）"), name)
          for name in chart.items),
@@ -369,13 +353,9 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         if label.startswith("金融投资："):
             # Some statements prefix an investment detail with its section heading.
             label = label[len("金融投资："):].strip()
-            financial_investment_context = True
         elif label == "金融投资":
-            financial_investment_context = True
             if not any(clean_cell(cell) for cell in cells[1:]):
                 continue
-        elif label not in financial_investment_detail_ids:
-            financial_investment_context = False
         if label.startswith("流动资产") and "合计" not in label:
             asset_section = "current"
         elif label.startswith("非流动资产") and "合计" not in label:
@@ -406,10 +386,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         if label in ("流动负债", "非流动负债"):
             continue
         item = chart.get(label)
-        if financial_investment_context:
-            detail_id = financial_investment_detail_ids.get(label)
-            if detail_id is not None:
-                item = chart._items_by_id.get(detail_id)
         if label == "贷款" and pdf_hash in {
                 "a46ca96e6e0d9da29bb63307a1d502bc",
                 "de6c601a996aa46079fb9deb8596c572",

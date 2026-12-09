@@ -7,12 +7,8 @@
      1130|买入返售金融资产|Financial Assets Purchased under Resale Agreements
      1139|发放贷款及垫款|Loans and Advances
 
-    1150|金融投资| empty
-    1150|金融投资：| empty
-        115001|交易性金融资产|Trading Financial Assets
-        115002|债权投资|Debt Investments
-        115003|其他债权投资|Other Debt Investments
-        115004|其他权益工具投资|Other Equity Instrument Investments
+    0|金融投资|Skip
+    0|金融投资：|Skip
      1146|交易性金融资产|Trading Financial Assets
      1152|债权投资|Debt Investments
      1153|其他债权投资|Other Debt Investments

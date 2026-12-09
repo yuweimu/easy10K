@@ -784,7 +784,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     return rows, notes, checks
 
 
-def _add_missing_balance_sheet_subtotals(items: list[dict]) -> list[dict]:
+def _add_missing_balance_sheet_subtotals(items: list[dict], stock_code: str = "") -> list[dict]:
     """Calculate missing current/non-current asset subtotals for display."""
     items_by_date: dict[str, dict[int, dict]] = {}
     for item in items:
@@ -911,7 +911,7 @@ def get_public_statement_page(
             for source in sources:
                 source_items = storage.get_statement_items(source, stock_code)
                 if source == "balance_sheet":
-                    source_items = _add_missing_balance_sheet_subtotals(source_items)
+                    source_items = _add_missing_balance_sheet_subtotals(source_items, stock_code)
                 items.extend(source_items)
             directory = {entry["stock_code"]: entry for source in sources for entry in storage.get_statement_stock_codes(source)}
             if not items:
@@ -1917,7 +1917,7 @@ def get_balance_sheet_items(stock_code: str) -> list[dict]:
     try:
         with storage:
             return _add_missing_balance_sheet_subtotals(
-                storage.get_balance_sheet_items(stock_code)
+                storage.get_balance_sheet_items(stock_code), stock_code
             )
     except Exception as exc:
         _logger().warning(f"database connect error:{exc}")
@@ -1964,7 +1964,7 @@ def get_statement_items(statement: str, stock_code: str) -> list[dict]:
         try:
             items = storage.get_statement_items(statement, stock_code)
             if statement == "balance_sheet":
-                return _add_missing_balance_sheet_subtotals(items)
+                return _add_missing_balance_sheet_subtotals(items, stock_code)
             return items
         except Exception as exc:
             _logger().warning("Unable to fetch statement items", exc_info=True)
