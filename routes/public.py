@@ -21,6 +21,7 @@ from item_ids import (
     OPERATING_REVENUE_ID,
 )
 from line_item_chart import LineItemChart
+from digest_cli import is_insurance_company
 from line_item_storage import LineItemStorage
 from ratio_analysis import ratio_rows
 from report_sources import locate_source, render_page
@@ -28,8 +29,9 @@ from suggest.stock_suggest import SearchEngine as StockSearchEngine
 
 router = APIRouter(tags=["public"])
 logger = logging.getLogger(__name__)
-line_item_chart = LineItemChart()
 PROJECT_DIR = Path(__file__).resolve().parents[1]
+line_item_chart = LineItemChart()
+insurance_line_item_chart = LineItemChart(PROJECT_DIR / "item-charts" / "insurance.txt")
 stock_search_engine = StockSearchEngine(
     PROJECT_DIR / "suggest" / "stock_list.txt",
     PROJECT_DIR / "suggest" / "pinyin_dict.txt",
@@ -47,6 +49,10 @@ _storage_factory = LineItemStorage
 _logger_provider = lambda: logger
 _project_dir_provider = lambda: PROJECT_DIR
 _source_cache_dir_provider = lambda: SOURCE_CACHE_DIR
+
+
+def _line_item_chart_for_stock(stock_code: str) -> LineItemChart:
+    return insurance_line_item_chart if is_insurance_company(stock_code) else line_item_chart
 
 
 def configure_runtime(*, storage_factory, logger_provider, project_dir_provider,
@@ -152,7 +158,8 @@ def get_statement_equations(
         if not isinstance(check, dict) or "amount" not in check or "children_sum" not in check:
             continue
         item_id = check.get("item_id")
-        item = line_item_chart._items_by_id.get(item_id)
+        chart = _line_item_chart_for_stock(stock_code)
+        item = chart._items_by_id.get(item_id)
         label = item.name if item else (f"项目 {item_id}" if language == "zh" else f"Item {item_id}")
         terms = check.get("terms")
         child_amounts = check.get("child_amounts")
@@ -179,7 +186,7 @@ def get_statement_equations(
                 except (InvalidOperation, ValueError):
                     continue
                 child_id = term.get("item_id")
-                child = line_item_chart._items_by_id.get(child_id)
+                child = chart._items_by_id.get(child_id)
                 child_label = child.name if child else str(child_id)
                 sign = "-" if effective_amount < 0 else "+"
                 separator = ("-" if sign == "-" else "") if not expression_parts else f" {sign} "
@@ -384,7 +391,8 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
                 "\u00a0加：其他非主营业务损益", "Other profit and loss items"
             )
             other_profit_loss_group_enabled = True
-    chart_items = {item.item_id: item for item in line_item_chart._items_by_id.values()}
+    chart = _line_item_chart_for_stock(stock_code)
+    chart_items = {item.item_id: item for item in chart._items_by_id.values()}
 
     def amount_text(value: object, *, per_share: bool) -> str:
         if value is None or str(value).strip() == "":
@@ -1866,8 +1874,9 @@ def get_public_statement_page(
     return HTMLResponse(html, headers={"X-Content-Type-Options": "nosniff"})
 
 @router.get("/line-item-chart")
-def get_line_item_chart() -> list[dict[str, int | str | None]]:
+def get_line_item_chart(stock_code: str | None = Query(default=None, pattern=r"^\d{6}$")) -> list[dict[str, int | str | None]]:
     """Return the financial statement line-item chart as JSON."""
+    chart = _line_item_chart_for_stock(stock_code or "")
     return [
         {
             "item_id": item.item_id,
@@ -1875,7 +1884,7 @@ def get_line_item_chart() -> list[dict[str, int | str | None]]:
             "name_en": item.english_name,
         }
 
-        for item in line_item_chart._items_by_id.values()
+        for item in chart._items_by_id.values()
     ]
 
 @router.get("/balance_sheet_items")
