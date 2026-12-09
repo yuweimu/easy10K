@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from line_item_chart import LineItem, LineItemChart
-from digest_cli import is_banking_company, is_insurance_company, print_equation, run_digest_cli
+from digest_cli import is_banking_company, print_equation, run_digest_cli
 from statement_tolerance import subtotal_tolerance
 from item_ids import (
     ASSETS_ID, CAPITAL_RESERVE_ID, CASH_ID, CURRENT_ASSETS_ID,
@@ -37,10 +37,6 @@ REQUIRED_IDS = (ASSETS_ID, CURRENT_ASSETS_ID, CASH_ID, OTHER_RECEIVABLES_ID,
 UNITS = {"元": 1, "千元": 1000, "万元": 10000, "百万元": 1000000, "亿元": 100000000}
 NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 DUPLICATE_AMOUNT_ROUNDING_TOLERANCE = Decimal("0.01")
-OPTIONAL_FINANCIAL_INSTITUTION_ROWS = {
-    "现金及存放中央银行款项", "存放同业款项", "贵金属",
-    "同业及其他金融机构存放款项", "吸收存款",
-}
 OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {110242}}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
@@ -133,26 +129,6 @@ SOURCE_PARENT_SUM_EXCEPTIONS = {
     "ebcf958b0dd4186b9307d21041497479": {3110},
     "9947a6cbccc9a1b057742b6a21b7c26c": {3110},
 }
-BANK_LAYOUT_MARKERS = (
-    "现金及存放中央银行款项", "存放同业款项", "贵金属",
-    "同业及其他金融机构存放款项", "吸收存款",
-)
-SECURITIES_LAYOUT_MARKERS = (
-    "融出资金", "存出保证金", "代理买卖证券款", "应付短期融资款",
-)
-
-
-def is_bank_balance_sheet(markdown: str, stock_code: str | None = None) -> bool:
-    if (is_insurance_company(str(stock_code or ""))
-            or is_banking_company(str(stock_code or ""))):
-        return False
-    compact = clean_cell(markdown)
-    return (
-        sum(marker in compact for marker in BANK_LAYOUT_MARKERS) >= 2
-        or sum(marker in compact for marker in SECURITIES_LAYOUT_MARKERS) >= 2
-    )
-
-
 def clean_cell(text: str) -> str:
     text = re.sub(r"<br\s*/?>", "", text, flags=re.I)
     return (re.sub(r"\s+", "", text).replace("*", "").replace("，", ",")
@@ -276,7 +252,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         return label.replace(":", "：").rstrip("=＝")
 
     lines = markdown.splitlines()
-    bank_layout = is_bank_balance_sheet(markdown, stock_code)
     table_width = None
     # Consolidated balance sheets normally list current assets first, but some
     # reports omit the section-heading row and begin directly with its items.
@@ -381,11 +356,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         elif label == "金融投资":
             if not any(clean_cell(cell) for cell in cells[1:]):
                 continue
-        if (label in OPTIONAL_FINANCIAL_INSTITUTION_ROWS
-                and not any(clean_cell(cell) for cell in cells[1:])):
-            # Some industrial-group reports include a banking template with
-            # optional financial-institution rows that are blank throughout.
-            continue
         if label.startswith("流动资产") and "合计" not in label:
             asset_section = "current"
         elif label.startswith("非流动资产") and "合计" not in label:
@@ -436,14 +406,11 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             # The same legacy label can appear under non-current assets; map
             # that occurrence to other non-current financial assets.
             item = chart._items_by_id.get(110217)
-        elif (label == "预计负债" and not bank_layout
-              and not is_banking_company(str(stock_code or ""))):
+        elif label == "预计负债" and not is_banking_company(str(stock_code or "")):
             provision_item_id = {
                 "current": 210146,
                 "noncurrent": 210221,
             }.get(liability_section)
-            if bank_layout and provision_item_id is None:
-                provision_item_id = 210146
             item = (chart._items_by_id.get(provision_item_id)
                     if provision_item_id is not None else None)
         if label == "其他权益工具":
@@ -630,12 +597,6 @@ def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], res
     issues, checks = result["issues"], result["checks"]
     failed_required_ids = []
     required_ids = REQUIRED_IDS
-    if result.get("_bank_layout"):
-        # Bank balance sheets present one combined asset/liability listing and
-        # do not publish current/non-current subtotals or other receivables.
-        required_ids = tuple(item_id for item_id in REQUIRED_IDS
-                             if item_id not in {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID,
-                                                CURRENT_LIABILITIES_ID, OTHER_RECEIVABLES_ID})
     optional_ids = OPTIONAL_REQUIRED_ITEMS_BY_STOCK.get(str(stock_code), set())
     optional_ids = optional_ids | set(source_exceptions)
     required_ids = tuple(item_id for item_id in required_ids if item_id not in optional_ids)
@@ -680,10 +641,6 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
             checks.append({"check": "source_report_parent_sum_exception",
                            "pdf_hash": row["pdf_hash"], "item_id": parent_id,
                            "amount": str(parent_amount), "passed": True})
-            continue
-        if result.get("_bank_layout") and (
-                (parent_id == ASSETS_ID and not {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID} <= amounts.keys())
-                or (parent_id == LIABILITIES_ID and not {CURRENT_LIABILITIES_ID, 2102} <= amounts.keys())):
             continue
         if parent_id == RECEIVABLES_TOTAL_ID and not has_nonzero_receivables_subtotal(amounts):
             continue
@@ -812,7 +769,6 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
                             "relative": str(relative_tolerance)}}
     markdown, multiplier = check_report_metadata(row, result)
     state = parse_balance_sheet(markdown, chart, row["pdf_hash"], row.get("stock_code"))
-    result["_bank_layout"] = is_bank_balance_sheet(markdown, row.get("stock_code"))
     result["issues"].extend(state.issues)
     result["unmapped_rows"] = state.unmapped_rows
     adjustments = resolve_shifted_amounts(state, absolute_tolerance, relative_tolerance,
@@ -828,7 +784,6 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
                         original_names=state.original_names,
                         emit_equations=emit_equations)
     result["items"] = build_line_items(state.items, multiplier, state.original_names)
-    result.pop("_bank_layout", None)
     result["passed"] = not result["issues"]
     return result
 
