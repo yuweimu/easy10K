@@ -279,6 +279,13 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
     asset_section = "current"
     liability_section = None
     equity_instruments_context = False
+    financial_investment_context = False
+    insurance_financial_investment_ids = {
+        "以公允价值计量且其变动计入当期损益的金融资产": 115001,
+        "债权投资": 115004,
+        "其他债权投资": 115007,
+        "其他权益工具投资": 115010,
+    }
     normalized_chart_labels = sorted(
         ((clean_cell(name).replace("(", "（").replace(")", "）"), name)
          for name in chart.items),
@@ -371,6 +378,17 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
         section_heading = label.rstrip().endswith(("：", ":"))
         label = label.rstrip("：:")
+        if label.startswith("金融投资："):
+            # Insurer statements may prefix the first detail row with the
+            # aggregate heading (for example, “金融投资：债权投资”).
+            label = label[len("金融投资："):].strip()
+            financial_investment_context = True
+        elif label == "金融投资":
+            financial_investment_context = True
+            if not any(clean_cell(cell) for cell in cells[1:]):
+                continue
+        elif label not in insurance_financial_investment_ids:
+            financial_investment_context = False
         if (label in OPTIONAL_FINANCIAL_INSTITUTION_ROWS
                 and not any(clean_cell(cell) for cell in cells[1:])):
             # Some industrial-group reports include a banking template with
@@ -406,6 +424,10 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         if label in ("流动负债", "非流动负债"):
             continue
         item = chart.get(label)
+        if financial_investment_context:
+            detail_id = insurance_financial_investment_ids.get(label)
+            if detail_id is not None:
+                item = chart._items_by_id.get(detail_id)
         if label == "贷款" and pdf_hash in {
                 "a46ca96e6e0d9da29bb63307a1d502bc",
                 "de6c601a996aa46079fb9deb8596c572",
