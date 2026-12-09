@@ -6,6 +6,7 @@
      1114|衍生金融资产|Derivative Financial Assets
      1130|买入返售金融资产|Financial Assets Purchased under Resale Agreements
      1139|发放贷款及垫款|Loans and Advances
+     1139|发放贷款和垫款|Loans and Advances
 
     0|金融投资|Skip
     0|金融投资：|Skip
@@ -14,6 +15,7 @@
      1153|其他债权投资|Other Debt Investments
      1154|其他权益工具投资|Other Equity Instrument Investments
      1155|长期股权投资|Long-term Equity Investments
+    1157|投资性房地产|empty
      1158|固定资产|Fixed Assets
      1159|在建工程|Construction in Progress
      1161|使用权资产|Right-of-use Assets
@@ -64,7 +66,8 @@
         410201|手续费及佣金收入|Fee and Commission Income
         410204|手续费及佣金支出|Fee and Commission Expense
     4105|投资收益|Investment Income
-        410501|其中：以摊余成本计量的金融资产终止确认产生的收益|Gains on Derecognition of Financial Assets at Amortized Cost
+        410501|其中：以摊余成本计量的金融资产终止确认产生的损益|Gains on Derecognition of Financial Assets at Amortized Cost
+        410501|其中：以摊余成本计量的金融资产终止确认产生的收益|empty
     4108|公允价值变动损益|Gains on Changes in Fair Value
     4112|汇兑损益|Foreign Exchange Gains and Losses
     4120|其他业务收入|Other Operating Income
@@ -126,6 +129,9 @@
         810205|向中央银行借款净减少额|Net Decrease in Borrowings from Central Bank
         810209|存放中央银行和同业款项净增加额|Net Increase in Deposits with Central Bank and Other Banks
         810213|拆出资金净增加额|Net Increase in Funds Lent
+        810214|拆入资金净减少额|empty
+
+        810217|回购业务资金净减少额|empty
         810217|卖出回购金融资产款净减少额|Net Decrease in Financial Assets Sold under Repurchase Agreements
         810221|为交易目的而持有的金融资产净增加额|Net Increase in Financial Assets Held for Trading
         810225|支付利息、手续费及佣金的现金|Cash Paid for Interest, Fees and Commissions
@@ -154,6 +160,8 @@
         830201|偿还债务支付的现金|Cash Paid for Repayment of Debt
         830204|偿还租赁负债支付的现金|Cash Paid for Repayment of Lease Liabilities
         830207|分配股利、利润或偿付利息支付的现金|Cash Paid for Dividends, Profit Distribution or Interest
+        830215|赎回其他权益工具支付的现金|empty
+
         830252|支付其他与筹资活动有关的现金|empty
 83|筹资活动产生的现金流量|Net Cash from Financing Activities
 83|筹资活动产生/(使用)的现金流量净额|Net Cash from Financing Activities
@@ -161,5 +169,7 @@
 84|汇率变动对现金及现金等价物的影响额|Effect of Foreign Exchange Rate Changes
 85|现金及现金等价物净增加额|Net Increase in Cash and Cash Equivalents
 85|本期现金及现金等价物净增加额|Net Increase in Cash and Cash Equivalents
+85|本年现金及现金等价物净增加额|Net Increase in Cash and Cash Equivalents
+
 86|加：期初现金及现金等价物余额|Add: Opening Cash and Cash Equivalents
 87|期末现金及现金等价物余额|Closing Cash and Cash Equivalents

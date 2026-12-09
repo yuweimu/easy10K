@@ -639,16 +639,21 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
     for parent_id, parent_amount in amounts.items():
         if parent_id in SOURCE_PARENT_SUM_EXCEPTIONS.get(row["pdf_hash"], set()):
             print_skipped_subtotal(row["pdf_hash"], parent_id,
-                                   "report-specific source subtotal exception")
+                                   "report-specific source subtotal exception",
+                                   original_names.get(parent_id, parsed[parent_id][0].name))
             checks.append({"check": "source_report_parent_sum_exception",
                            "pdf_hash": row["pdf_hash"], "item_id": parent_id,
                            "amount": str(parent_amount), "passed": True})
             continue
         if parent_id == RECEIVABLES_TOTAL_ID and not has_nonzero_receivables_subtotal(amounts):
-            print_skipped_subtotal(row["pdf_hash"], parent_id, "receivable components are not all nonzero")
+            print_skipped_subtotal(row["pdf_hash"], parent_id,
+                                   "receivable components are not all nonzero",
+                                   original_names.get(parent_id, parsed[parent_id][0].name))
             continue
         if parent_id == PAYABLES_TOTAL_ID and not has_nonzero_payables_subtotal(amounts):
-            print_skipped_subtotal(row["pdf_hash"], parent_id, "payable components are not all nonzero")
+            print_skipped_subtotal(row["pdf_hash"], parent_id,
+                                   "payable components are not all nonzero",
+                                   original_names.get(parent_id, parsed[parent_id][0].name))
             continue
         options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(parsed))
         def option_difference(children):
@@ -660,7 +665,9 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
             return (difference > tolerance, difference)
         children = min(options, key=option_difference)
         if not children and parent_id not in (RECEIVABLES_TOTAL_ID, PAYABLES_TOTAL_ID):
-            print_skipped_subtotal(row["pdf_hash"], parent_id, "no mapped child items are available")
+            print_skipped_subtotal(row["pdf_hash"], parent_id,
+                                   "no mapped child items are available",
+                                   original_names.get(parent_id, parsed[parent_id][0].name))
             continue
         child_amounts = [-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
                          for item_id in children]
