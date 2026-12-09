@@ -25,6 +25,7 @@ from item_ids import (
     PROFIT_BEFORE_TAX_ID,
 )
 from statement_digestion import Equation, check_statement, run_cli
+from digest_cli import print_skipped_subtotal
 from statement_tolerance import subtotal_tolerance
 
 
@@ -528,6 +529,8 @@ def accounting_equations(state, result):
             # Investment income from associates and joint ventures (4401) is
             # disclosed as a component already included in the 44 total.
             if parent == INVESTMENT_INCOME_ID and 4401 in children:
+                print_skipped_subtotal(result["pdf_hash"], parent,
+                                       "associate and joint-venture income is already included")
                 continue
             # Some reports provide a nonzero OCI subtotal while all of its
             # component rows are blank or zero. In that layout, zero
@@ -537,8 +540,12 @@ def accounting_equations(state, result):
                            OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
                            OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID)
                     and all((values.get(item_id) or Decimal(0)) == 0 for item_id in children)):
+                print_skipped_subtotal(result["pdf_hash"], parent,
+                                       "all component rows are blank or zero placeholders")
                 continue
             if parent == OPERATING_REVENUE_ID and derive_zero_revenue:
+                print_skipped_subtotal(result["pdf_hash"], parent,
+                                       "zero revenue parent was derived from detail rows")
                 continue
             add("children_sum", parent, [(item_id, 1) for item_id in children])
     revenue = OPERATING_REVENUE_ID if OPERATING_REVENUE_ID in values else OPERATING_REVENUE_DETAIL_ID

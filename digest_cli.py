@@ -123,6 +123,12 @@ def print_equation(pdf_hash: str, item_id: int, item_name: str,
     print(f"\033[{color}m{line}\033[0m", flush=True)
 
 
+def print_skipped_subtotal(pdf_hash: str, item_id: int, reason: str) -> None:
+    """Explain a deliberately skipped subtotal check in orange."""
+    print(f"\033[33m{pdf_hash} subtotal check skipped for item {item_id}: {reason}\033[0m",
+          flush=True)
+
+
 def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                    *, description: str, absolute_tolerance: Decimal,
                    relative_tolerance: Decimal, retry_help: str,

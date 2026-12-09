@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from line_item_chart import LineItem, LineItemChart
-from digest_cli import print_equation, run_digest_cli
+from digest_cli import print_equation, print_skipped_subtotal, run_digest_cli
 from statement_tolerance import subtotal_tolerance
 from item_ids import (
     ASSETS_ID, CAPITAL_RESERVE_ID, CASH_ID, CURRENT_ASSETS_ID,
@@ -258,6 +258,22 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
     asset_section = "current"
     liability_section = None
     equity_instruments_context = False
+    financial_investment_context = False
+    financial_investment_detail_ids = (
+        {
+            "交易性金融资产": 115001,
+            "债权投资": 115002,
+            "其他债权投资": 115003,
+            "其他权益工具投资": 115004,
+        }
+        if 115002 in chart._items_by_id
+        else {
+            "以公允价值计量且其变动计入当期损益的金融资产": 115001,
+            "债权投资": 115004,
+            "其他债权投资": 115007,
+            "其他权益工具投资": 115010,
+        }
+    )
     normalized_chart_labels = sorted(
         ((clean_cell(name).replace("(", "（").replace(")", "）"), name)
          for name in chart.items),
@@ -353,9 +369,13 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         if label.startswith("金融投资："):
             # Some statements prefix an investment detail with its section heading.
             label = label[len("金融投资："):].strip()
+            financial_investment_context = True
         elif label == "金融投资":
+            financial_investment_context = True
             if not any(clean_cell(cell) for cell in cells[1:]):
                 continue
+        elif label not in financial_investment_detail_ids:
+            financial_investment_context = False
         if label.startswith("流动资产") and "合计" not in label:
             asset_section = "current"
         elif label.startswith("非流动资产") and "合计" not in label:
@@ -386,6 +406,10 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         if label in ("流动负债", "非流动负债"):
             continue
         item = chart.get(label)
+        if financial_investment_context:
+            detail_id = financial_investment_detail_ids.get(label)
+            if detail_id is not None:
+                item = chart._items_by_id.get(detail_id)
         if label == "贷款" and pdf_hash in {
                 "a46ca96e6e0d9da29bb63307a1d502bc",
                 "de6c601a996aa46079fb9deb8596c572",
@@ -638,13 +662,17 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
         issues.append(f"Item {RECEIVABLES_TOTAL_ID}: missing amount for 应收票据及应收账款")
     for parent_id, parent_amount in amounts.items():
         if parent_id in SOURCE_PARENT_SUM_EXCEPTIONS.get(row["pdf_hash"], set()):
+            print_skipped_subtotal(row["pdf_hash"], parent_id,
+                                   "report-specific source subtotal exception")
             checks.append({"check": "source_report_parent_sum_exception",
                            "pdf_hash": row["pdf_hash"], "item_id": parent_id,
                            "amount": str(parent_amount), "passed": True})
             continue
         if parent_id == RECEIVABLES_TOTAL_ID and not has_nonzero_receivables_subtotal(amounts):
+            print_skipped_subtotal(row["pdf_hash"], parent_id, "receivable components are not all nonzero")
             continue
         if parent_id == PAYABLES_TOTAL_ID and not has_nonzero_payables_subtotal(amounts):
+            print_skipped_subtotal(row["pdf_hash"], parent_id, "payable components are not all nonzero")
             continue
         options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(parsed))
         def option_difference(children):
@@ -656,6 +684,7 @@ def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | N
             return (difference > tolerance, difference)
         children = min(options, key=option_difference)
         if not children and parent_id not in (RECEIVABLES_TOTAL_ID, PAYABLES_TOTAL_ID):
+            print_skipped_subtotal(row["pdf_hash"], parent_id, "no mapped child items are available")
             continue
         child_amounts = [-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
                          for item_id in children]
