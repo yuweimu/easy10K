@@ -1377,6 +1377,34 @@ def _statement_chart_names(chart, statement):
     }
 
 
+def _detect_pending_label(raw, label, cells, statement, aliases, names):
+    """Return a label fragment that should be joined with the next row."""
+    has_amount = any(clean_cell(cell) for cell in cells[1:])
+    if re.search(r"[/／]?[（(](?:亏|损)$", raw) and not has_amount:
+        return raw
+    if (statement == "cash_flow_statement" and not has_amount
+            and any(normalize_label(alias).startswith(label)
+                    and len(normalize_label(alias)) > len(label)
+                    for alias in aliases)):
+        return raw
+    if (len(label) >= 8 and not label.endswith("产生的现金流量")
+            and not has_amount
+            and label not in aliases
+            and not any(normalize_label(name) == label for name in names)
+            and any(normalize_label(name).startswith(label)
+                    and len(normalize_label(name)) > len(label)
+                    for name in names)):
+        return raw
+    if (statement == "cash_flow_statement"
+            and not label.endswith("产生的现金流量")
+            and not has_amount
+            and any(normalize_label(name).startswith(label)
+                    and len(normalize_label(name)) > len(label)
+                    for name in names)):
+        return label
+    return None
+
+
 def _match_statement_item_id(
         label, chart, statement, names, aliases, item, *, pdf_hash=None,
         oci_group=None, stock_code=None, in_operating_cash_outflows=False,
@@ -1447,6 +1475,235 @@ def _match_statement_item_id(
             in_comprehensive_income_section)
 
 
+def _resolve_duplicate_item(
+        item_id, amount, label, raw, state, cash_receipt_labels,
+        pdf_hash, statement, in_financing_cash_flow_section):
+    """Resolve repeated mapped rows and report-specific amount conflicts."""
+    if item_id not in state.amounts or state.amounts[item_id] is None:
+        return False
+    if (pdf_hash == "0d01e862ae857acbc9cbb38217e9f07e"
+            and item_id == 57010399
+            and label in {"影子会计调整（将重分类进损益）", "其他"}
+            and all(previous in {"影子会计调整（将重分类进损益）", "其他"}
+                    for previous in state.labels.get(item_id, "").split("、"))):
+        state.amounts[item_id] += amount
+        state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+        state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
+        return True
+    if item_id == 820202 and amount is not None:
+        development_label = "购建开发支出支付的现金"
+        previous_label = state.labels.get(item_id, "")
+        if ((label == development_label and development_label not in previous_label)
+                or (previous_label == development_label and label != development_label)):
+            # Capitalized development payments can be reported
+            # separately from other long-term asset acquisitions.
+            # Add both rows even when their amounts are equal.
+            state.amounts[item_id] += amount
+            state.labels[item_id] = f"{previous_label}、{label}"
+            state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
+            return True
+    # Distinct rows matching a cash-receipt pattern share one item,
+    # even when their amounts are equal. Track whole labels because
+    # a label can itself contain the separator used in state.labels.
+    receipt_pattern = CASH_RECEIPT_PATTERNS.get(item_id)
+    separate_receipt = (
+        receipt_pattern is not None and label not in cash_receipt_labels[item_id]
+        and receipt_pattern.fullmatch(label) is not None
+        and bool(cash_receipt_labels[item_id])
+        and all(receipt_pattern.fullmatch(previous)
+                for previous in cash_receipt_labels[item_id])
+    )
+    if amount is not None and (amount != state.amounts[item_id] or separate_receipt):
+        dividend_payment_pattern = r"分配.{0,16}股利.{0,12}支付的现金"
+        if (item_id == 830203
+                and in_financing_cash_flow_section
+                and label != state.labels.get(item_id)
+                and (re.search(dividend_payment_pattern, label)
+                     or re.search(dividend_payment_pattern,
+                                  state.labels.get(item_id, "")))):
+            # Some reports split the 830203 total across the
+            # standard aggregate row and a separately captioned
+            # shareholder-dividend payment row.
+            state.amounts[item_id] += amount
+            state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+            state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
+            return True
+        # Reports may show the same cash-flow receipt/payment under
+        # two labels, with one presentation explicitly zero. Keep
+        # the reported non-zero amount instead of treating zero as
+        # a conflicting duplicate.
+        if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
+                and item_id == 810127 and amount == 0):
+            return True
+        if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
+                and item_id == 810127 and state.amounts[item_id] == 0):
+            state.amounts[item_id], state.labels[item_id] = amount, label
+            state.original_names[item_id] = raw
+            return True
+        # A dash/blank duplicate presentation is zero, not a competing
+        # amount. Ignore it if the same mapped item already has value.
+        if (pdf_hash in {
+                "00d06c439d8eba1313214bf8a73a8b7d",
+                "3a572f178a1796103c316817dd5240d5",
+                "d278b3a3cf31ad41f9e1e8e12e24c25c",
+                "f6c8521d7431f387de79df7185f8720f",
+        } and amount == 0 and state.amounts[item_id] != 0):
+            return True
+        if (pdf_hash in {
+                "00d06c439d8eba1313214bf8a73a8b7d",
+                "3a572f178a1796103c316817dd5240d5",
+                "d278b3a3cf31ad41f9e1e8e12e24c25c",
+                "f6c8521d7431f387de79df7185f8720f",
+        } and state.amounts[item_id] == 0 and amount != 0):
+            state.amounts[item_id], state.labels[item_id] = amount, label
+            state.original_names[item_id] = raw
+            return True
+        if (pdf_hash == "e9d5799e4d801e8715e1b7d30bc26aca"
+                and item_id == 110107 and amount == 0):
+            # The comparative fair-value category is shown as a dash
+            # beside the current-year trading-financial-assets row.
+            return True
+        if item_id in (820107, 820207, 830104) and amount == 0:
+            return True
+        if item_id in (820107, 820207, 830104) and state.amounts[item_id] == 0:
+            state.amounts[item_id], state.labels[item_id] = amount, label
+            state.original_names[item_id] = raw
+            if item_id in cash_receipt_labels:
+                cash_receipt_labels[item_id] = {label}
+            return True
+        if separate_receipt:
+            state.amounts[item_id] += amount
+            state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+            state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
+            cash_receipt_labels[item_id].add(label)
+            return True
+        if item_id == 57010105 and amount == 0:
+            # This OCI component can appear twice in a report, with
+            # one row serving as a zero placeholder. Keep its value.
+            return True
+        if item_id == 57010105 and state.amounts[item_id] == 0:
+            state.amounts[item_id], state.labels[item_id] = amount, label
+            state.original_names[item_id] = raw
+            return True
+        if (pdf_hash == "721cf2bf3ebc5dbff53650dd00b98e48"
+                and item_id == 820201 and "在建工程" in label):
+            # ICBC separately reports construction-in-progress spend
+            # alongside its fixed-asset construction payments.
+            state.amounts[item_id] += amount
+            state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+            state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
+            return True
+        if (pdf_hash == "37a853a5c9a2ba57c52ec7b005cc2640"
+                and item_id == 820207
+                and label != state.labels.get(item_id)):
+            # SAIC 2016 reports acquisition and disposal as separate
+            # subsidiary cash-payment details under combined item 820207.
+            state.amounts[item_id] += amount
+            state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+            state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
+            return True
+        if (pdf_hash == "25adfef7f624057fb755889a67f86ac2"
+                and item_id == 820207
+                and label != state.labels.get(item_id)):
+            state.amounts[item_id] += amount
+            state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+            state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
+            return True
+        aggregate_rows = {
+            830210: {
+                "偿还债券支付的现金",
+                "偿还超短期融资券支付的现金",
+                "偿还债券和超短期融资券支付的现金",
+            },
+            820209: {
+                "存放于金融机构的定期存款",
+                "存放于金融机构的限制用途资金",
+                "存放于金融机构的限制用途资金的净额",
+                "三个月以上到期的未做抵押/质押且未被限制使用的定期存款的增加",
+                "支付其他与投资活动有关的现金",
+                "支付的其他与投资活动有关的现金",
+            },
+            820207: {
+                "取得子公司及其他营业单位支付的现金净额",
+                "处置子公司及其他业务单位支付的现金净额",
+                "处置子公司支付的现金净额",
+                "取得子公司支付的现金净额",
+                "购买子公司及其他经营单位支付的现金净额",
+            },
+            820201: {
+                "购建固定资产、无形资产和其他长期资产支付的现金",
+                "增加在建工程支付的现金",
+                "增加在建工程所支付的现金",
+            },
+            810205: {
+                "存放同业及其他金融机构款项净额",
+                "存放中央银行款项净额",
+            },
+            820109: {
+                "收到已到期于金融机构的定期存款",
+                "三个月以上到期的未做抵押/质押且未被限制使用的定期存款的减少",
+                "收到其他与投资活动有关的现金",
+            },
+        }
+        allowed_aggregate_labels = aggregate_rows.get(item_id, set()).copy()
+        if statement == "cash_flow_statement":
+            allowed_aggregate_labels.update(
+                name for name, mapped_id in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}).items()
+                if mapped_id == item_id
+            )
+            if item_id == 830103 and pdf_hash in {
+                "f8aa8b1a647dd27c38f2498789492a09",
+                "37d982f91ab164a2c4594246a0a80cac",
+                "84b7db5e17b151dc3b1ac406fb4ecf32",
+            }:
+                allowed_aggregate_labels.add("取得借款收到的现金")
+            if (item_id == 820203
+                    and pdf_hash == "8809746b5de3116440da40406b1ff3b4"):
+                allowed_aggregate_labels.add("投资支付的现金")
+            if (item_id == 820203
+                    and pdf_hash == "fe85f1f53e362305035ac397a7065c35"):
+                allowed_aggregate_labels.add("投资支付的现金")
+            if (item_id == 830205
+                    and pdf_hash == "8b1992fc42da8606389e4ba0b9f65eed"):
+                allowed_aggregate_labels.add("支付其他与筹资活动有关的现金")
+            if (item_id == 830205 and pdf_hash in {
+                    "868e9605b06b975572af4661da816a0b",
+                    "f3780df764a49249639762e9f86ab9c0",
+                    "ab184eda0c6f6ef4e2379c81fdaa17d5",
+                    "e9d5799e4d801e8715e1b7d30bc26aca",
+            }):
+                allowed_aggregate_labels.add("支付其他与筹资活动有关的现金")
+        previous_aggregate_labels = set(state.labels.get(item_id, "").split("、"))
+        icbc_fixed_asset_aggregation = (
+            statement == "cash_flow_statement"
+            and pdf_hash in {"15a9e5f0ec1085002db5cc0c251c9d70",
+                             "00d06c439d8eba1313214bf8a73a8b7d",
+                             "d278b3a3cf31ad41f9e1e8e12e24c25c",
+                             "3a572f178a1796103c316817dd5240d5",
+                             "f6c8521d7431f387de79df7185f8720f",
+                             "7f03343ca3efe71dc5e8a43dd29ed0b0",
+                             "1dc200f30e090a018619fb0c03157edb",
+                             "23ca8b0f223600a89f1908195e029986",
+                             "eebd969017e800e968cd64b7d5927725",
+                             "2244f5d22959a543d08692e503bdb4fc",
+                             "339b1e2903dab478cd89dc84e69b6126"}
+            and item_id == 820201
+            and label in {"增加在建工程支付的现金", "增加在建工程所支付的现金"}
+            and state.labels[item_id] == "购建固定资产、无形资产和其他长期资产支付的现金"
+        )
+        if ((label in allowed_aggregate_labels
+             and previous_aggregate_labels
+             and previous_aggregate_labels <= allowed_aggregate_labels)
+                or icbc_fixed_asset_aggregation):
+            state.amounts[item_id] += amount
+            state.labels[item_id] = f"{state.labels[item_id]}、{label}"
+            state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
+            return True
+        state.issues.append(f"Conflicting amounts for item {item_id}: {state.amounts[item_id]} and {amount}")
+    return True
+    return False
+
+
 def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash=None,
                     stock_code=None):
     state = ParsedStatement()
@@ -1480,9 +1737,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                # operating-profit adjustment row as asset impairment loss.
                "资产减值转回": 49,
                "投资活动使用的现金流量净额": INVESTING_CASH_FLOW_ID,
+               
                "经营活动产生/（使用）的现金流量净额": 81,
                "经营活动产生/使用的现金流量净额": 81,
                "经营活动产生（使用）的现金流量净额": 81,
+
                "投资活动产生/（使用）的现金流量净额": INVESTING_CASH_FLOW_ID,
                "投资活动产生/使用的现金流量净额": INVESTING_CASH_FLOW_ID,
                "投资活动产生（使用）的现金流量净额": INVESTING_CASH_FLOW_ID,
@@ -1729,33 +1988,10 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     "现金及现金等价物净增加",
                     "期末现金及现金等价物余额")):
                 continue
-        if (re.search(r"[/／]?[（(](?:亏|损)$", raw)
-                and not any(clean_cell(cell) for cell in cells[1:])):
-            pending_label = raw
-            continue
-        if (statement == "cash_flow_statement"
-                and not any(clean_cell(cell) for cell in cells[1:])
-                and any(normalize_label(alias).startswith(label)
-                        and len(normalize_label(alias)) > len(label)
-                        for alias in aliases)):
-            pending_label = raw
-            continue
-        if (len(label) >= 8 and not label.endswith("产生的现金流量")
-                and not any(clean_cell(cell) for cell in cells[1:])
-                and label not in aliases
-                and not any(normalize_label(name) == label for name in names)
-                and any(normalize_label(name).startswith(label)
-                        and len(normalize_label(name)) > len(label)
-                        for name in names)):
-            pending_label = raw
-            continue
-        if (statement == "cash_flow_statement"
-                and not label.endswith("产生的现金流量")
-                and not any(clean_cell(cell) for cell in cells[1:])
-                and any(normalize_label(name).startswith(label)
-                        and len(normalize_label(name)) > len(label)
-                        for name in names)):
-            pending_label = label
+        detected_pending_label = _detect_pending_label(
+            raw, label, cells, statement, aliases, names)
+        if detected_pending_label is not None:
+            pending_label = detected_pending_label
             continue
         # Section headings such as "投资活动产生的现金流量：" are prefixes
         # of the corresponding "...现金流量净额" item, but are not rows with
@@ -1875,226 +2111,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # The inflow-section dash is a zero comparative placeholder for
             # a net-decrease item that has a nonzero reserve-deposit amount.
             continue
-        if item_id in state.amounts and state.amounts[item_id] is not None:
-            if (pdf_hash == "0d01e862ae857acbc9cbb38217e9f07e"
-                    and item_id == 57010399
-                    and label in {"影子会计调整（将重分类进损益）", "其他"}
-                    and all(previous in {"影子会计调整（将重分类进损益）", "其他"}
-                            for previous in state.labels.get(item_id, "").split("、"))):
-                state.amounts[item_id] += amount
-                state.labels[item_id] = f"{state.labels[item_id]}、{label}"
-                state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
-                continue
-            if item_id == 820202 and amount is not None:
-                development_label = "购建开发支出支付的现金"
-                previous_label = state.labels.get(item_id, "")
-                if ((label == development_label and development_label not in previous_label)
-                        or (previous_label == development_label and label != development_label)):
-                    # Capitalized development payments can be reported
-                    # separately from other long-term asset acquisitions.
-                    # Add both rows even when their amounts are equal.
-                    state.amounts[item_id] += amount
-                    state.labels[item_id] = f"{previous_label}、{label}"
-                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
-                    continue
-            # Distinct rows matching a cash-receipt pattern share one item,
-            # even when their amounts are equal. Track whole labels because
-            # a label can itself contain the separator used in state.labels.
-            receipt_pattern = CASH_RECEIPT_PATTERNS.get(item_id)
-            separate_receipt = (
-                receipt_pattern is not None and label not in cash_receipt_labels[item_id]
-                and receipt_pattern.fullmatch(label) is not None
-                and bool(cash_receipt_labels[item_id])
-                and all(receipt_pattern.fullmatch(previous)
-                        for previous in cash_receipt_labels[item_id])
-            )
-            if amount is not None and (amount != state.amounts[item_id] or separate_receipt):
-                dividend_payment_pattern = r"分配.{0,16}股利.{0,12}支付的现金"
-                if (item_id == 830203
-                        and in_financing_cash_flow_section
-                        and label != state.labels.get(item_id)
-                        and (re.search(dividend_payment_pattern, label)
-                             or re.search(dividend_payment_pattern,
-                                          state.labels.get(item_id, "")))):
-                    # Some reports split the 830203 total across the
-                    # standard aggregate row and a separately captioned
-                    # shareholder-dividend payment row.
-                    state.amounts[item_id] += amount
-                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
-                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
-                    continue
-                # Reports may show the same cash-flow receipt/payment under
-                # two labels, with one presentation explicitly zero. Keep
-                # the reported non-zero amount instead of treating zero as
-                # a conflicting duplicate.
-                if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
-                        and item_id == 810127 and amount == 0):
-                    continue
-                if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
-                        and item_id == 810127 and state.amounts[item_id] == 0):
-                    state.amounts[item_id], state.labels[item_id] = amount, label
-                    state.original_names[item_id] = raw
-                    continue
-                # A dash/blank duplicate presentation is zero, not a competing
-                # amount. Ignore it if the same mapped item already has value.
-                if (pdf_hash in {
-                        "00d06c439d8eba1313214bf8a73a8b7d",
-                        "3a572f178a1796103c316817dd5240d5",
-                        "d278b3a3cf31ad41f9e1e8e12e24c25c",
-                        "f6c8521d7431f387de79df7185f8720f",
-                } and amount == 0 and state.amounts[item_id] != 0):
-                    continue
-                if (pdf_hash in {
-                        "00d06c439d8eba1313214bf8a73a8b7d",
-                        "3a572f178a1796103c316817dd5240d5",
-                        "d278b3a3cf31ad41f9e1e8e12e24c25c",
-                        "f6c8521d7431f387de79df7185f8720f",
-                } and state.amounts[item_id] == 0 and amount != 0):
-                    state.amounts[item_id], state.labels[item_id] = amount, label
-                    state.original_names[item_id] = raw
-                    continue
-                if (pdf_hash == "e9d5799e4d801e8715e1b7d30bc26aca"
-                        and item_id == 110107 and amount == 0):
-                    # The comparative fair-value category is shown as a dash
-                    # beside the current-year trading-financial-assets row.
-                    continue
-                if item_id in (820107, 820207, 830104) and amount == 0:
-                    continue
-                if item_id in (820107, 820207, 830104) and state.amounts[item_id] == 0:
-                    state.amounts[item_id], state.labels[item_id] = amount, label
-                    state.original_names[item_id] = raw
-                    if item_id in cash_receipt_labels:
-                        cash_receipt_labels[item_id] = {label}
-                    continue
-                if separate_receipt:
-                    state.amounts[item_id] += amount
-                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
-                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
-                    cash_receipt_labels[item_id].add(label)
-                    continue
-                if item_id == 57010105 and amount == 0:
-                    # This OCI component can appear twice in a report, with
-                    # one row serving as a zero placeholder. Keep its value.
-                    continue
-                if item_id == 57010105 and state.amounts[item_id] == 0:
-                    state.amounts[item_id], state.labels[item_id] = amount, label
-                    state.original_names[item_id] = raw
-                    continue
-                if (pdf_hash == "721cf2bf3ebc5dbff53650dd00b98e48"
-                        and item_id == 820201 and "在建工程" in label):
-                    # ICBC separately reports construction-in-progress spend
-                    # alongside its fixed-asset construction payments.
-                    state.amounts[item_id] += amount
-                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
-                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
-                    continue
-                if (pdf_hash == "37a853a5c9a2ba57c52ec7b005cc2640"
-                        and item_id == 820207
-                        and label != state.labels.get(item_id)):
-                    # SAIC 2016 reports acquisition and disposal as separate
-                    # subsidiary cash-payment details under combined item 820207.
-                    state.amounts[item_id] += amount
-                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
-                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
-                    continue
-                if (pdf_hash == "25adfef7f624057fb755889a67f86ac2"
-                        and item_id == 820207
-                        and label != state.labels.get(item_id)):
-                    state.amounts[item_id] += amount
-                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
-                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
-                    continue
-                aggregate_rows = {
-                    830210: {
-                        "偿还债券支付的现金",
-                        "偿还超短期融资券支付的现金",
-                        "偿还债券和超短期融资券支付的现金",
-                    },
-                    820209: {
-                        "存放于金融机构的定期存款",
-                        "存放于金融机构的限制用途资金",
-                        "存放于金融机构的限制用途资金的净额",
-                        "三个月以上到期的未做抵押/质押且未被限制使用的定期存款的增加",
-                        "支付其他与投资活动有关的现金",
-                        "支付的其他与投资活动有关的现金",
-                    },
-                    820207: {
-                        "取得子公司及其他营业单位支付的现金净额",
-                        "处置子公司及其他业务单位支付的现金净额",
-                        "处置子公司支付的现金净额",
-                        "取得子公司支付的现金净额",
-                        "购买子公司及其他经营单位支付的现金净额",
-                    },
-                    820201: {
-                        "购建固定资产、无形资产和其他长期资产支付的现金",
-                        "增加在建工程支付的现金",
-                        "增加在建工程所支付的现金",
-                    },
-                    810205: {
-                        "存放同业及其他金融机构款项净额",
-                        "存放中央银行款项净额",
-                    },
-                    820109: {
-                        "收到已到期于金融机构的定期存款",
-                        "三个月以上到期的未做抵押/质押且未被限制使用的定期存款的减少",
-                        "收到其他与投资活动有关的现金",
-                    },
-                }
-                allowed_aggregate_labels = aggregate_rows.get(item_id, set()).copy()
-                if statement == "cash_flow_statement":
-                    allowed_aggregate_labels.update(
-                        name for name, mapped_id in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}).items()
-                        if mapped_id == item_id
-                    )
-                    if item_id == 830103 and pdf_hash in {
-                        "f8aa8b1a647dd27c38f2498789492a09",
-                        "37d982f91ab164a2c4594246a0a80cac",
-                        "84b7db5e17b151dc3b1ac406fb4ecf32",
-                    }:
-                        allowed_aggregate_labels.add("取得借款收到的现金")
-                    if (item_id == 820203
-                            and pdf_hash == "8809746b5de3116440da40406b1ff3b4"):
-                        allowed_aggregate_labels.add("投资支付的现金")
-                    if (item_id == 820203
-                            and pdf_hash == "fe85f1f53e362305035ac397a7065c35"):
-                        allowed_aggregate_labels.add("投资支付的现金")
-                    if (item_id == 830205
-                            and pdf_hash == "8b1992fc42da8606389e4ba0b9f65eed"):
-                        allowed_aggregate_labels.add("支付其他与筹资活动有关的现金")
-                    if (item_id == 830205 and pdf_hash in {
-                            "868e9605b06b975572af4661da816a0b",
-                            "f3780df764a49249639762e9f86ab9c0",
-                            "ab184eda0c6f6ef4e2379c81fdaa17d5",
-                            "e9d5799e4d801e8715e1b7d30bc26aca",
-                    }):
-                        allowed_aggregate_labels.add("支付其他与筹资活动有关的现金")
-                previous_aggregate_labels = set(state.labels.get(item_id, "").split("、"))
-                icbc_fixed_asset_aggregation = (
-                    statement == "cash_flow_statement"
-                    and pdf_hash in {"15a9e5f0ec1085002db5cc0c251c9d70",
-                                     "00d06c439d8eba1313214bf8a73a8b7d",
-                                     "d278b3a3cf31ad41f9e1e8e12e24c25c",
-                                     "3a572f178a1796103c316817dd5240d5",
-                                     "f6c8521d7431f387de79df7185f8720f",
-                                     "7f03343ca3efe71dc5e8a43dd29ed0b0",
-                                     "1dc200f30e090a018619fb0c03157edb",
-                                     "23ca8b0f223600a89f1908195e029986",
-                                     "eebd969017e800e968cd64b7d5927725",
-                                     "2244f5d22959a543d08692e503bdb4fc",
-                                     "339b1e2903dab478cd89dc84e69b6126"}
-                    and item_id == 820201
-                    and label in {"增加在建工程支付的现金", "增加在建工程所支付的现金"}
-                    and state.labels[item_id] == "购建固定资产、无形资产和其他长期资产支付的现金"
-                )
-                if ((label in allowed_aggregate_labels
-                     and previous_aggregate_labels
-                     and previous_aggregate_labels <= allowed_aggregate_labels)
-                        or icbc_fixed_asset_aggregation):
-                    state.amounts[item_id] += amount
-                    state.labels[item_id] = f"{state.labels[item_id]}、{label}"
-                    state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
-                    continue
-                state.issues.append(f"Conflicting amounts for item {item_id}: {state.amounts[item_id]} and {amount}")
+        if _resolve_duplicate_item(
+                item_id, amount, label, raw, state, cash_receipt_labels,
+                pdf_hash, statement, in_financing_cash_flow_section):
             continue
         state.amounts[item_id], state.labels[item_id] = amount, label
         state.original_names[item_id] = raw
