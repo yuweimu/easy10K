@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 import re
 
-from digest_bs import check_report_metadata, clean_cell_text, parse_amount, select_amount_column
+from digest_bs import (check_report_metadata, clean_cell_text, normalize_statement_label,
+                       parse_amount, select_amount_column)
 from digest_cli import (is_banking_company, is_insurance_company, print_equation,
                         run_digest_cli)
 from item_ids import (
@@ -51,48 +52,6 @@ class Equation:
     target: int
     terms: tuple[tuple[int, int], ...]
     required_terms: tuple[int, ...] = ()
-
-
-def normalize_label(text):
-    label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
-    # OCR often confuses the uncommon character 臵 with 置 in 处置.
-    label = label.replace("处臵", "处置")
-    label = re.sub(r"^[☆★]+", "", label)
-    label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
-    # Some PDF table extractors retain the punctuation from a numbered row
-    # while dropping its numeral (for example ``.持续经营净利润``).
-    label = re.sub(r"^[=.．、]+", "", label)
-    label = re.sub(r"^(?:其中|加|减)[：:]", "", label)
-    label = re.sub(r"（减少）", "", label)
-    label = re.sub(r"（[^）]*(?:净亏损|亏损总额|亏损|损失)[^）]*）$", "", label)
-    label = re.sub(r"（[^）]*(?:净亏损|亏损总额|亏损|损失)[^）]*$", "", label)
-    label = re.sub(r"[/／]?[（(](?:亏|损)$", "", label)
-    label = re.sub(r"[/／]+$", "", label)
-    label = re.sub(r"[/／]+(?=额)", "", label)
-    label = re.sub(r"（损失）[/／]收益$", "收益", label)
-    label = re.sub(r"（支出以负号列示）$", "", label)
-    label = re.sub(r"（(?:人民币)?元(?:[/／╱]股)?）", "", label)
-    label = re.sub(r"(现金流入小计|现金流出小计).*$", r"\1", label)
-    label = (label.replace("其它", "其他").replace("国定资产", "固定资产")
-             .replace("设定收益计划", "设定受益计划")
-             .replace("其他综合亏损", "其他综合收益的税后净额")
-             .replace("其他综合（亏损）/收益", "其他综合收益")
-             .replace("其他综合（亏损）／收益", "其他综合收益"))
-    label = re.sub(r"归属于母公司股东的其他综合收益(?:的税后净额)?",
-                   "归属母公司所有者的其他综合收益的税后净额", label)
-    synonyms = {
-        "其他": ["其它", "其他的", "其它的"],
-        "支付的": ["所支付的", "而支付的"],
-        "收到的": ["所收到的", "而收回的", "而收到的"],
-        "经营单位": ["营业单位"],
-        "购买子公司": ["取得子公司"],
-        "与投资活动有关的": ["与投资有关的"],
-    }
-    for canonical, variants in synonyms.items():
-        for variant in variants:
-            label = label.replace(variant, canonical)
-
-    return label.rstrip("：:")
 
 
 # Exact-source treatment of separately disclosed deposit cash flows. Keep the
@@ -1249,7 +1208,7 @@ SOURCE_INCOME_IGNORED_ROWS = {
 
 def _find_statement_item(label, chart, statement, names, *, pdf_hash=None, oci_group=None):
     """Resolve one normalized statement label against the active chart/context."""
-    normalized_label = normalize_label(label)
+    normalized_label = normalize_statement_label(label)
     source_rows = SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}) if statement == "cash_flow_statement" else {}
     if normalized_label in source_rows:
         return chart._items_by_id.get(source_rows[normalized_label]), False, None
@@ -1288,7 +1247,7 @@ def _find_statement_item(label, chart, statement, names, *, pdf_hash=None, oci_g
                       and (item.item_id != RECLASSIFIABLE_OCI_FAIR_VALUE_ID
                            or oci_group == OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID)]
     item = next((item for name, item in eligible_names
-                 if normalize_label(name) == matching_label), None)
+                 if normalize_statement_label(name) == matching_label), None)
     return (item, False, 1.0) if item is not None else (None, False, None)
 
 
@@ -1323,7 +1282,7 @@ def _continues_after_project_header(lines, line_index, label, names):
             header_index += 1
             continue
         header_cells = split_cells(candidate)
-        if header_cells and normalize_label(header_cells[0]) == "项目":
+        if header_cells and normalize_statement_label(header_cells[0]) == "项目":
             break
         return False
     else:
@@ -1342,8 +1301,8 @@ def _continues_after_project_header(lines, line_index, label, names):
                for cell in continuation_cells if clean_cell_text(cell)):
             continuation_index += 1
             continue
-        continuation = normalize_label(continuation_cells[0])
-        return any(normalize_label(name) == label + continuation for name in names)
+        continuation = normalize_statement_label(continuation_cells[0])
+        return any(normalize_statement_label(name) == label + continuation for name in names)
     return False
 
 
@@ -1354,13 +1313,13 @@ def _continues_in_next_row(lines, line_index, label, names):
         continuation_cells = split_cells(candidate)
         if not continuation_cells:
             continue
-        continuation = normalize_label(continuation_cells[0])
+        continuation = normalize_statement_label(continuation_cells[0])
         if not continuation or continuation in ("项目", "科目"):
             continue
         if any(clean_cell_text(cell) for cell in continuation_cells[1:]):
             return False
         combined = label + continuation
-        return any(normalize_label(name) == combined for name in names)
+        return any(normalize_statement_label(name) == combined for name in names)
     return False
 
 
@@ -1383,16 +1342,16 @@ def _detect_pending_label(raw, label, cells, statement, names):
         return raw
     if (len(label) >= 8 and not label.endswith("产生的现金流量")
             and not has_amount
-            and not any(normalize_label(name) == label for name in names)
-            and any(normalize_label(name).startswith(label)
-                    and len(normalize_label(name)) > len(label)
+            and not any(normalize_statement_label(name) == label for name in names)
+            and any(normalize_statement_label(name).startswith(label)
+                    and len(normalize_statement_label(name)) > len(label)
                     for name in names)):
         return raw
     if (statement == "cash_flow_statement"
             and not label.endswith("产生的现金流量")
             and not has_amount
-            and any(normalize_label(name).startswith(label)
-                    and len(normalize_label(name)) > len(label)
+            and any(normalize_statement_label(name).startswith(label)
+                    and len(normalize_statement_label(name)) > len(label)
                     for name in names)):
         return label
     return None
@@ -1730,7 +1689,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         and any(
             len(cells) == 5
             and not clean_cell_text(cells[0])
-            and [normalize_label(cell) for cell in cells[1:]] ==
+            and [normalize_statement_label(cell) for cell in cells[1:]] ==
                 ["合并", "合并", "公司", "公司"]
             for line in markdown.splitlines()
             if (cells := split_cells(line))
@@ -1776,7 +1735,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                 and not consolidated_company_columns):
             amount_column = 3
         raw = clean_cell_text(cells[0])
-        label = normalize_label(cells[0])
+        label = normalize_statement_label(cells[0])
         if label in SOURCE_INCOME_IGNORED_ROWS.get(pdf_hash, set()):
             continue
         blank_first_cell_header = (
@@ -1816,7 +1775,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                 if (pending_amount_cells is not None
                         and not any(clean_cell_text(cell) for cell in cells[1:])):
                     cells = [cells[0], *pending_amount_cells]
-                label = normalize_label(pending_label + label)
+                label = normalize_statement_label(pending_label + label)
                 raw = pending_label + raw
             pending_label = ""
             pending_amount_cells = None
@@ -1851,7 +1810,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
             # Section headings can be prefixes of a chart subtotal alias;
             # never carry them forward into the first detail row.
             continue
-        if (not any(normalize_label(name) == label for name in item_chart_names)
+        if (not any(normalize_statement_label(name) == label for name in item_chart_names)
                 and _continues_after_project_header(lines, index, label, item_chart_names)):
             pending_label = raw
             pending_amount_cells = cells[1:]
@@ -1860,7 +1819,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         # leave the amount on that first row. Join it to a following empty
         # continuation row before exact caption matching, which could otherwise map a
         # short prefix to a different item (for example 归属于母公司所有).
-        if (not any(normalize_label(name) == label for name in item_chart_names)
+        if (not any(normalize_statement_label(name) == label for name in item_chart_names)
                 and any(clean_cell_text(cell) for cell in cells[1:])
                 and _continues_in_next_row(lines, index, label, item_chart_names)):
             pending_label = raw
@@ -1926,7 +1885,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                 finance_details = True
             elif item_id is not None:
                 finance_details = False
-            normalized_oci_heading = normalize_label(label)
+            normalized_oci_heading = normalize_statement_label(label)
             if "不能重分类进损益的其他综合收益" in normalized_oci_heading:
                 # Some OCR/manual tables join an OCI subsection heading to
                 # the first detail row; retain that subsection for following
@@ -1963,7 +1922,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                     continue
                 parsed_statement.unmapped_rows.append({"line": number, "label": label})
             continue
-        previous_label, previous_full_name = label, normalize_label(chart._items_by_id[item_id].name)
+        previous_label, previous_full_name = label, normalize_statement_label(chart._items_by_id[item_id].name)
         column = select_amount_column(cells, amount_column)
         if len(cells) <= column:
             parsed_statement.issues.append(f"Line {number}: missing current amount for {label}")

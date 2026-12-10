@@ -235,6 +235,69 @@ def select_amount_column(cells: list[str], amount_column: int) -> int:
     return row_amount_column
 
 
+def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
+    """Normalize a source row label so every statement matches chart items.
+
+    Balance sheets, income statements, and cash-flow statements share this one
+    implementation. The shared core removes the bracketed footnote marker,
+    normalizes the parentheses, and drops the ``☆``/``★`` and numbered-list
+    prefixes.
+
+    ``balance_sheet=True`` stops there, because that digester needs the
+    disclosure prefixes the balance-sheet chart treats as significant: the
+    chart lists ``其中：应收票据`` and ``应收票据`` as separate rows,
+    ``其中：`` disclosure rows are skipped by their exact label, and a trailing
+    colon marks a section heading. Income and cash-flow statements instead
+    need the harmonization below so captions such as ``其中：营业收入`` or
+    ``取得子公司…所支付的现金`` reach their chart items.
+    """
+    label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
+    label = re.sub(r"^[☆★]+", "", label)
+    label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
+    if balance_sheet:
+        # Chart items spell separators full-width, and a balance sheet may keep
+        # a spreadsheet formula's trailing ``=``/``＝``, but its trailing colon
+        # marks a section heading, so that colon has to survive.
+        return label.replace(":", "：").rstrip("=＝")
+    # OCR often confuses the uncommon character 臵 with 置 in 处置; balance
+    # sheets never report 处置, so this repair belongs to the statement rules.
+    label = label.replace("处臵", "处置")
+    # Some PDF table extractors retain the punctuation from a numbered row
+    # while dropping its numeral (for example ``.持续经营净利润``).
+    label = re.sub(r"^[=.．、]+", "", label)
+    label = re.sub(r"^(?:其中|加|减)[：:]", "", label)
+    label = re.sub(r"（减少）", "", label)
+    label = re.sub(r"（[^）]*(?:净亏损|亏损总额|亏损|损失)[^）]*）$", "", label)
+    label = re.sub(r"（[^）]*(?:净亏损|亏损总额|亏损|损失)[^）]*$", "", label)
+    label = re.sub(r"[/／]?[（(](?:亏|损)$", "", label)
+    label = re.sub(r"[/／]+$", "", label)
+    label = re.sub(r"[/／]+(?=额)", "", label)
+    label = re.sub(r"（损失）[/／]收益$", "收益", label)
+    label = re.sub(r"（支出以负号列示）$", "", label)
+    label = re.sub(r"（(?:人民币)?元(?:[/／╱]股)?）", "", label)
+    label = re.sub(r"(现金流入小计|现金流出小计).*$", r"\1", label)
+    label = (label.replace("其它", "其他").replace("国定资产", "固定资产")
+             .replace("设定收益计划", "设定受益计划")
+             .replace("其他综合亏损", "其他综合收益的税后净额")
+             .replace("其他综合（亏损）/收益", "其他综合收益")
+             .replace("其他综合（亏损）／收益", "其他综合收益"))
+    label = re.sub(r"归属于母公司股东的其他综合收益(?:的税后净额)?",
+                   "归属母公司所有者的其他综合收益的税后净额", label)
+    synonyms = {
+        "其他": ["其它", "其他的", "其它的"],
+        "支付的": ["所支付的", "而支付的"],
+        "收到的": ["所收到的", "而收回的", "而收到的"],
+        "经营单位": ["营业单位"],
+        "购买子公司": ["取得子公司"],
+        "与投资活动有关的": ["与投资有关的"],
+    }
+    for canonical, variants in synonyms.items():
+        for variant in variants:
+            label = label.replace(variant, canonical)
+
+    return label.rstrip("：:")
+
+
 def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | None = None,
                         stock_code: str | None = None) -> ParsedBalanceSheet:
     """Map Markdown rows to items, retaining column-shift evidence and errors."""
@@ -245,12 +308,6 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
                   for name in chart.items if len(clean_cell_text(name)) >= 16]
     parsed, ambiguous_rows, shifted_items = state.items, state.ambiguous_rows, state.shifted_items
     issues = state.issues
-    def normalize_balance_label(text):
-        label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
-        label = re.sub(r"^[☆★]+", "", label)
-        label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
-        return label.replace(":", "：").rstrip("=＝")
-
     lines = markdown.splitlines()
     table_width = None
     # Consolidated balance sheets normally list current assets first, but some
@@ -271,7 +328,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         if len(cells) < 2:
             continue
         original_name = clean_cell_text(cells[0]).strip()
-        label = normalize_balance_label(cells[0])
+        label = normalize_statement_label(cells[0], balance_sheet=True)
         # Some PDF text extraction joins the current-period amount directly
         # onto the item label in the first cell, while leaving the prior
         # period in the next cell (for example, "货币资金6,397,133,233.34").

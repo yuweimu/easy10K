@@ -27,7 +27,7 @@ from line_item_chart import LineItemChart
 from line_item_storage import LineItemStorage
 from exported_markdown import has_exported_markdown, markdown_source
 from report_sources import normalized_bbox, warm_statement_previews
-from statement_digestion import normalize_label
+from digest_bs import normalize_statement_label
 from statement_parsing import AMOUNT_UNIT_PATTERN
 
 
@@ -151,7 +151,7 @@ def _statement_item_names(title: str) -> list[str]:
 
 
 def normalize_item_name(label):
-    # return normalize_label(label)
+    # return normalize_statement_label(label)
     label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．])", "", label)
     label = re.sub(r"^(?:其中|加|减)[：:]", "", label)
     label = re.sub(r"（减少）", "", label)
@@ -228,7 +228,7 @@ def _combine_split_item_names(
 def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[list[str]]:
     """Merge nonnumeric label fragments when they form a chart item."""
     item_names = _statement_item_names(statement)
-    compact_label = lambda value: re.sub(r"\s+", "", normalize_label(value))
+    compact_label = lambda value: re.sub(r"\s+", "", normalize_statement_label(value))
     names = {compact_label(name) for name in item_names}
     canonical_names = {}
     for name in item_names:
@@ -583,7 +583,7 @@ def _reconcile_income_tax_benefit(statement: Statement | None) -> None:
         return
 
     def compact_label(row: list[str]) -> str:
-        return normalize_label(re.sub(r"\s+", "", row[0])) if row else ""
+        return normalize_statement_label(re.sub(r"\s+", "", row[0])) if row else ""
 
     def find_row(prefix: str) -> list[str] | None:
         return next((row for row in statement.rows
@@ -811,7 +811,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             # Unruled combined/company statements still have aligned text
             # columns. A 项目 header identifies where the label columns end;
             # indentation can otherwise split one label across several cells.
-            names = {normalize_label(name)
+            names = {normalize_statement_label(name)
                      for name in _statement_item_names(STATEMENTS[active.title])}
             text_tables = page.find_tables(clip=table_clip, strategy="text")
             text_data = []
@@ -826,7 +826,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                     continue
                 rows = [["".join(cell or "" for cell in cells[:label_column + 1]),
                          *cells[label_column + 1:]] for cells in extracted]
-                if sum(normalize_label(cells[0]) in names for cells in rows) >= 5:
+                if sum(normalize_statement_label(cells[0]) in names for cells in rows) >= 5:
                     text_data.append((candidate, rows))
             if text_data:
                 table_data = text_data
