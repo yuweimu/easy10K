@@ -1347,7 +1347,7 @@ def _continues_after_project_header(lines, line_index, label, names):
     return False
 
 
-def _continues_in_next_row(lines, line_index, label, names, aliases):
+def _continues_in_next_row(lines, line_index, label, names):
     for candidate in lines[line_index + 1:]:
         if not candidate.strip().startswith("|"):
             continue
@@ -1360,8 +1360,7 @@ def _continues_in_next_row(lines, line_index, label, names, aliases):
         if any(clean_cell(cell) for cell in continuation_cells[1:]):
             return False
         combined = label + continuation
-        return (any(normalize_label(name) == combined for name in names)
-                or any(normalize_label(alias) == combined for alias in aliases))
+        return any(normalize_label(name) == combined for name in names)
     return False
 
 
@@ -1377,19 +1376,13 @@ def _statement_chart_names(chart, statement):
     }
 
 
-def _detect_pending_label(raw, label, cells, statement, aliases, names):
+def _detect_pending_label(raw, label, cells, statement, names):
     """Return a label fragment that should be joined with the next row."""
     has_amount = any(clean_cell(cell) for cell in cells[1:])
     if re.search(r"[/／]?[（(](?:亏|损)$", raw) and not has_amount:
         return raw
-    if (statement == "cash_flow_statement" and not has_amount
-            and any(normalize_label(alias).startswith(label)
-                    and len(normalize_label(alias)) > len(label)
-                    for alias in aliases)):
-        return raw
     if (len(label) >= 8 and not label.endswith("产生的现金流量")
             and not has_amount
-            and label not in aliases
             and not any(normalize_label(name) == label for name in names)
             and any(normalize_label(name).startswith(label)
                     and len(normalize_label(name)) > len(label)
@@ -1406,7 +1399,7 @@ def _detect_pending_label(raw, label, cells, statement, aliases, names):
 
 
 def _match_statement_item_id(
-        label, chart, statement, names, aliases, item, *, pdf_hash=None,
+        label, chart, statement, names, item, *, pdf_hash=None,
         oci_group=None, stock_code=None, in_operating_cash_outflows=False,
         in_investing_cash_flow_section=False,
         in_financing_cash_flow_section=False,
@@ -1414,10 +1407,10 @@ def _match_statement_item_id(
     """Resolve a matched statement row to its final context-aware item ID."""
     if (statement == "cash_flow_statement"
             and is_insurance_company(str(stock_code or ""))):
-        # Insurance charts carry their own cash-flow item IDs. Prefer an
-        # exact chart caption over generic aliases shared with bank charts.
+        # Insurance charts carry their own cash-flow item IDs; prefer an
+        # exact chart-caption match.
         item = chart.items.get(label) or item
-    item_id = item.item_id if item else aliases.get(label)
+    item_id = item.item_id if item else None
     source_income_item_id = SOURCE_INCOME_ROWS.get(pdf_hash, {}).get(label)
     if source_income_item_id is not None:
         item_id = source_income_item_id
@@ -1710,7 +1703,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
     cash_receipt_labels = {item_id: set() for item_id in CASH_RECEIPT_PATTERNS}
     names = _statement_chart_names(chart, statement)
 
-    aliases = {}
     amount_column, finance_details, oci_group = 1, False, None
     in_operating_costs = False
     in_comprehensive_income_section = False
@@ -1818,7 +1810,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             standalone_item, _, _ = _find_statement_item(
                 label, chart, statement, names, pdf_hash=pdf_hash, oci_group=oci_group
             )
-            if standalone_item is None and label not in aliases:
+            if standalone_item is None:
                 if (pending_amount_cells is not None
                         and not any(clean_cell(cell) for cell in cells[1:])):
                     cells = [cells[0], *pending_amount_cells]
@@ -1857,8 +1849,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # Section headings can be prefixes of a chart subtotal alias;
             # never carry them forward into the first detail row.
             continue
-        if (label not in aliases
-                and not any(normalize_label(name) == label for name in names)
+        if (not any(normalize_label(name) == label for name in names)
                 and _continues_after_project_header(lines, index, label, names)):
             pending_label = raw
             pending_amount_cells = cells[1:]
@@ -1867,10 +1858,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         # leave the amount on that first row. Join it to a following empty
         # continuation row before exact caption matching, which could otherwise map a
         # short prefix to a different item (for example 归属于母公司所有).
-        if (label not in aliases
-                and not any(normalize_label(name) == label for name in names)
+        if (not any(normalize_label(name) == label for name in names)
                 and any(clean_cell(cell) for cell in cells[1:])
-                and _continues_in_next_row(lines, index, label, names, aliases)):
+                and _continues_in_next_row(lines, index, label, names)):
             pending_label = raw
             pending_amount_cells = cells[1:]
             continue
@@ -1895,7 +1885,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     "期末现金及现金等价物余额")):
                 continue
         detected_pending_label = _detect_pending_label(
-            raw, label, cells, statement, aliases, names)
+            raw, label, cells, statement, names)
         if detected_pending_label is not None:
             pending_label = detected_pending_label
             continue
@@ -1911,7 +1901,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         (item_id, in_operating_cash_outflows,
          in_financing_cash_flow_section,
          in_comprehensive_income_section) = _match_statement_item_id(
-             label, chart, statement, names, aliases, item,
+             label, chart, statement, names, item,
              pdf_hash=pdf_hash, oci_group=oci_group,
              stock_code=stock_code,
              in_operating_cash_outflows=in_operating_cash_outflows,
