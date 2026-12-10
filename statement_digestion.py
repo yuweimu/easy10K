@@ -1247,6 +1247,124 @@ SOURCE_INCOME_IGNORED_ROWS = {
 }
 
 
+def _find_statement_item(label, chart, statement, names, *, pdf_hash=None, oci_group=None):
+    """Resolve one normalized statement label against the active chart/context."""
+    normalized_label = normalize_label(label)
+    source_rows = SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}) if statement == "cash_flow_statement" else {}
+    if normalized_label in source_rows:
+        return chart._items_by_id.get(source_rows[normalized_label]), False, None
+    matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
+    if statement == "income_statement" and matching_label in {"投资收益", "投资损失"}:
+        item = chart._items_by_id.get(INVESTMENT_INCOME_ID) or chart.get(matching_label)
+        return item, False, 1.0
+    if (statement == "income_statement"
+            and matching_label.startswith("财务费用（收益以")
+            and "号填列）" in matching_label):
+        return chart._items_by_id.get(FINANCE_INCOME_ID), False, 1.0
+    if (statement == "income_statement" and re.fullmatch(
+            r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
+            matching_label)):
+        item_id = {
+            OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_FAIR_VALUE_ID,
+            OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_FAIR_VALUE_ID,
+        }.get(oci_group)
+        return chart._items_by_id.get(item_id), False, None
+    if statement == "income_statement" and matching_label == "影子会计调整":
+        item_id = {
+            OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
+            OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
+        }.get(oci_group)
+        if item_id is not None:
+            return chart._items_by_id.get(item_id), False, None
+    if statement == "cash_flow_statement":
+        for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
+            if pattern.fullmatch(matching_label):
+                item = chart._items_by_id.get(item_id)
+                if item is not None:
+                    return item, False, 1.0
+    eligible_names = [(name, item) for name, item in names.items()
+                      if (item.item_id != NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID
+                          or oci_group == OTHER_COMPREHENSIVE_GROUP_CURRENT_ID)
+                      and (item.item_id != RECLASSIFIABLE_OCI_FAIR_VALUE_ID
+                           or oci_group == OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID)]
+    item = next((item for name, item in eligible_names
+                 if normalize_label(name) == matching_label), None)
+    return (item, False, 1.0) if item is not None else (None, False, None)
+
+
+def _statement_amount_text(cells, column, label, statement):
+    text = cells[column]
+    if (statement == "cash_flow_statement"
+            and label in ("筹资活动现金流入小计", "筹资活动现金流出小计")):
+        number = r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+        match = re.fullmatch(rf"\s*({number})\s{{2,}}({number})\s*", text)
+        if match:
+            return match.group(1)
+    return text
+
+
+def _dynamic_other_item(chart, parent_id):
+    """Resolve the context-specific ``其他`` child for a statement parent."""
+    item_id = parent_id * 100 + 99
+    item = chart._items_by_id.get(item_id)
+    if item is None:
+        item = LineItem("其他", item_id, "Other")
+        chart._items_by_id[item_id] = item
+    chart.items.setdefault("其他", item)
+    chart.item_ids.setdefault("其他", item_id)
+    return item_id
+
+
+def _continues_after_project_header(lines, line_index, label, names):
+    header_index = line_index + 1
+    while header_index < len(lines):
+        candidate = lines[header_index]
+        if not candidate.strip().startswith("|"):
+            header_index += 1
+            continue
+        header_cells = split_cells(candidate)
+        if header_cells and normalize_label(header_cells[0]) == "项目":
+            break
+        return False
+    else:
+        return False
+    continuation_index = header_index + 1
+    while continuation_index < len(lines):
+        candidate = lines[continuation_index]
+        if not candidate.strip().startswith("|"):
+            continuation_index += 1
+            continue
+        continuation_cells = split_cells(candidate)
+        if not continuation_cells:
+            continuation_index += 1
+            continue
+        if all(re.fullmatch(r":?-{3,}:?", clean_cell(cell))
+               for cell in continuation_cells if clean_cell(cell)):
+            continuation_index += 1
+            continue
+        continuation = normalize_label(continuation_cells[0])
+        return any(normalize_label(name) == label + continuation for name in names)
+    return False
+
+
+def _continues_in_next_row(lines, line_index, label, names, aliases):
+    for candidate in lines[line_index + 1:]:
+        if not candidate.strip().startswith("|"):
+            continue
+        continuation_cells = split_cells(candidate)
+        if not continuation_cells:
+            continue
+        continuation = normalize_label(continuation_cells[0])
+        if not continuation or continuation in ("项目", "科目"):
+            continue
+        if any(clean_cell(cell) for cell in continuation_cells[1:]):
+            return False
+        combined = label + continuation
+        return (any(normalize_label(name) == combined for name in names)
+                or any(normalize_label(alias) == combined for alias in aliases))
+    return False
+
+
 def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash=None,
                     stock_code=None):
     state = ParsedStatement()
@@ -1257,66 +1375,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                                int(str(CASH_FLOW_NET_PARENTS[0])[:2])
                                <= int(str(item_id)[:2]) <= int(str(CLOSING_CASH_ID)[:2]))
     names = {name: item for name, item in chart.items.items() if allowed(item.item_id)}
-
-    def find_item(label):
-        normalized_label = normalize_label(label)
-        source_rows = SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}) if statement == "cash_flow_statement" else {}
-        if normalized_label in source_rows:
-            return chart._items_by_id.get(source_rows[normalized_label]), False, None
-        matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
-        if (statement == "income_statement"
-                and matching_label in {"投资收益", "投资损失"}):
-            # Resolve repeated investment-income captions through the active chart.
-            item = (chart._items_by_id.get(INVESTMENT_INCOME_ID)
-                    or chart.get(matching_label))
-            return item, False, 1.0
-        if (statement == "income_statement"
-                and matching_label.startswith("财务费用（收益以")
-                and "号填列）" in matching_label):
-            # Some reports disclose net finance income as a negative finance
-            # expense. The chart has one canonical caption, but punctuation
-            # and spacing vary across source reports.
-            return chart._items_by_id.get(FINANCE_INCOME_ID), False, 1.0
-        if (statement == "income_statement" and re.fullmatch(
-                r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
-                matching_label)):
-            # The generic FVOCI caption appears in either OCI group. It can
-            # also be disclosed separately from other debt investments, so
-            # retain its own reclassifiable component when that is its section.
-            item_id = {
-                OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_FAIR_VALUE_ID,
-                OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_FAIR_VALUE_ID,
-            }.get(oci_group)
-            return chart._items_by_id.get(item_id), False, None
-        if statement == "income_statement" and matching_label == "影子会计调整":
-            # Shadow-accounting adjustments inherit the reclassification
-            # treatment of the OCI group in which the source discloses them.
-            # The chart's insurance-contract finance-change items represent
-            # the liability-side adjustment described by shadow accounting.
-            item_id = {
-                OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
-                OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
-            }.get(oci_group)
-            if item_id is not None:
-                return chart._items_by_id.get(item_id), False, None
-        if statement == "cash_flow_statement":
-            for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
-                if pattern.fullmatch(matching_label):
-                    item = chart._items_by_id.get(item_id)
-                    if item is not None:
-                        return item, False, 1.0
-        # Tax effects and generic reclassifiable FVOCI disclosures require
-        # their OCI parent on every matching path.
-        eligible_names = [(name, item) for name, item in names.items()
-                          if (item.item_id != NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID
-                              or oci_group == OTHER_COMPREHENSIVE_GROUP_CURRENT_ID)
-                          and (item.item_id != RECLASSIFIABLE_OCI_FAIR_VALUE_ID
-                               or oci_group == OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID)]
-        item = next((item for name, item in eligible_names
-                     if normalize_label(name) == matching_label), None)
-        if item is not None:
-            return item, False, 1.0
-        return None, False, None
 
     aliases = {"归属于母公司所有者的净利润": NET_PROFIT_OWNERSHIP_CURRENT_ID,
                "营业税金及附加": 4217,
@@ -1440,88 +1498,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             if (cells := split_cells(line))
         )
     )
-    def statement_amount_column(cells):
-        return select_amount_column(cells, amount_column)
-
-    def statement_amount_text(cells, column, label):
-        text = cells[column]
-        if (statement == "cash_flow_statement"
-                and label in ("筹资活动现金流入小计", "筹资活动现金流出小计")):
-            number = r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-            match = re.fullmatch(rf"\s*({number})\s{{2,}}({number})\s*", text)
-            if match:
-                return match.group(1)
-        return text
-
-    def dynamic_other_item(parent_id):
-        """Resolve the context-specific ``其他`` child for a statement parent."""
-        item_id = parent_id * 100 + 99
-        item = chart._items_by_id.get(item_id)
-        if item is None:
-            item = LineItem("其他", item_id, "Other")
-            chart._items_by_id[item_id] = item
-        # The display name is shared by several IDs. Keep label resolution
-        # anchored to the current OCI parent rather than a global name lookup.
-        chart.items.setdefault("其他", item)
-        chart.item_ids.setdefault("其他", item_id)
-        return item_id
-
     lines = markdown.splitlines()
-
-    def continues_after_project_header(line_index, label):
-        """Check whether a label fragment resumes after a repeated 项目 header."""
-        header_index = line_index + 1
-        while header_index < len(lines):
-            candidate = lines[header_index]
-            if not candidate.strip().startswith("|"):
-                header_index += 1
-                continue
-            header_cells = split_cells(candidate)
-            if header_cells and normalize_label(header_cells[0]) == "项目":
-                break
-            return False
-        else:
-            return False
-
-        continuation_index = header_index + 1
-        while continuation_index < len(lines):
-            candidate = lines[continuation_index]
-            if not candidate.strip().startswith("|"):
-                continuation_index += 1
-                continue
-            continuation_cells = split_cells(candidate)
-            if not continuation_cells:
-                continuation_index += 1
-                continue
-            if all(re.fullmatch(r":?-{3,}:?", clean_cell(cell))
-                   for cell in continuation_cells if clean_cell(cell)):
-                continuation_index += 1
-                continue
-            continuation = normalize_label(continuation_cells[0])
-            return any(
-                normalize_label(name) == label + continuation
-                for name in names
-            )
-        return False
-
-    def continues_in_next_row(line_index, label):
-        """Check whether a valued label fragment completes on the next row."""
-        for candidate in lines[line_index + 1:]:
-            if not candidate.strip().startswith("|"):
-                continue
-            continuation_cells = split_cells(candidate)
-            if not continuation_cells:
-                continue
-            continuation = normalize_label(continuation_cells[0])
-            if not continuation or continuation in ("项目", "科目"):
-                continue
-            if any(clean_cell(cell) for cell in continuation_cells[1:]):
-                return False
-            combined = label + continuation
-            return any(normalize_label(name) == combined for name in names) or any(
-                normalize_label(alias) == combined for alias in aliases
-            )
-        return False
 
     for index, line in enumerate(lines):
         number = index + 1
@@ -1594,7 +1571,9 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # A blank preceding row can be an independent disclosure rather
             # than a wrapped prefix. If this row already matches on its own,
             # keep it as a separate item instead of concatenating captions.
-            standalone_item, _, _ = find_item(label)
+            standalone_item, _, _ = _find_statement_item(
+                label, chart, statement, names, pdf_hash=pdf_hash, oci_group=oci_group
+            )
             if standalone_item is None and label not in aliases:
                 if (pending_amount_cells is not None
                         and not any(clean_cell(cell) for cell in cells[1:])):
@@ -1636,7 +1615,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             continue
         if (label not in aliases
                 and not any(normalize_label(name) == label for name in names)
-                and continues_after_project_header(index, label)):
+                and _continues_after_project_header(lines, index, label, names)):
             pending_label = raw
             pending_amount_cells = cells[1:]
             continue
@@ -1647,7 +1626,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         if (label not in aliases
                 and not any(normalize_label(name) == label for name in names)
                 and any(clean_cell(cell) for cell in cells[1:])
-                and continues_in_next_row(index, label)):
+                and _continues_in_next_row(lines, index, label, names, aliases)):
             pending_label = raw
             pending_amount_cells = cells[1:]
             continue
@@ -1704,7 +1683,10 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         # an amount. Do not let prefix matching turn their placeholder into 0.
         item, _, _ = ((None, False, None)
                       if label.endswith(("产生的现金流量", "使用的现金流量"))
-                      else find_item(label))
+                      else _find_statement_item(
+                          label, chart, statement, names,
+                          pdf_hash=pdf_hash, oci_group=oci_group
+                      ))
         if (statement == "cash_flow_statement"
                 and is_insurance_company(str(stock_code or ""))):
             # Insurance charts carry their own cash-flow item IDs. Prefer an
@@ -1773,7 +1755,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     item_id = INTEREST_INCOME_ID if finance_details else 4103
             elif label.lstrip("－-–—−") == "其他" and oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
                                                     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
-                item_id = dynamic_other_item(oci_group)
+                item_id = _dynamic_other_item(chart, oci_group)
             if item_id in (FINANCE_INCOME_ID, FINANCE_INCOME_DETAIL_ID, INTEREST_INCOME_ID):
                 finance_details = True
             elif item_id is not None:
@@ -1807,7 +1789,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                             and not any(clean_cell(cell) for cell in cells[1:]))
             suffix = len(label) >= 3 and any(len(name) >= 16 and len(name) > len(label) and name.endswith(label) for name in names)
             if not continuation and not suffix:
-                column = statement_amount_column(cells)
+                column = select_amount_column(cells, amount_column)
                 amount_text = clean_cell(cells[column]) if len(cells) > column else ""
                 if not amount_text:
                     continue
@@ -1823,11 +1805,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 state.unmapped_rows.append({"line": number, "label": label})
             continue
         previous_label, previous_full_name = label, normalize_label(chart._items_by_id[item_id].name)
-        column = statement_amount_column(cells)
+        column = select_amount_column(cells, amount_column)
         if len(cells) <= column:
             state.issues.append(f"Line {number}: missing current amount for {label}")
             continue
-        current_amount_text = statement_amount_text(cells, column, label)
+        current_amount_text = _statement_amount_text(cells, column, label, statement)
         if (item_id == 57010303
                 and label in {"可供出售金融资产公允价值变动损益",
                               "可供出售金融资产公允价值变动"}
