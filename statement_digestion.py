@@ -1364,7 +1364,7 @@ def _continues_in_next_row(lines, line_index, label, names):
     return False
 
 
-def _statement_chart_names(chart, statement):
+def _item_chart_names(chart, statement):
     """Return chart names belonging to the selected statement family."""
     if statement == "income_statement":
         start, end = int(str(OPERATING_REVENUE_ID)[:2]), int(str(PER_SHARE_ITEMS_ID)[:2])
@@ -1697,26 +1697,28 @@ def _resolve_duplicate_item(
     return False
 
 
-def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash=None,
+def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf_hash=None,
                     stock_code=None):
-    state = ParsedStatement()
+    parsed_statement = ParsedStatement()
     cash_receipt_labels = {item_id: set() for item_id in CASH_RECEIPT_PATTERNS}
-    names = _statement_chart_names(chart, statement)
+    item_chart_names = _item_chart_names(chart, statement_type)
 
     amount_column, finance_details, oci_group = 1, False, None
-    in_operating_costs = False
-    in_comprehensive_income_section = False
+
     previous_label = previous_full_name = ""
     pending_label = ""
     pending_amount_cells = None
     table_width = None
+
+    in_operating_costs = False
+    in_comprehensive_income_section = False
     in_cash_reconciliation = False
     in_cash_reconciliation_totals = False
     in_operating_cash_outflows = False
     in_investing_cash_flow_section = False
     in_financing_cash_flow_section = False
-    third_quarter_report = (
-        statement == "income_statement"
+    is_q3_report = (
+        statement_type == "income_statement"
         and str(reporting_date or "").endswith("-09-30")
     )
     # Some Q3 reports put consolidated and parent-company periods side by
@@ -1724,7 +1726,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
     # the consolidated year-to-date value; column 3 is only correct for the
     # separate quarter/YTD layout without these group labels.
     consolidated_company_columns = (
-        statement == "income_statement"
+        statement_type == "income_statement"
         and any(
             len(cells) == 5
             and not clean_cell(cells[0])
@@ -1743,7 +1745,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         cells = split_cells(line)
         if len(cells) < 2:
             continue
-        if (statement in {"income_statement", "cash_flow_statement"} and len(cells) > 1
+        if (statement_type in {"income_statement", "cash_flow_statement"} and len(cells) > 1
                 and not any(clean_cell(cell) for cell in cells[1:])):
             packed_cell = cells[0].strip()
             if re.match(r"^项目\s*20\d{2}\s*年", packed_cell):
@@ -1770,7 +1772,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         # Some statement Markdown starts at its first data row and has no
         # repeated ``项目`` header.  September income statements with five
         # columns still use the year-to-date column (index 3) in that layout.
-        if (third_quarter_report and len(cells) == 5
+        if (is_q3_report and len(cells) == 5
                 and not consolidated_company_columns):
             amount_column = 3
         raw = clean_cell(cells[0])
@@ -1791,11 +1793,11 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 pending_amount_cells = None
             table_width = len(cells)
             has_note_column = re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
-            has_blank_note_placeholder = (statement in {"income_statement", "cash_flow_statement"}
+            has_blank_note_placeholder = (statement_type in {"income_statement", "cash_flow_statement"}
                                            and len(cells) == 4
                                            and not clean_cell(cells[1]))
             amount_column = (
-                3 if (third_quarter_report and len(cells) == 5
+                3 if (is_q3_report and len(cells) == 5
                       and not consolidated_company_columns) else
                 2 if has_note_column or has_blank_note_placeholder else 1
             )
@@ -1808,7 +1810,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # than a wrapped prefix. If this row already matches on its own,
             # keep it as a separate item instead of concatenating captions.
             standalone_item, _, _ = _find_statement_item(
-                label, chart, statement, names, pdf_hash=pdf_hash, oci_group=oci_group
+                label, chart, statement_type, item_chart_names, pdf_hash=pdf_hash, oci_group=oci_group
             )
             if standalone_item is None:
                 if (pending_amount_cells is not None
@@ -1819,7 +1821,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             pending_label = ""
             pending_amount_cells = None
 
-        if statement == "cash_flow_statement":
+        if statement_type == "cash_flow_statement":
             if re.search(r"投资活动(?:产生|使用)的现金流量", label):
                 in_investing_cash_flow_section = True
                 in_financing_cash_flow_section = False
@@ -1837,20 +1839,20 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
 
         if table_width is not None and len(cells) != table_width:
             # use strict check temperatorily. Disable it if too strict. 
-            state.issues.append(
+            parsed_statement.issues.append(
                 f"Line {number}: expected {table_width} table columns, got {len(cells)}"
             )
             continue
         if not label or re.fullmatch(r"[:\-]+", label):
             continue
-        if (statement == "cash_flow_statement"
+        if (statement_type == "cash_flow_statement"
                 and label.endswith(("产生的现金流量", "使用的现金流量"))
                 and not any(clean_cell(cell) for cell in cells[1:])):
             # Section headings can be prefixes of a chart subtotal alias;
             # never carry them forward into the first detail row.
             continue
-        if (not any(normalize_label(name) == label for name in names)
-                and _continues_after_project_header(lines, index, label, names)):
+        if (not any(normalize_label(name) == label for name in item_chart_names)
+                and _continues_after_project_header(lines, index, label, item_chart_names)):
             pending_label = raw
             pending_amount_cells = cells[1:]
             continue
@@ -1858,25 +1860,25 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         # leave the amount on that first row. Join it to a following empty
         # continuation row before exact caption matching, which could otherwise map a
         # short prefix to a different item (for example 归属于母公司所有).
-        if (not any(normalize_label(name) == label for name in names)
+        if (not any(normalize_label(name) == label for name in item_chart_names)
                 and any(clean_cell(cell) for cell in cells[1:])
-                and _continues_in_next_row(lines, index, label, names)):
+                and _continues_in_next_row(lines, index, label, item_chart_names)):
             pending_label = raw
             pending_amount_cells = cells[1:]
             continue
-        if statement == "income_statement" and label == "按所有权属分类":
+        if statement_type == "income_statement" and label == "按所有权属分类":
             continue
-        if (statement == "cash_flow_statement"
+        if (statement_type == "cash_flow_statement"
                 and ("补充资料" in label
                      or re.search(r"将净利润调节为经营活动(?:的)?现金流量", label))):
             in_cash_reconciliation = True
             in_cash_reconciliation_totals = False
             continue
-        if (statement == "cash_flow_statement" and in_cash_reconciliation
+        if (statement_type == "cash_flow_statement" and in_cash_reconciliation
                 and "现金及现金等价物净增加情况" in label):
             in_cash_reconciliation_totals = True
             continue
-        if statement == "cash_flow_statement" and in_cash_reconciliation:
+        if statement_type == "cash_flow_statement" and in_cash_reconciliation:
             if not in_cash_reconciliation_totals:
                 continue
             if not any(token in label for token in (
@@ -1885,7 +1887,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     "期末现金及现金等价物余额")):
                 continue
         detected_pending_label = _detect_pending_label(
-            raw, label, cells, statement, names)
+            raw, label, cells, statement_type, item_chart_names)
         if detected_pending_label is not None:
             pending_label = detected_pending_label
             continue
@@ -1895,20 +1897,20 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         item, _, _ = ((None, False, None)
                       if label.endswith(("产生的现金流量", "使用的现金流量"))
                       else _find_statement_item(
-                          label, chart, statement, names,
+                          label, chart, statement_type, item_chart_names,
                           pdf_hash=pdf_hash, oci_group=oci_group
                       ))
         (item_id, in_operating_cash_outflows,
          in_financing_cash_flow_section,
          in_comprehensive_income_section) = _match_statement_item_id(
-             label, chart, statement, names, item,
+             label, chart, statement_type, item_chart_names, item,
              pdf_hash=pdf_hash, oci_group=oci_group,
              stock_code=stock_code,
              in_operating_cash_outflows=in_operating_cash_outflows,
              in_investing_cash_flow_section=in_investing_cash_flow_section,
              in_financing_cash_flow_section=in_financing_cash_flow_section,
              in_comprehensive_income_section=in_comprehensive_income_section)
-        if statement == "income_statement":
+        if statement_type == "income_statement":
             if label == "资产减值损失" and in_operating_costs:
                 item_id = ASSET_IMPAIRMENT_LOSS_ID
             if label in ("利息收入", "息收入") and item_id is None:
@@ -1944,7 +1946,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
         if item_id is None:
             continuation = (previous_full_name.startswith(previous_label + label)
                             and not any(clean_cell(cell) for cell in cells[1:]))
-            suffix = len(label) >= 3 and any(len(name) >= 16 and len(name) > len(label) and name.endswith(label) for name in names)
+            suffix = len(label) >= 3 and any(len(name) >= 16 and len(name) > len(label) and name.endswith(label) for name in item_chart_names)
             if not continuation and not suffix:
                 column = select_amount_column(cells, amount_column)
                 amount_text = clean_cell(cells[column]) if len(cells) > column else ""
@@ -1959,14 +1961,14 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                     amount_is_valid = True
                 if amount_is_valid and (amount is None or amount == 0):
                     continue
-                state.unmapped_rows.append({"line": number, "label": label})
+                parsed_statement.unmapped_rows.append({"line": number, "label": label})
             continue
         previous_label, previous_full_name = label, normalize_label(chart._items_by_id[item_id].name)
         column = select_amount_column(cells, amount_column)
         if len(cells) <= column:
-            state.issues.append(f"Line {number}: missing current amount for {label}")
+            parsed_statement.issues.append(f"Line {number}: missing current amount for {label}")
             continue
-        current_amount_text = _statement_amount_text(cells, column, label, statement)
+        current_amount_text = _statement_amount_text(cells, column, label, statement_type)
         if (item_id == 57010303
                 and label in {"可供出售金融资产公允价值变动损益",
                               "可供出售金融资产公允价值变动"}
@@ -1997,7 +1999,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             if item_id in (EPS_ID, EPS_DILUTED_ID) and clean_cell(cells[column]) in {"不适用", "不适用。"}:
                 amount = None
             else:
-                state.issues.append(f"Line {number}: {label}: {error}")
+                parsed_statement.issues.append(f"Line {number}: {label}: {error}")
                 continue
         if (pdf_hash == "1dc200f30e090a018619fb0c03157edb"
                 and item_id == 810129
@@ -2008,15 +2010,15 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
             # a net-decrease item that has a nonzero reserve-deposit amount.
             continue
         if _resolve_duplicate_item(
-                item_id, amount, label, raw, state, cash_receipt_labels,
-                pdf_hash, statement, in_financing_cash_flow_section):
+                item_id, amount, label, raw, parsed_statement, cash_receipt_labels,
+                pdf_hash, statement_type, in_financing_cash_flow_section):
             continue
-        state.amounts[item_id], state.labels[item_id] = amount, label
-        state.original_names[item_id] = raw
+        parsed_statement.amounts[item_id], parsed_statement.labels[item_id] = amount, label
+        parsed_statement.original_names[item_id] = raw
         if item_id in cash_receipt_labels:
             cash_receipt_labels[item_id] = {label}
         if item_id in range(OTHER_OPERATING_INCOME_ID, ASSET_DISPOSAL_INCOME_ID + 1):
-            state.signs[item_id] = (-1 if item_id == CREDIT_IMPAIRMENT_ID
+            parsed_statement.signs[item_id] = (-1 if item_id == CREDIT_IMPAIRMENT_ID
                                     and raw.startswith(("减：", "减:")) else
                                     1 if item_id == CREDIT_IMPAIRMENT_ID else
                                     1 if raw.startswith(("加：", "加:")) else
@@ -2025,23 +2027,23 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                                     if "损失" in label and "损失以" not in raw else 1)
             source_sign = SOURCE_INCOME_SIGNS.get(pdf_hash, {}).get(label)
             if source_sign is not None:
-                state.signs[item_id] = source_sign
+                parsed_statement.signs[item_id] = source_sign
             # China MCC's 2025 annual statement presents this row under "加"
             # and reports a positive amount; the word "损失" alone must not
             # invert it as it does in the generic loss-caption convention.
             if pdf_hash == "635503961b0f75f62791b281e71bda54" and label == "投资损失":
-                state.signs[item_id] = 1
+                parsed_statement.signs[item_id] = 1
             # A mixed gain/loss caption reports the direction in the amount
             # itself (positive for gain, negative for loss), unlike a pure
             # "损失" caption whose sign is presentation-dependent.
             if item_id == FAIR_VALUE_CHANGE_ID and label == "公允价值变动收益/损失":
-                state.signs[item_id] = 1
+                parsed_statement.signs[item_id] = 1
         if amount is not None and amount_column == 2 and column == 1:
-            state.shifted_items.add(item_id)
+            parsed_statement.shifted_items.add(item_id)
         if (amount is not None and amount_column == column == 2 and len(cells) >= 4
                 and not clean_cell(cells[1]) and not clean_cell(cells[-1])):
-            state.ambiguous_rows[item_id] = number
-    return state
+            parsed_statement.ambiguous_rows[item_id] = number
+    return parsed_statement
 
 
 def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance):
