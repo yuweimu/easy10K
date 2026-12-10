@@ -129,14 +129,14 @@ SOURCE_PARENT_SUM_EXCEPTIONS = {
     "ebcf958b0dd4186b9307d21041497479": {3110},
     "9947a6cbccc9a1b057742b6a21b7c26c": {3110},
 }
-def clean_cell(text: str) -> str:
+def clean_cell_text(text: str) -> str:
     text = re.sub(r"<br\s*/?>", "", text, flags=re.I)
     return (re.sub(r"\s+", "", text).replace("*", "").replace("，", ",")
             .replace("−", "-").replace("－", "-"))
 
 
 def parse_amount(text: str) -> Decimal | None:
-    value = clean_cell(text)
+    value = clean_cell_text(text)
     value = re.sub(r"(?:<sup>\d+</sup>)+$", "", value, flags=re.I)
     # OCR occasionally drops one or more thousands separators inside a
     # grouped integer (for example, 3,747736847.46). If the digits following
@@ -204,7 +204,7 @@ def check_report_metadata(row: dict, result: dict) -> tuple[str, int | None]:
             if line.lstrip().startswith("|"):
                 break
             caption_lines.append(line)
-        return set(AMOUNT_UNIT_PATTERN.findall(clean_cell("\n".join(caption_lines))))
+        return set(AMOUNT_UNIT_PATTERN.findall(clean_cell_text("\n".join(caption_lines))))
 
     units = caption_units(markdown)
     # Income and cash-flow statements sometimes omit their unit even though
@@ -228,7 +228,7 @@ def select_amount_column(cells: list[str], amount_column: int) -> int:
         # Continued PDF tables can lose the notes column while retaining
         # its header and padding at the end of each extracted row. A
         # monetary value here is the current amount, not a note reference.
-        candidate = clean_cell(cells[1]).strip("()（）")
+        candidate = clean_cell_text(cells[1]).strip("()（）")
         if (NUMBER.fullmatch(candidate) and
                 ("," in candidate or re.search(r"\.\d{2,}$", candidate))):
             row_amount_column = 1
@@ -241,12 +241,12 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
     amount_column = 1
     state = ParsedBalanceSheet()
     # Match Unicode suffixes of long names and aliases after label normalization.
-    long_names = [clean_cell(name).replace("(", "（").replace(")", "）")
-                  for name in chart.items if len(clean_cell(name)) >= 16]
+    long_names = [clean_cell_text(name).replace("(", "（").replace(")", "）")
+                  for name in chart.items if len(clean_cell_text(name)) >= 16]
     parsed, ambiguous_rows, shifted_items = state.items, state.ambiguous_rows, state.shifted_items
     issues = state.issues
     def normalize_balance_label(text):
-        label = clean_cell(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
+        label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
         label = re.sub(r"^[☆★]+", "", label)
         label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
         return label.replace(":", "：").rstrip("=＝")
@@ -259,7 +259,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
     liability_section = None
     equity_instruments_context = False
     normalized_chart_labels = sorted(
-        ((clean_cell(name).replace("(", "（").replace(")", "）"), name)
+        ((clean_cell_text(name).replace("(", "（").replace(")", "）"), name)
          for name in chart.items),
         key=lambda pair: len(pair[0]), reverse=True,
     )
@@ -270,7 +270,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         cells = split_cells(line)
         if len(cells) < 2:
             continue
-        original_name = clean_cell(cells[0]).strip()
+        original_name = clean_cell_text(cells[0]).strip()
         label = normalize_balance_label(cells[0])
         # Some PDF text extraction joins the current-period amount directly
         # onto the item label in the first cell, while leaving the prior
@@ -321,21 +321,21 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         ))
         notes_header = (
             len(cells) >= 4
-            and re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
-            and re.search(r"期末|期初|上年年末|20\d{2}", clean_cell(cells[2]))
+            and re.search(r"附注|注释|行次|^注$", clean_cell_text(cells[1]))
+            and re.search(r"期末|期初|上年年末|20\d{2}", clean_cell_text(cells[2]))
         )
         blank_note_header = (
             len(cells) == 4
-            and not clean_cell(cells[1])
-            and re.search(r"期末|期初|上年年末|20\d{2}", clean_cell(cells[2]))
+            and not clean_cell_text(cells[1])
+            and re.search(r"期末|期初|上年年末|20\d{2}", clean_cell_text(cells[2]))
         )
         if label in ("项目", "科目") or notes_header or blank_note_header:
             table_width = len(cells)
-            has_note_column = re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
+            has_note_column = re.search(r"附注|注释|行次|^注$", clean_cell_text(cells[1]))
             amount_column = 2 if has_note_column or blank_note_header else 1
             continue
         if (table_width is not None and len(cells) > table_width
-                and not any(clean_cell(cell) for cell in cells[table_width:])):
+                and not any(clean_cell_text(cell) for cell in cells[table_width:])):
             cells = cells[:table_width]
         if table_width is not None and len(cells) != table_width:
             issues.append(f"Line {line_number}: expected {table_width} table columns, got {len(cells)}")
@@ -354,7 +354,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             # Some statements prefix an investment detail with its section heading.
             label = label[len("金融投资："):].strip()
         elif label == "金融投资":
-            if not any(clean_cell(cell) for cell in cells[1:]):
+            if not any(clean_cell_text(cell) for cell in cells[1:]):
                 continue
         if label.startswith("流动资产") and "合计" not in label:
             asset_section = "current"
@@ -378,7 +378,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             continue
         if (label in ("股东权益", "所有者权益", "所有者权益（或股东权益）",
                           "负债和股东权益", "负债和股东权益（续）")
-                and all(clean_cell(cell) in ("", "-", "--", "—", "–", "/")
+                and all(clean_cell_text(cell) in ("", "-", "--", "—", "–", "/")
                         for cell in cells[1:])):
             # Equity section headings can contain dash placeholders without
             # a trailing colon. Leave item 31 for the populated total row.
@@ -486,7 +486,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
         if amount is not None and row_amount_column == 1 and amount_column == 2:
             shifted_items.add(item.item_id)
         if (amount is not None and amount_column == row_amount_column == 2
-                and not clean_cell(cells[1]) and len(cells) >= 4 and not clean_cell(cells[-1])):
+                and not clean_cell_text(cells[1]) and len(cells) >= 4 and not clean_cell_text(cells[-1])):
             ambiguous_rows[item.item_id] = line_number
         if is_final_total:
             break

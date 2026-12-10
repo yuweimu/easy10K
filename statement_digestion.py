@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 import re
 
-from digest_bs import check_report_metadata, clean_cell, parse_amount, select_amount_column
+from digest_bs import check_report_metadata, clean_cell_text, parse_amount, select_amount_column
 from digest_cli import (is_banking_company, is_insurance_company, print_equation,
                         run_digest_cli)
 from item_ids import (
@@ -54,7 +54,7 @@ class Equation:
 
 
 def normalize_label(text):
-    label = clean_cell(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
+    label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
     # OCR often confuses the uncommon character 臵 with 置 in 处置.
     label = label.replace("处臵", "处置")
     label = re.sub(r"^[☆★]+", "", label)
@@ -1338,8 +1338,8 @@ def _continues_after_project_header(lines, line_index, label, names):
         if not continuation_cells:
             continuation_index += 1
             continue
-        if all(re.fullmatch(r":?-{3,}:?", clean_cell(cell))
-               for cell in continuation_cells if clean_cell(cell)):
+        if all(re.fullmatch(r":?-{3,}:?", clean_cell_text(cell))
+               for cell in continuation_cells if clean_cell_text(cell)):
             continuation_index += 1
             continue
         continuation = normalize_label(continuation_cells[0])
@@ -1357,7 +1357,7 @@ def _continues_in_next_row(lines, line_index, label, names):
         continuation = normalize_label(continuation_cells[0])
         if not continuation or continuation in ("项目", "科目"):
             continue
-        if any(clean_cell(cell) for cell in continuation_cells[1:]):
+        if any(clean_cell_text(cell) for cell in continuation_cells[1:]):
             return False
         combined = label + continuation
         return any(normalize_label(name) == combined for name in names)
@@ -1378,7 +1378,7 @@ def _item_chart_names(chart, statement):
 
 def _detect_pending_label(raw, label, cells, statement, names):
     """Return a label fragment that should be joined with the next row."""
-    has_amount = any(clean_cell(cell) for cell in cells[1:])
+    has_amount = any(clean_cell_text(cell) for cell in cells[1:])
     if re.search(r"[/／]?[（(](?:亏|损)$", raw) and not has_amount:
         return raw
     if (len(label) >= 8 and not label.endswith("产生的现金流量")
@@ -1729,7 +1729,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         statement_type == "income_statement"
         and any(
             len(cells) == 5
-            and not clean_cell(cells[0])
+            and not clean_cell_text(cells[0])
             and [normalize_label(cell) for cell in cells[1:]] ==
                 ["合并", "合并", "公司", "公司"]
             for line in markdown.splitlines()
@@ -1746,7 +1746,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         if len(cells) < 2:
             continue
         if (statement_type in {"income_statement", "cash_flow_statement"} and len(cells) > 1
-                and not any(clean_cell(cell) for cell in cells[1:])):
+                and not any(clean_cell_text(cell) for cell in cells[1:])):
             packed_cell = cells[0].strip()
             if re.match(r"^项目\s*20\d{2}\s*年", packed_cell):
                 # Some PDF-to-Markdown output collapses the header and each
@@ -1775,14 +1775,14 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         if (is_q3_report and len(cells) == 5
                 and not consolidated_company_columns):
             amount_column = 3
-        raw = clean_cell(cells[0])
+        raw = clean_cell_text(cells[0])
         label = normalize_label(cells[0])
         if label in SOURCE_INCOME_IGNORED_ROWS.get(pdf_hash, set()):
             continue
         blank_first_cell_header = (
             not label and len(cells) >= 4
-            and re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
-            and any(re.search(r"20\d{2}|期末|期初|上年年末", clean_cell(cell))
+            and re.search(r"附注|注释|行次|^注$", clean_cell_text(cells[1]))
+            and any(re.search(r"20\d{2}|期末|期初|上年年末", clean_cell_text(cell))
                     for cell in cells[2:])
         )
         # A repeated 项目 caption can split a wrapped item name. Skip the
@@ -1792,10 +1792,10 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                 pending_label = ""
                 pending_amount_cells = None
             table_width = len(cells)
-            has_note_column = re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
+            has_note_column = re.search(r"附注|注释|行次|^注$", clean_cell_text(cells[1]))
             has_blank_note_placeholder = (statement_type in {"income_statement", "cash_flow_statement"}
                                            and len(cells) == 4
-                                           and not clean_cell(cells[1]))
+                                           and not clean_cell_text(cells[1]))
             amount_column = (
                 3 if (is_q3_report and len(cells) == 5
                       and not consolidated_company_columns) else
@@ -1814,7 +1814,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
             )
             if standalone_item is None:
                 if (pending_amount_cells is not None
-                        and not any(clean_cell(cell) for cell in cells[1:])):
+                        and not any(clean_cell_text(cell) for cell in cells[1:])):
                     cells = [cells[0], *pending_amount_cells]
                 label = normalize_label(pending_label + label)
                 raw = pending_label + raw
@@ -1847,7 +1847,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
             continue
         if (statement_type == "cash_flow_statement"
                 and label.endswith(("产生的现金流量", "使用的现金流量"))
-                and not any(clean_cell(cell) for cell in cells[1:])):
+                and not any(clean_cell_text(cell) for cell in cells[1:])):
             # Section headings can be prefixes of a chart subtotal alias;
             # never carry them forward into the first detail row.
             continue
@@ -1861,7 +1861,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         # continuation row before exact caption matching, which could otherwise map a
         # short prefix to a different item (for example 归属于母公司所有).
         if (not any(normalize_label(name) == label for name in item_chart_names)
-                and any(clean_cell(cell) for cell in cells[1:])
+                and any(clean_cell_text(cell) for cell in cells[1:])
                 and _continues_in_next_row(lines, index, label, item_chart_names)):
             pending_label = raw
             pending_amount_cells = cells[1:]
@@ -1945,11 +1945,11 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
             )
         if item_id is None:
             continuation = (previous_full_name.startswith(previous_label + label)
-                            and not any(clean_cell(cell) for cell in cells[1:]))
+                            and not any(clean_cell_text(cell) for cell in cells[1:]))
             suffix = len(label) >= 3 and any(len(name) >= 16 and len(name) > len(label) and name.endswith(label) for name in item_chart_names)
             if not continuation and not suffix:
                 column = select_amount_column(cells, amount_column)
-                amount_text = clean_cell(cells[column]) if len(cells) > column else ""
+                amount_text = clean_cell_text(cells[column]) if len(cells) > column else ""
                 if not amount_text:
                     continue
                 try:
@@ -1972,7 +1972,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         if (item_id == 57010303
                 and label in {"可供出售金融资产公允价值变动损益",
                               "可供出售金融资产公允价值变动"}
-                and clean_cell(current_amount_text) in {"不适用", "不适用。"}):
+                and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
             # This legacy OCI row can coexist with the current-schema
             # "其他债权投资公允价值变动" row, both of which map to 57010303.
             # When the legacy row is explicitly not applicable, it must not
@@ -1982,21 +1982,21 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                 and pdf_hash in {"a46ca96e6e0d9da29bb63307a1d502bc",
                                  "de6c601a996aa46079fb9deb8596c572",
                                  "bc1f07a260e88050a555931b2f3bd621"}
-                and clean_cell(current_amount_text) in {"不适用", "不适用。"}):
+                and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
             # The source repeats a reclassification row for the legacy
             # comparative presentation; retain it in Markdown but do not
             # treat its non-applicable current-period cell as a duplicate zero.
             continue
         if (item_id == 4227 and pdf_hash == "bc1f07a260e88050a555931b2f3bd621"
                 and label == "资产减值损失"
-                and clean_cell(current_amount_text) in {"不适用", "不适用。"}):
+                and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
             # The 2023 comparative uses the former aggregate impairment row;
             # the 2024 value is disclosed on the separate other-asset row.
             continue
         try:
             amount = parse_amount(current_amount_text)
         except ValueError as error:
-            if item_id in (EPS_ID, EPS_DILUTED_ID) and clean_cell(cells[column]) in {"不适用", "不适用。"}:
+            if item_id in (EPS_ID, EPS_DILUTED_ID) and clean_cell_text(cells[column]) in {"不适用", "不适用。"}:
                 amount = None
             else:
                 parsed_statement.issues.append(f"Line {number}: {label}: {error}")
@@ -2041,7 +2041,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         if amount is not None and amount_column == 2 and column == 1:
             parsed_statement.shifted_items.add(item_id)
         if (amount is not None and amount_column == column == 2 and len(cells) >= 4
-                and not clean_cell(cells[1]) and not clean_cell(cells[-1])):
+                and not clean_cell_text(cells[1]) and not clean_cell_text(cells[-1])):
             parsed_statement.ambiguous_rows[item_id] = number
     return parsed_statement
 

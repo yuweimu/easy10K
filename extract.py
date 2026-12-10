@@ -488,7 +488,7 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
     if not rows:
         return []
     width = max(map(len, rows))
-    def clean_cell(cell: str | None) -> str:
+    def clean_cell_text(cell: str | None) -> str:
         text = re.sub(r"\s+", " ", cell or "").strip()
         # Some PDFs glue a footnote marker such as ``1-001`` to the end of
         # the preceding two-decimal amount (for example ``719.811-001``).
@@ -500,7 +500,7 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
         )
 
     cleaned = [
-        [clean_cell(cell) for cell in row]
+        [clean_cell_text(cell) for cell in row]
         + [""] * (width - len(row))
         for row in rows
     ]
