@@ -11,7 +11,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 import re
 
-from line_item_chart import LineItem, LineItemChart
+from line_item_chart import CASH_RECEIPT_PATTERNS, LineItem, LineItemChart
 from digest_cli import print_equation, print_skipped_subtotal, run_digest_cli
 from shifted_amounts import ShiftEquation, resolve_shifted_amounts
 from statement_tolerance import subtotal_tolerance
@@ -25,6 +25,14 @@ from item_ids import (
     RECEIVABLE_COMPONENT_IDS, RECEIVABLES_TOTAL_ID, RECEIVABLE_ACCOUNTS_ID,
     RECEIVABLE_NOTES_ID, RETAINED_EARNINGS_ID, ROOT_ITEM_ID, SHARE_CAPITAL_ID,
     TREASURY_STOCK_ID, UNMAPPED_ITEM_ID,
+    INVESTMENT_INCOME_ID, FINANCE_INCOME_ID,
+    OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
+    OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID,
+    NONRECLASSIFIABLE_OCI_FAIR_VALUE_ID,
+    RECLASSIFIABLE_OCI_FAIR_VALUE_ID,
+    NONRECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
+    RECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
+    NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID,
 )
 from line_item_storage import LineItemStorage
 from statement_parsing import AMOUNT_UNIT_PATTERN, split_cells
@@ -299,14 +307,82 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     return label.rstrip("：:")
 
 
-def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | None = None,
+def _find_statement_item(label, chart, statement_type=None, names=None, *,
+                         pdf_hash=None, oci_group=None, source_rows=None,
+                         asset_section=None):
+    """Resolve a statement label against chart and report-specific context."""
+    normalized_label = normalize_statement_label(
+        label, balance_sheet=statement_type == "balance_sheet"
+    )
+    source_rows = (source_rows or {}) if statement_type == "cash_flow_statement" else {}
+    if normalized_label in source_rows:
+        return chart._items_by_id.get(source_rows[normalized_label]), False, None
+    matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
+    if statement_type == "income_statement" and matching_label in {"投资收益", "投资损失"}:
+        item = chart._items_by_id.get(INVESTMENT_INCOME_ID) or chart.get(matching_label)
+        return item, False, 1.0
+    if (statement_type == "income_statement"
+            and matching_label.startswith("财务费用（收益以")
+            and "号填列）" in matching_label):
+        return chart._items_by_id.get(FINANCE_INCOME_ID), False, 1.0
+    if (statement_type == "income_statement" and re.fullmatch(
+            r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
+            matching_label)):
+        item_id = {
+            OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_FAIR_VALUE_ID,
+            OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_FAIR_VALUE_ID,
+        }.get(oci_group)
+        return chart._items_by_id.get(item_id), False, None
+    if statement_type == "income_statement" and matching_label == "影子会计调整":
+        item_id = {
+            OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
+            OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
+        }.get(oci_group)
+        if item_id is not None:
+            return chart._items_by_id.get(item_id), False, None
+    if statement_type == "cash_flow_statement":
+        for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
+            if pattern.fullmatch(matching_label):
+                item = chart._items_by_id.get(item_id)
+                if item is not None:
+                    return item, False, 1.0
+
+    if statement_type == "balance_sheet":
+        item = chart.get(label)
+        if label == "贷款" and pdf_hash in {
+            "a46ca96e6e0d9da29bb63307a1d502bc",
+            "de6c601a996aa46079fb9deb8596c572",
+            "bc1f07a260e88050a555931b2f3bd621",
+        }:
+            item = chart._items_by_id.get(110201)
+        if label == "可供出售金融资产":
+            item = chart._items_by_id.get(
+                110106 if asset_section == "current" else 110204
+            )
+        elif (item is not None and item.item_id == 110108
+                and asset_section == "noncurrent"):
+            item = chart._items_by_id.get(110217)
+        return item, False, 1.0 if item is not None else None
+
+    names = names or chart.items
+    eligible_names = [(name, item) for name, item in names.items()
+                      if (item.item_id != NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID
+                          or oci_group == OTHER_COMPREHENSIVE_GROUP_CURRENT_ID)
+                      and (item.item_id != RECLASSIFIABLE_OCI_FAIR_VALUE_ID
+                           or oci_group == OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID)]
+    item = next((item for name, item in eligible_names
+                 if normalize_statement_label(name) == matching_label), None)
+    return (item, False, 1.0) if item is not None else (None, False, None)
+
+
+def parse_balance_sheet(markdown: str, item_chart: LineItemChart, pdf_hash: str | None = None,
                         stock_code: str | None = None) -> ParsedBalanceSheet:
     """Map Markdown rows to items, retaining column-shift evidence and errors."""
     amount_column = 1
     state = ParsedBalanceSheet()
     # Match Unicode suffixes of long names and aliases after label normalization.
     long_names = [clean_cell_text(name).replace("(", "（").replace(")", "）")
-                  for name in chart.items if len(clean_cell_text(name)) >= 16]
+                  for name in item_chart.items if len(clean_cell_text(name)) >= 16]
     parsed, ambiguous_rows, shifted_items = state.items, state.ambiguous_rows, state.shifted_items
     issues = state.issues
     lines = markdown.splitlines()
@@ -318,7 +394,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
     equity_instruments_context = False
     normalized_chart_labels = sorted(
         ((clean_cell_text(name).replace("(", "（").replace(")", "）"), name)
-         for name in chart.items),
+         for name in item_chart.items),
         key=lambda pair: len(pair[0]), reverse=True,
     )
     for index, line in enumerate(lines):
@@ -443,34 +519,17 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             continue
         if label in ("流动负债", "非流动负债"):
             continue
-        item = chart.get(label)
-        if label == "贷款" and pdf_hash in {
-                "a46ca96e6e0d9da29bb63307a1d502bc",
-                "de6c601a996aa46079fb9deb8596c572",
-                "bc1f07a260e88050a555931b2f3bd621",
-        }:
-            # China Life's legacy "贷款" balance-sheet presentation maps to
-            # the chart's loans-and-advances line; keep the source label.
-            item = chart._items_by_id.get(110201)
-        if label == "可供出售金融资产":
-            # Legacy available-for-sale assets can be reported in either
-            # current or non-current assets. Resolve the shared source
-            # caption using the active balance-sheet section.
-            item = chart._items_by_id.get(
-                110106 if asset_section == "current" else 110204
-            )
-        elif (item is not None and item.item_id == 110108
-                and asset_section == "noncurrent"):
-            # The same legacy label can appear under non-current assets; map
-            # that occurrence to other non-current financial assets.
-            item = chart._items_by_id.get(110217)
-        elif label == "预计负债" and (item is None or item.item_id in {210146, 210221}):
+        item, _, _ = _find_statement_item(
+            label, item_chart, "balance_sheet", pdf_hash=pdf_hash,
+            asset_section=asset_section,
+        )
+        if label == "预计负债" and (item is None or item.item_id in {210146, 210221}):
             provision_item_id = {
                 "current": 210146,
                 "noncurrent": 210221,
             }.get(liability_section)
             if provision_item_id is not None:
-                item = chart._items_by_id.get(provision_item_id, item)
+                item = item_chart._items_by_id.get(provision_item_id, item)
         if label == "其他权益工具":
             equity_instruments_context = True
         elif equity_instruments_context:
@@ -482,7 +541,7 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             }
             equity_detail_id = equity_detail_ids.get(label)
             if equity_detail_id is not None:
-                item = chart._items_by_id.get(equity_detail_id)
+                item = item_chart._items_by_id.get(equity_detail_id)
             else:
                 equity_instruments_context = False
         elif liability_section == "noncurrent" and label in {
@@ -491,12 +550,12 @@ def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | Non
             # These names also occur below 其他权益工具. In the liability
             # section, they are the bond detail rows instead.
             bond_detail_id = 21020301 if "优先股" in label else 21020302
-            item = chart._items_by_id.get(bond_detail_id)
+            item = item_chart._items_by_id.get(bond_detail_id)
         if item is None or item.item_id in (0, ROOT_ITEM_ID, UNMAPPED_ITEM_ID):
             continue_if_total = re.search(r"负债[和及].*权益.*(?:总计|合计)", label)
             truncated_suffix = len(label) >= 3 and any(
                 len(name) > len(label) and name.endswith(label) for name in long_names)
-            explicitly_skipped = chart.item_ids.get(label) == 0
+            explicitly_skipped = item_chart.item_ids.get(label) == 0
             if (item is None and not explicitly_skipped
                     and not continue_if_total and not truncated_suffix):
                 state.unmapped_rows.append({"line": line_number, "label": label})

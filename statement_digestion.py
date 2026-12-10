@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 import re
 
-from digest_bs import (check_report_metadata, clean_cell_text, normalize_statement_label,
+from digest_bs import (_find_statement_item, check_report_metadata, clean_cell_text, normalize_statement_label,
                        parse_amount, select_amount_column)
 from digest_cli import (is_banking_company, is_insurance_company, print_equation,
                         run_digest_cli)
@@ -1207,51 +1207,6 @@ SOURCE_INCOME_IGNORED_ROWS = {
 }
 
 
-def _find_statement_item(label, chart, statement, names, *, pdf_hash=None, oci_group=None):
-    """Resolve one normalized statement label against the active chart/context."""
-    normalized_label = normalize_statement_label(label)
-    source_rows = SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}) if statement == "cash_flow_statement" else {}
-    if normalized_label in source_rows:
-        return chart._items_by_id.get(source_rows[normalized_label]), False, None
-    matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
-    if statement == "income_statement" and matching_label in {"投资收益", "投资损失"}:
-        item = chart._items_by_id.get(INVESTMENT_INCOME_ID) or chart.get(matching_label)
-        return item, False, 1.0
-    if (statement == "income_statement"
-            and matching_label.startswith("财务费用（收益以")
-            and "号填列）" in matching_label):
-        return chart._items_by_id.get(FINANCE_INCOME_ID), False, 1.0
-    if (statement == "income_statement" and re.fullmatch(
-            r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
-            matching_label)):
-        item_id = {
-            OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_FAIR_VALUE_ID,
-            OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_FAIR_VALUE_ID,
-        }.get(oci_group)
-        return chart._items_by_id.get(item_id), False, None
-    if statement == "income_statement" and matching_label == "影子会计调整":
-        item_id = {
-            OTHER_COMPREHENSIVE_GROUP_CURRENT_ID: NONRECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
-            OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID: RECLASSIFIABLE_OCI_INSURANCE_FINANCE_CHANGE_ID,
-        }.get(oci_group)
-        if item_id is not None:
-            return chart._items_by_id.get(item_id), False, None
-    if statement == "cash_flow_statement":
-        for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
-            if pattern.fullmatch(matching_label):
-                item = chart._items_by_id.get(item_id)
-                if item is not None:
-                    return item, False, 1.0
-    eligible_names = [(name, item) for name, item in names.items()
-                      if (item.item_id != NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID
-                          or oci_group == OTHER_COMPREHENSIVE_GROUP_CURRENT_ID)
-                      and (item.item_id != RECLASSIFIABLE_OCI_FAIR_VALUE_ID
-                           or oci_group == OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID)]
-    item = next((item for name, item in eligible_names
-                 if normalize_statement_label(name) == matching_label), None)
-    return (item, False, 1.0) if item is not None else (None, False, None)
-
-
 def _statement_amount_text(cells, column, label, statement):
     text = cells[column]
     if (statement == "cash_flow_statement"
@@ -1693,6 +1648,8 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         cells = split_cells(line)
         if len(cells) < 2:
             continue
+
+        # 有些markdown仅 cells[0] 非空, name和value都挤在了这里
         if (statement_type in {"income_statement", "cash_flow_statement"} and len(cells) > 1
                 and not any(clean_cell_text(cell) for cell in cells[1:])):
             packed_cell = cells[0].strip()
@@ -1717,26 +1674,30 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                     packed_values = [match.group(1) for match in value_matches]
                     cells = [label_part, *packed_values]
                     amount_column = 1
+
         # Some statement Markdown starts at its first data row and has no
         # repeated ``项目`` header.  September income statements with five
         # columns still use the year-to-date column (index 3) in that layout.
         if (is_q3_report and len(cells) == 5
                 and not consolidated_company_columns):
             amount_column = 3
-        raw = clean_cell_text(cells[0])
-        label = normalize_statement_label(cells[0])
-        if label in SOURCE_INCOME_IGNORED_ROWS.get(pdf_hash, set()):
+        raw_label_name = clean_cell_text(cells[0])
+        normalized_label_name = normalize_statement_label(cells[0])
+
+        if normalized_label_name in SOURCE_INCOME_IGNORED_ROWS.get(pdf_hash, set()):
             continue
+
         blank_first_cell_header = (
-            not label and len(cells) >= 4
+            not normalized_label_name and len(cells) >= 4
             and re.search(r"附注|注释|行次|^注$", clean_cell_text(cells[1]))
             and any(re.search(r"20\d{2}|期末|期初|上年年末", clean_cell_text(cell))
                     for cell in cells[2:])
         )
+
         # A repeated 项目 caption can split a wrapped item name. Skip the
         # caption while keeping the fragment and its amounts for the next row.
-        if label in ("项目", "科目") or blank_first_cell_header:
-            if not (pending_label and label == "项目"):
+        if normalized_label_name in ("项目", "科目") or blank_first_cell_header:
+            if not (pending_label and normalized_label_name == "项目"):
                 pending_label = ""
                 pending_amount_cells = None
             table_width = len(cells)
@@ -1750,39 +1711,42 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                 2 if has_note_column or has_blank_note_placeholder else 1
             )
             continue
+
         # Preserve a pending wrapped label across the Markdown separator row.
-        if not label or re.fullmatch(r"[:\-]+", label):
+        if not normalized_label_name or re.fullmatch(r"[:\-]+", normalized_label_name):
             continue
         if pending_label:
             # A blank preceding row can be an independent disclosure rather
             # than a wrapped prefix. If this row already matches on its own,
             # keep it as a separate item instead of concatenating captions.
             standalone_item, _, _ = _find_statement_item(
-                label, chart, statement_type, item_chart_names, pdf_hash=pdf_hash, oci_group=oci_group
+                normalized_label_name, chart, statement_type, item_chart_names,
+                pdf_hash=pdf_hash, oci_group=oci_group,
+                source_rows=SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}),
             )
             if standalone_item is None:
                 if (pending_amount_cells is not None
                         and not any(clean_cell_text(cell) for cell in cells[1:])):
                     cells = [cells[0], *pending_amount_cells]
-                label = normalize_statement_label(pending_label + label)
-                raw = pending_label + raw
+                normalized_label_name = normalize_statement_label(pending_label + normalized_label_name)
+                raw_label_name = pending_label + raw_label_name
             pending_label = ""
             pending_amount_cells = None
 
         if statement_type == "cash_flow_statement":
-            if re.search(r"投资活动(?:产生|使用)的现金流量", label):
+            if re.search(r"投资活动(?:产生|使用)的现金流量", normalized_label_name):
                 in_investing_cash_flow_section = True
                 in_financing_cash_flow_section = False
-            elif any(section in label for section in (
+            elif any(section in normalized_label_name for section in (
                     "经营活动产生的现金流量", "筹资活动产生的现金流量",
                     "汇率变动对现金及现金等价物的影响")):
                 in_investing_cash_flow_section = False
-            if "筹资活动产生的现金流量" in label:
+            if "筹资活动产生的现金流量" in normalized_label_name:
                 in_financing_cash_flow_section = True
                 in_investing_cash_flow_section = False
-            elif ("经营活动产生的现金流量" in label
-                  or re.search(r"投资活动(?:产生|使用)的现金流量", label)
-                  or "汇率变动对现金及现金等价物的影响" in label):
+            elif ("经营活动产生的现金流量" in normalized_label_name
+                  or re.search(r"投资活动(?:产生|使用)的现金流量", normalized_label_name)
+                  or "汇率变动对现金及现金等价物的影响" in normalized_label_name):
                 in_financing_cash_flow_section = False
 
         if table_width is not None and len(cells) != table_width:
@@ -1791,51 +1755,51 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                 f"Line {number}: expected {table_width} table columns, got {len(cells)}"
             )
             continue
-        if not label or re.fullmatch(r"[:\-]+", label):
+        if not normalized_label_name or re.fullmatch(r"[:\-]+", normalized_label_name):
             continue
         if (statement_type == "cash_flow_statement"
-                and label.endswith(("产生的现金流量", "使用的现金流量"))
+                and normalized_label_name.endswith(("产生的现金流量", "使用的现金流量"))
                 and not any(clean_cell_text(cell) for cell in cells[1:])):
             # Section headings can be prefixes of a chart subtotal alias;
             # never carry them forward into the first detail row.
             continue
-        if (not any(normalize_statement_label(name) == label for name in item_chart_names)
-                and _continues_after_project_header(lines, index, label, item_chart_names)):
-            pending_label = raw
+        if (not any(normalize_statement_label(name) == normalized_label_name for name in item_chart_names)
+                and _continues_after_project_header(lines, index, normalized_label_name, item_chart_names)):
+            pending_label = raw_label_name
             pending_amount_cells = cells[1:]
             continue
         # Some Markdown extractors wrap a label after its first fragment but
         # leave the amount on that first row. Join it to a following empty
         # continuation row before exact caption matching, which could otherwise map a
         # short prefix to a different item (for example 归属于母公司所有).
-        if (not any(normalize_statement_label(name) == label for name in item_chart_names)
+        if (not any(normalize_statement_label(name) == normalized_label_name for name in item_chart_names)
                 and any(clean_cell_text(cell) for cell in cells[1:])
-                and _continues_in_next_row(lines, index, label, item_chart_names)):
-            pending_label = raw
+                and _continues_in_next_row(lines, index, normalized_label_name, item_chart_names)):
+            pending_label = raw_label_name
             pending_amount_cells = cells[1:]
             continue
-        if statement_type == "income_statement" and label == "按所有权属分类":
+        if statement_type == "income_statement" and normalized_label_name == "按所有权属分类":
             continue
         if (statement_type == "cash_flow_statement"
-                and ("补充资料" in label
-                     or re.search(r"将净利润调节为经营活动(?:的)?现金流量", label))):
+                and ("补充资料" in normalized_label_name
+                     or re.search(r"将净利润调节为经营活动(?:的)?现金流量", normalized_label_name))):
             in_cash_reconciliation = True
             in_cash_reconciliation_totals = False
             continue
         if (statement_type == "cash_flow_statement" and in_cash_reconciliation
-                and "现金及现金等价物净增加情况" in label):
+                and "现金及现金等价物净增加情况" in normalized_label_name):
             in_cash_reconciliation_totals = True
             continue
         if statement_type == "cash_flow_statement" and in_cash_reconciliation:
             if not in_cash_reconciliation_totals:
                 continue
-            if not any(token in label for token in (
+            if not any(token in normalized_label_name for token in (
                     "期初现金及现金等价物余额",
                     "现金及现金等价物净增加",
                     "期末现金及现金等价物余额")):
                 continue
         detected_pending_label = _detect_pending_label(
-            raw, label, cells, statement_type, item_chart_names)
+            raw_label_name, normalized_label_name, cells, statement_type, item_chart_names)
         if detected_pending_label is not None:
             pending_label = detected_pending_label
             continue
@@ -1843,15 +1807,16 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         # of the corresponding "...现金流量净额" item, but are not rows with
         # an amount. Do not let prefix matching turn their placeholder into 0.
         item, _, _ = ((None, False, None)
-                      if label.endswith(("产生的现金流量", "使用的现金流量"))
+                      if normalized_label_name.endswith(("产生的现金流量", "使用的现金流量"))
                       else _find_statement_item(
-                          label, chart, statement_type, item_chart_names,
-                          pdf_hash=pdf_hash, oci_group=oci_group
+                          normalized_label_name, chart, statement_type, item_chart_names,
+                          pdf_hash=pdf_hash, oci_group=oci_group,
+                          source_rows=SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}),
                       ))
         (item_id, in_operating_cash_outflows,
          in_financing_cash_flow_section,
          in_comprehensive_income_section) = _match_statement_item_id(
-             label, chart, statement_type, item_chart_names, item,
+             normalized_label_name, chart, statement_type, item_chart_names, item,
              pdf_hash=pdf_hash, oci_group=oci_group,
              stock_code=stock_code,
              in_operating_cash_outflows=in_operating_cash_outflows,
@@ -1859,22 +1824,22 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
              in_financing_cash_flow_section=in_financing_cash_flow_section,
              in_comprehensive_income_section=in_comprehensive_income_section)
         if statement_type == "income_statement":
-            if label == "资产减值损失" and in_operating_costs:
+            if normalized_label_name == "资产减值损失" and in_operating_costs:
                 item_id = ASSET_IMPAIRMENT_LOSS_ID
-            if label in ("利息收入", "息收入") and item_id is None:
-                chart_item = chart.items.get(label) or chart.items.get("利息收入")
+            if normalized_label_name in ("利息收入", "息收入") and item_id is None:
+                chart_item = chart.items.get(normalized_label_name) or chart.items.get("利息收入")
                 if chart_item is not None:
                     item_id = chart_item.item_id
                 else:
                     item_id = INTEREST_INCOME_ID if finance_details else 4103
-            elif label.lstrip("－-–—−") == "其他" and oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
+            elif normalized_label_name.lstrip("－-–—−") == "其他" and oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
                                                     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
                 item_id = _dynamic_other_item(chart, oci_group)
             if item_id in (FINANCE_INCOME_ID, FINANCE_INCOME_DETAIL_ID, INTEREST_INCOME_ID):
                 finance_details = True
             elif item_id is not None:
                 finance_details = False
-            normalized_oci_heading = normalize_statement_label(label)
+            normalized_oci_heading = normalize_statement_label(normalized_label_name)
             if "不能重分类进损益的其他综合收益" in normalized_oci_heading:
                 # Some OCR/manual tables join an OCI subsection heading to
                 # the first detail row; retain that subsection for following
@@ -1892,9 +1857,9 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                 item_id == OPERATING_COST_ID or str(item_id).startswith(str(OPERATING_COST_ID))
             )
         if item_id is None:
-            continuation = (previous_full_name.startswith(previous_label + label)
+            continuation = (previous_full_name.startswith(previous_label + normalized_label_name)
                             and not any(clean_cell_text(cell) for cell in cells[1:]))
-            suffix = len(label) >= 3 and any(len(name) >= 16 and len(name) > len(label) and name.endswith(label) for name in item_chart_names)
+            suffix = len(normalized_label_name) >= 3 and any(len(name) >= 16 and len(name) > len(normalized_label_name) and name.endswith(normalized_label_name) for name in item_chart_names)
             if not continuation and not suffix:
                 column = select_amount_column(cells, amount_column)
                 amount_text = clean_cell_text(cells[column]) if len(cells) > column else ""
@@ -1909,16 +1874,16 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                     amount_is_valid = True
                 if amount_is_valid and (amount is None or amount == 0):
                     continue
-                parsed_statement.unmapped_rows.append({"line": number, "label": label})
+                parsed_statement.unmapped_rows.append({"line": number, "label": normalized_label_name})
             continue
-        previous_label, previous_full_name = label, normalize_statement_label(chart._items_by_id[item_id].name)
+        previous_label, previous_full_name = normalized_label_name, normalize_statement_label(chart._items_by_id[item_id].name)
         column = select_amount_column(cells, amount_column)
         if len(cells) <= column:
-            parsed_statement.issues.append(f"Line {number}: missing current amount for {label}")
+            parsed_statement.issues.append(f"Line {number}: missing current amount for {normalized_label_name}")
             continue
-        current_amount_text = _statement_amount_text(cells, column, label, statement_type)
+        current_amount_text = _statement_amount_text(cells, column, normalized_label_name, statement_type)
         if (item_id == 57010303
-                and label in {"可供出售金融资产公允价值变动损益",
+                and normalized_label_name in {"可供出售金融资产公允价值变动损益",
                               "可供出售金融资产公允价值变动"}
                 and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
             # This legacy OCI row can coexist with the current-schema
@@ -1936,7 +1901,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
             # treat its non-applicable current-period cell as a duplicate zero.
             continue
         if (item_id == 4227 and pdf_hash == "bc1f07a260e88050a555931b2f3bd621"
-                and label == "资产减值损失"
+                and normalized_label_name == "资产减值损失"
                 and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
             # The 2023 comparative uses the former aggregate impairment row;
             # the 2024 value is disclosed on the separate other-asset row.
@@ -1947,44 +1912,44 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
             if item_id in (EPS_ID, EPS_DILUTED_ID) and clean_cell_text(cells[column]) in {"不适用", "不适用。"}:
                 amount = None
             else:
-                parsed_statement.issues.append(f"Line {number}: {label}: {error}")
+                parsed_statement.issues.append(f"Line {number}: {normalized_label_name}: {error}")
                 continue
         if (pdf_hash == "1dc200f30e090a018619fb0c03157edb"
                 and item_id == 810129
-                and label == "存放同业及其他金融机构款项净额"
+                and normalized_label_name == "存放同业及其他金融机构款项净额"
                 and amount == 0
                 and not in_operating_cash_outflows):
             # The inflow-section dash is a zero comparative placeholder for
             # a net-decrease item that has a nonzero reserve-deposit amount.
             continue
         if _resolve_duplicate_item(
-                item_id, amount, label, raw, parsed_statement, cash_receipt_labels,
+                item_id, amount, normalized_label_name, raw_label_name, parsed_statement, cash_receipt_labels,
                 pdf_hash, statement_type, in_financing_cash_flow_section):
             continue
-        parsed_statement.amounts[item_id], parsed_statement.labels[item_id] = amount, label
-        parsed_statement.original_names[item_id] = raw
+        parsed_statement.amounts[item_id], parsed_statement.labels[item_id] = amount, normalized_label_name
+        parsed_statement.original_names[item_id] = raw_label_name
         if item_id in cash_receipt_labels:
-            cash_receipt_labels[item_id] = {label}
+            cash_receipt_labels[item_id] = {normalized_label_name}
         if item_id in range(OTHER_OPERATING_INCOME_ID, ASSET_DISPOSAL_INCOME_ID + 1):
             parsed_statement.signs[item_id] = (-1 if item_id == CREDIT_IMPAIRMENT_ID
-                                    and raw.startswith(("减：", "减:")) else
+                                    and raw_label_name.startswith(("减：", "减:")) else
                                     1 if item_id == CREDIT_IMPAIRMENT_ID else
-                                    1 if raw.startswith(("加：", "加:")) else
-                                    -1 if raw.startswith(("减：", "减:")) else
+                                    1 if raw_label_name.startswith(("加：", "加:")) else
+                                    -1 if raw_label_name.startswith(("减：", "减:")) else
                                     (1 if amount is not None and amount < 0 else -1)
-                                    if "损失" in label and "损失以" not in raw else 1)
-            source_sign = SOURCE_INCOME_SIGNS.get(pdf_hash, {}).get(label)
+                                    if "损失" in normalized_label_name and "损失以" not in raw_label_name else 1)
+            source_sign = SOURCE_INCOME_SIGNS.get(pdf_hash, {}).get(normalized_label_name)
             if source_sign is not None:
                 parsed_statement.signs[item_id] = source_sign
             # China MCC's 2025 annual statement presents this row under "加"
             # and reports a positive amount; the word "损失" alone must not
             # invert it as it does in the generic loss-caption convention.
-            if pdf_hash == "635503961b0f75f62791b281e71bda54" and label == "投资损失":
+            if pdf_hash == "635503961b0f75f62791b281e71bda54" and normalized_label_name == "投资损失":
                 parsed_statement.signs[item_id] = 1
             # A mixed gain/loss caption reports the direction in the amount
             # itself (positive for gain, negative for loss), unlike a pure
             # "损失" caption whose sign is presentation-dependent.
-            if item_id == FAIR_VALUE_CHANGE_ID and label == "公允价值变动收益/损失":
+            if item_id == FAIR_VALUE_CHANGE_ID and normalized_label_name == "公允价值变动收益/损失":
                 parsed_statement.signs[item_id] = 1
         if amount is not None and amount_column == 2 and column == 1:
             parsed_statement.shifted_items.add(item_id)
