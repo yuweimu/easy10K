@@ -1347,13 +1347,13 @@ def _detect_pending_label(raw, label, cells, statement, names):
 
 
 def _match_statement_item_id(
-        label, chart, statement, names, item, *, pdf_hash=None,
+        label, chart, statement_type, names, item, *, pdf_hash=None,
         oci_group=None, stock_code=None, in_operating_cash_outflows=False,
         in_investing_cash_flow_section=False,
         in_financing_cash_flow_section=False,
         in_comprehensive_income_section=False):
     """Resolve a matched statement row to its final context-aware item ID."""
-    if (statement == "cash_flow_statement"
+    if (statement_type == "cash_flow_statement"
             and is_insurance_company(str(stock_code or ""))):
         # Insurance charts carry their own cash-flow item IDs; prefer an
         # exact chart-caption match.
@@ -1362,14 +1362,14 @@ def _match_statement_item_id(
     source_income_item_id = SOURCE_INCOME_ROWS.get(pdf_hash, {}).get(label)
     if source_income_item_id is not None:
         item_id = source_income_item_id
-    if (statement == "cash_flow_statement"
+    if (statement_type == "cash_flow_statement"
             and "筹资活动" in label
             and "吸收投资收到的现金" in label):
         # A malformed Markdown row can concatenate the financing section
         # caption with its first cash inflow item.
         item_id = 830101
         in_financing_cash_flow_section = True
-    if statement == "cash_flow_statement":
+    if statement_type == "cash_flow_statement":
         if item_id == 8101:
             in_operating_cash_outflows = True
         elif (item_id in (81, 8102)
@@ -1380,7 +1380,7 @@ def _match_statement_item_id(
             # Some reports retain a net-increase deposit caption in the
             # outflow section. Preserve its signed amount in that subtotal.
             item_id = 810221
-    if (statement == "cash_flow_statement"
+    if (statement_type == "cash_flow_statement"
             and in_investing_cash_flow_section
             and not is_insurance_company(str(stock_code or ""))
             and not is_banking_company(str(stock_code or ""))
@@ -1389,7 +1389,7 @@ def _match_statement_item_id(
             and not re.search(r"部分少数股权", label)
             and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
         item_id = 820207
-    if (statement == "cash_flow_statement"
+    if (statement_type == "cash_flow_statement"
             and in_financing_cash_flow_section
             and 830203 in chart._items_by_id
             and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
@@ -1406,7 +1406,7 @@ def _match_statement_item_id(
             item_id = COMPREHENSIVE_INCOME_OWNERS_ID
         elif label == "归属于少数股东":
             item_id = COMPREHENSIVE_INCOME_NONCONTROLLING_ID
-    if (statement == "cash_flow_statement"
+    if (statement_type == "cash_flow_statement"
             and label == "子公司发行永续债收到的现金"):
         # This disclosure is included in 830101 in some reports, rather
         # than being separate bond proceeds (830104).
@@ -2015,6 +2015,42 @@ def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance):
             "missing_item_ids": missing, "passed": not missing and abs(amount - total) <= tolerance}
 
 
+def check_required_items(result, state, stock_code, required_ids,
+                         required_item_exceptions, required_numeric_ids):
+    missing = [item_id for item_id in required_ids
+               if (stock_code, item_id) not in required_item_exceptions
+               and (item_id not in state.amounts
+                    or item_id in required_numeric_ids and state.amounts[item_id] is None)]
+    result["checks"].append({"check": "required_items", "checked": len(required_ids),
+                             "passed": not missing, "failed_item_ids": missing})
+    if missing:
+        result["issues"].append("Required items missing or blank: " + ", ".join(map(str, missing)))
+
+
+def check_parent_totals(result, row, chart, state, equations, absolute_tolerance,
+                        relative_tolerance, emit_equations):
+    def item_name(item_id):
+        item = chart._items_by_id.get(item_id)
+        return state.original_names.get(item_id) or (item.name if item else str(item_id))
+
+    for equation in equations:
+        check = evaluate_equation(equation, state, absolute_tolerance, relative_tolerance)
+        result["checks"].append(check)
+        if not check["passed"] or emit_equations:
+            expression = " + ".join(f"{sign} × {state.amounts.get(item_id) or 0}({item_name(item_id)}, {item_id})"
+                                    for item_id, sign in equation.terms)
+            print_equation(
+                row["pdf_hash"], equation.target,
+                item_name(equation.target),
+                check["amount"], expression, check["children_sum"],
+                check["difference"], check["tolerance"], check["passed"],
+                show_passed=emit_equations,
+            )
+        if not check["passed"]:
+            result["issues"].append(f"Item {equation.target} ({equation.name}): {check['amount']} differs from {check['children_sum']}"
+                                     + (f"; missing {check['missing_item_ids']}" if check["missing_item_ids"] else ""))
+
+
 def check_statement(row, chart, statement, required_ids, equation_builder, *,
                     absolute_tolerance=Decimal("0.01"), relative_tolerance=Decimal("0.0001"),
                     required_numeric_ids=(), required_item_exceptions=(),
@@ -2066,14 +2102,8 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
     if not any(amount is not None for amount in state.amounts.values()):
         result["issues"].append("No numeric statement amounts")
     stock_code = str(row.get("stock_code"))
-    missing = [item_id for item_id in required_ids
-               if (stock_code, item_id) not in required_item_exceptions
-               and (item_id not in state.amounts
-                    or item_id in required_numeric_ids and state.amounts[item_id] is None)]
-    result["checks"].append({"check": "required_items", "checked": len(required_ids),
-                             "passed": not missing, "failed_item_ids": missing})
-    if missing:
-        result["issues"].append("Required items missing or blank: " + ", ".join(map(str, missing)))
+    check_required_items(result, state, stock_code, required_ids,
+                         required_item_exceptions, required_numeric_ids)
     adjustments = resolve_shifted_amounts(
         state.amounts,
         equations,
@@ -2093,26 +2123,8 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
             "sum_without": str(adjustment.sum_without),
             "reason": "Only this ambiguous shifted-row omission reconciles without breaking passing equations",
         } for adjustment in adjustments]
-    def item_name(item_id):
-        item = chart._items_by_id.get(item_id)
-        return state.original_names.get(item_id) or (item.name if item else str(item_id))
-
-    for equation in equations:
-        check = evaluate_equation(equation, state, absolute_tolerance, relative_tolerance)
-        result["checks"].append(check)
-        if not check["passed"] or emit_equations:
-            expression = " + ".join(f"{sign} × {state.amounts.get(item_id) or 0}({item_name(item_id)}, {item_id})"
-                                    for item_id, sign in equation.terms)
-            print_equation(
-                row["pdf_hash"], equation.target,
-                item_name(equation.target),
-                check["amount"], expression, check["children_sum"],
-                check["difference"], check["tolerance"], check["passed"],
-                show_passed=emit_equations,
-            )
-        if not check["passed"]:
-            result["issues"].append(f"Item {equation.target} ({equation.name}): {check['amount']} differs from {check['children_sum']}"
-                                     + (f"; missing {check['missing_item_ids']}" if check["missing_item_ids"] else ""))
+    check_parent_totals(result, row, chart, state, equations,
+                        absolute_tolerance, relative_tolerance, emit_equations)
     per_share_ids = {EPS_ID, EPS_DILUTED_ID} if statement == "income_statement" else set()
     for item_id, amount in state.amounts.items():
         if amount is not None and item_id not in {NET_PROFIT_OPERATIONS_ID,
