@@ -1365,18 +1365,98 @@ def _continues_in_next_row(lines, line_index, label, names, aliases):
     return False
 
 
+def _statement_chart_names(chart, statement):
+    """Return chart names belonging to the selected statement family."""
+    if statement == "income_statement":
+        start, end = int(str(OPERATING_REVENUE_ID)[:2]), int(str(PER_SHARE_ITEMS_ID)[:2])
+    else:
+        start, end = int(str(CASH_FLOW_NET_PARENTS[0])[:2]), int(str(CLOSING_CASH_ID)[:2])
+    return {
+        name: item for name, item in chart.items.items()
+        if start <= int(str(item.item_id)[:2]) <= end
+    }
+
+
+def _match_statement_item_id(
+        label, chart, statement, names, aliases, item, *, pdf_hash=None,
+        oci_group=None, stock_code=None, in_operating_cash_outflows=False,
+        in_investing_cash_flow_section=False,
+        in_financing_cash_flow_section=False,
+        in_comprehensive_income_section=False):
+    """Resolve a matched statement row to its final context-aware item ID."""
+    if (statement == "cash_flow_statement"
+            and is_insurance_company(str(stock_code or ""))):
+        # Insurance charts carry their own cash-flow item IDs. Prefer an
+        # exact chart caption over generic aliases shared with bank charts.
+        item = chart.items.get(label) or item
+    item_id = item.item_id if item else aliases.get(label)
+    source_income_item_id = SOURCE_INCOME_ROWS.get(pdf_hash, {}).get(label)
+    if source_income_item_id is not None:
+        item_id = source_income_item_id
+    if (statement == "cash_flow_statement"
+            and "筹资活动" in label
+            and "吸收投资收到的现金" in label):
+        # A malformed Markdown row can concatenate the financing section
+        # caption with its first cash inflow item.
+        item_id = 830101
+        in_financing_cash_flow_section = True
+    if statement == "cash_flow_statement":
+        if item_id == 8101:
+            in_operating_cash_outflows = True
+        elif (item_id in (81, 8102)
+              or in_investing_cash_flow_section
+              or in_financing_cash_flow_section):
+            in_operating_cash_outflows = False
+        if in_operating_cash_outflows and item_id == 810103:
+            # Some reports retain a net-increase deposit caption in the
+            # outflow section. Preserve its signed amount in that subtotal.
+            item_id = 810221
+    if (statement == "cash_flow_statement"
+            and in_investing_cash_flow_section
+            and not is_insurance_company(str(stock_code or ""))
+            and not is_banking_company(str(stock_code or ""))
+            and label not in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {})
+            and not re.search(r"联营|合营", label)
+            and not re.search(r"部分少数股权", label)
+            and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
+        item_id = 820207
+    if (statement == "cash_flow_statement"
+            and in_financing_cash_flow_section
+            and 830203 in chart._items_by_id
+            and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
+        item_id = 830203
+    if item_id == COMPREHENSIVE_INCOME_ID:
+        in_comprehensive_income_section = True
+    elif (in_comprehensive_income_section
+          and label not in {"归属于母公司股东", "归属于少数股东"}
+          and item_id not in {COMPREHENSIVE_INCOME_OWNERS_ID,
+                              COMPREHENSIVE_INCOME_NONCONTROLLING_ID}):
+        in_comprehensive_income_section = False
+    if in_comprehensive_income_section:
+        if label == "归属于母公司股东":
+            item_id = COMPREHENSIVE_INCOME_OWNERS_ID
+        elif label == "归属于少数股东":
+            item_id = COMPREHENSIVE_INCOME_NONCONTROLLING_ID
+    if (statement == "cash_flow_statement"
+            and label == "子公司发行永续债收到的现金"):
+        # This disclosure is included in 830101 in some reports, rather
+        # than being separate bond proceeds (830104).
+        item_id = None
+    return (item_id, in_operating_cash_outflows,
+            in_financing_cash_flow_section,
+            in_comprehensive_income_section)
+
+
 def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash=None,
                     stock_code=None):
     state = ParsedStatement()
     cash_receipt_labels = {item_id: set() for item_id in CASH_RECEIPT_PATTERNS}
-    allowed = lambda item_id: (int(str(OPERATING_REVENUE_ID)[:2])
-                               <= int(str(item_id)[:2]) <= int(str(PER_SHARE_ITEMS_ID)[:2])
-                               if statement == "income_statement" else
-                               int(str(CASH_FLOW_NET_PARENTS[0])[:2])
-                               <= int(str(item_id)[:2]) <= int(str(CLOSING_CASH_ID)[:2]))
-    names = {name: item for name, item in chart.items.items() if allowed(item.item_id)}
+    names = _statement_chart_names(chart, statement)
 
-    aliases = {"归属于母公司所有者的净利润": NET_PROFIT_OWNERSHIP_CURRENT_ID,
+    def _statement_aliases(stock_code):
+        if is_insurance_company(str(stock_code or "")) or is_banking_company(str(stock_code or "")):
+            return {}
+        return {"归属于母公司所有者的净利润": NET_PROFIT_OWNERSHIP_CURRENT_ID,
                "营业税金及附加": 4217,
                "财务净收益": 4225,
                "提取保险责任合同准备金净额": 4211,
@@ -1465,8 +1545,7 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                "现金及现金等价物净减少额": NET_CASH_INCREASE_ID,
                "投资损失": INVESTMENT_INCOME_ID, "公允价值变动损失": FAIR_VALUE_CHANGE_ID,
                "资产处置损失": ASSET_DISPOSAL_INCOME_ID}
-    if is_insurance_company(str(stock_code or "")) or is_banking_company(str(stock_code or "")):
-        aliases = {}
+    aliases = _statement_aliases(stock_code)
     amount_column, finance_details, oci_group = 1, False, None
     in_operating_costs = False
     in_comprehensive_income_section = False
@@ -1687,63 +1766,16 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                           label, chart, statement, names,
                           pdf_hash=pdf_hash, oci_group=oci_group
                       ))
-        if (statement == "cash_flow_statement"
-                and is_insurance_company(str(stock_code or ""))):
-            # Insurance charts carry their own cash-flow item IDs. Prefer an
-            # exact chart caption over generic aliases shared with bank charts.
-            item = chart.items.get(label) or item
-        item_id = item.item_id if item else aliases.get(label)
-        source_income_item_id = SOURCE_INCOME_ROWS.get(pdf_hash, {}).get(label)
-        if source_income_item_id is not None:
-            item_id = source_income_item_id
-        if (statement == "cash_flow_statement"
-                and "筹资活动" in label
-                and "吸收投资收到的现金" in label):
-            # A malformed Markdown row can concatenate the financing section
-            # caption with its first cash inflow item.
-            item_id = 830101
-            in_financing_cash_flow_section = True
-        if statement == "cash_flow_statement":
-            if item_id == 8101:
-                in_operating_cash_outflows = True
-            elif (item_id in (81, 8102) or in_investing_cash_flow_section
-                  or in_financing_cash_flow_section):
-                in_operating_cash_outflows = False
-            if in_operating_cash_outflows and item_id == 810103:
-                # Some reports retain a net-increase deposit caption in the
-                # outflow section. Preserve its signed amount in that subtotal.
-                item_id = 810221
-        if (statement == "cash_flow_statement"
-                and in_investing_cash_flow_section
-                and not is_insurance_company(str(stock_code or ""))
-                and not is_banking_company(str(stock_code or ""))
-                and label not in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {})
-                and not re.search(r"联营|合营", label)
-                and not re.search(r"部分少数股权", label)
-                and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
-            item_id = 820207
-        if (statement == "cash_flow_statement"
-                and in_financing_cash_flow_section
-                and 830203 in chart._items_by_id
-                and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
-            item_id = 830203
-        if item_id == COMPREHENSIVE_INCOME_ID:
-            in_comprehensive_income_section = True
-        elif (in_comprehensive_income_section
-              and label not in {"归属于母公司股东", "归属于少数股东"}
-              and item_id not in {COMPREHENSIVE_INCOME_OWNERS_ID,
-                                  COMPREHENSIVE_INCOME_NONCONTROLLING_ID}):
-            in_comprehensive_income_section = False
-        if in_comprehensive_income_section:
-            if label == "归属于母公司股东":
-                item_id = COMPREHENSIVE_INCOME_OWNERS_ID
-            elif label == "归属于少数股东":
-                item_id = COMPREHENSIVE_INCOME_NONCONTROLLING_ID
-        if (statement == "cash_flow_statement"
-                and label == "子公司发行永续债收到的现金"):
-            # This disclosure is included in 830101 in some reports, rather
-            # than being separate bond proceeds (830104).
-            item_id = None
+        (item_id, in_operating_cash_outflows,
+         in_financing_cash_flow_section,
+         in_comprehensive_income_section) = _match_statement_item_id(
+             label, chart, statement, names, aliases, item,
+             pdf_hash=pdf_hash, oci_group=oci_group,
+             stock_code=stock_code,
+             in_operating_cash_outflows=in_operating_cash_outflows,
+             in_investing_cash_flow_section=in_investing_cash_flow_section,
+             in_financing_cash_flow_section=in_financing_cash_flow_section,
+             in_comprehensive_income_section=in_comprehensive_income_section)
         if statement == "income_statement":
             if label == "资产减值损失" and in_operating_costs:
                 item_id = ASSET_IMPAIRMENT_LOSS_ID
@@ -1778,13 +1810,6 @@ def parse_statement(markdown, chart, statement, reporting_date=None, *, pdf_hash
                 item_id == OPERATING_COST_ID or str(item_id).startswith(str(OPERATING_COST_ID))
             )
         if item_id is None:
-            # Some reports disclose perpetual bonds issued by subsidiaries as
-            # a component of capital contributions received (830101), rather
-            # than as bond proceeds (830104). It is already included in that
-            # parent amount and must not be counted again in the 8301 subtotal.
-            if (statement == "cash_flow_statement"
-                    and label == "子公司发行永续债收到的现金"):
-                continue
             continuation = (previous_full_name.startswith(previous_label + label)
                             and not any(clean_cell(cell) for cell in cells[1:]))
             suffix = len(label) >= 3 and any(len(name) >= 16 and len(name) > len(label) and name.endswith(label) for name in names)
