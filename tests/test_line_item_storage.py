@@ -53,15 +53,40 @@ class LineItemStorageTests(unittest.TestCase):
         self.cursor.execute.assert_not_called()
 
     def test_new_statement_queues_and_explicit_hash_are_read_only(self):
-        for statement, stage in (("income_statement", "BalanceOK"), ("cash_flow_statement", "IncomeOK")):
+        for statement, queued, error in (
+                ("balance_sheet", "AuditOK", "BalanceErr"),
+                ("income_statement", "BalanceOK", "IncomeErr"),
+                ("cash_flow_statement", "IncomeOK", "CashFlowErr")):
+            for retry in (False, True):
+                for pdf_hash in (None, "hash"):
+                    with self.subTest(statement=statement, retry=retry, pdf_hash=pdf_hash), LineItemStorage("postgresql://test") as storage:
+                        values = ("hash", "markdown", "600519", "2025-12-31", "created")
+                        if statement != "balance_sheet":
+                            values += ("balance-sheet fallback",)
+                        self.cursor.fetchall.return_value = [values]
+                        rows = storage.get_statement_reports(statement, pdf_hash=pdf_hash, retry=retry)
+                        query, parameters = self.cursor.execute.call_args.args
+                        self.assertIn("WHERE pdf_hash = %s" if pdf_hash else "WHERE digestion_stage = %s", query)
+                        self.assertEqual(parameters, (pdf_hash or (error if retry else queued),))
+                        self.assertEqual(rows[0][statement], "markdown")
+                        if statement == "balance_sheet":
+                            self.assertNotIn("fallback_balance_sheet", query)
+                            self.assertNotIn("fallback_balance_sheet", rows[0])
+                        else:
+                            self.assertEqual(rows[0]["fallback_balance_sheet"], "balance-sheet fallback")
+        self.connection.commit.assert_not_called()
+
+    def test_statement_queue_stock_filter_is_bound_with_hash_or_stage(self):
+        self.cursor.fetchall.return_value = []
+        stock_code = "600519' OR 1=1 --"
+        with LineItemStorage("postgresql://test") as storage:
             for pdf_hash in (None, "hash"):
-                with self.subTest(statement=statement, pdf_hash=pdf_hash), LineItemStorage("postgresql://test") as storage:
-                    self.cursor.fetchall.return_value = [("hash", "markdown", "600519", "2025-12-31", "created")]
-                    rows = storage.get_statement_reports(statement, pdf_hash=pdf_hash)
-                    query, parameters = self.cursor.execute.call_args.args
-                    self.assertIn("WHERE pdf_hash = %s" if pdf_hash else "WHERE digestion_stage = %s", query)
-                    self.assertEqual(parameters, (pdf_hash or stage,))
-                    self.assertEqual(rows[0][statement], "markdown")
+                storage.get_statement_reports("balance_sheet", pdf_hash=pdf_hash,
+                                               retry=True, stock_code=stock_code)
+                query, parameters = self.cursor.execute.call_args.args
+                self.assertNotIn(stock_code, query)
+                self.assertIn("AND stock_code = %s ORDER BY pdf_hash", query)
+                self.assertEqual(parameters, (pdf_hash or "BalanceErr", stock_code))
         self.connection.commit.assert_not_called()
 
     def test_new_statement_storage_uses_separate_tables_reports_and_stages(self):
@@ -249,10 +274,10 @@ class LineItemStorageTests(unittest.TestCase):
         self.assertEqual(count.args[1], ())
         self.assertEqual(rows.args[1], (25, 0))
 
-    def test_get_audit_pass_reports_selects_only_eligible_rows(self):
+    def test_get_balance_sheet_statement_reports_selects_only_eligible_rows(self):
         self.cursor.fetchall.return_value = [("hash", "markdown", "600519", "2025-12-31", "created")]
         with LineItemStorage("postgresql://test") as storage:
-            rows = storage.get_audit_pass_reports()
+            rows = storage.get_statement_reports("balance_sheet")
         query, parameters = self.cursor.execute.call_args.args
         self.assertIn("WHERE digestion_stage = %s ORDER BY pdf_hash", query)
         self.assertEqual(parameters, ("AuditOK",))
@@ -260,21 +285,21 @@ class LineItemStorageTests(unittest.TestCase):
                                    "reporting_date": "2025-12-31", "pdf_creation_date": "created"})
         self.connection.commit.assert_not_called()
 
-    def test_get_audit_pass_reports_can_filter_by_pdf_hash(self):
+    def test_get_balance_sheet_statement_reports_can_filter_by_pdf_hash(self):
         self.cursor.fetchall.return_value = []
         pdf_hash = "007b7f4055bbfeedac1e0742338e0f00"
         with LineItemStorage("postgresql://test") as storage:
-            self.assertEqual(storage.get_audit_pass_reports(pdf_hash=pdf_hash), [])
+            self.assertEqual(storage.get_statement_reports("balance_sheet", pdf_hash=pdf_hash), [])
         query, parameters = self.cursor.execute.call_args.args
         self.assertIn("WHERE pdf_hash = %s ORDER BY pdf_hash", query)
         self.assertNotIn("digestion_stage =", query)
         self.assertEqual(parameters, (pdf_hash,))
         self.connection.commit.assert_not_called()
 
-    def test_get_audit_pass_reports_can_retry_balance_errors(self):
+    def test_get_balance_sheet_statement_reports_can_retry_balance_errors(self):
         self.cursor.fetchall.return_value = []
         with LineItemStorage("postgresql://test") as storage:
-            self.assertEqual(storage.get_audit_pass_reports(retry=True), [])
+            self.assertEqual(storage.get_statement_reports("balance_sheet", retry=True), [])
         query, parameters = self.cursor.execute.call_args.args
         self.assertIn("WHERE digestion_stage = %s ORDER BY pdf_hash", query)
         self.assertEqual(parameters, ("BalanceErr",))

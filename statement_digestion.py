@@ -144,21 +144,21 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
         emit_equations=emit_equations,
     )
 
-def run_cli(statement, check_report, argv=None):
+def run_cli(statement_type, check_report, argv=None):
     def load_rows(storage, args):
         options = {"pdf_hash": args.pdf_hash, "retry": args.retry}
         if args.stock_code:
             options["stock_code"] = args.stock_code
-        return storage.get_statement_reports(statement, **options)
+        return storage.get_statement_reports(statement_type, **options)
 
     def save_row(storage, row, result, args, retry_failure=False):
         options = {"allow_any_stage": True} if args.pdf_hash or (args.retry and not retry_failure) else {}
-        storage.store_statement_digestion(statement, row, result, **options)
+        storage.store_statement_digestion(statement_type, row, result, **options)
 
     return run_digest_cli(
-        statement, check_report, load_rows, save_row, argv,
-        description=f"Validate and digest {statement} reports",
+        statement_type, check_report, load_rows, save_row, argv,
+        description=f"Validate and digest {statement_type} reports",
         absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE, relative_tolerance=DEFAULT_RELATIVE_TOLERANCE,
-        retry_help=f"Retry reports at the {statement.replace('_', '-')} error stage",
+        retry_help=f"Retry reports at the {statement_type.replace('_', '-')} error stage",
         storage_class=LineItemStorage,
     )

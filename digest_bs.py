@@ -12,7 +12,7 @@ from statement_tolerance import DEFAULT_ABSOLUTE_TOLERANCE, DEFAULT_RELATIVE_TOL
 import re
 
 from line_item_chart import LineItemChart
-from digest_cli import print_skipped_subtotal, run_digest_cli
+from digest_cli import print_skipped_subtotal
 from shifted_amounts import ShiftEquation, resolve_shifted_amounts
 from item_ids import (
     ASSETS_ID,
@@ -37,7 +37,6 @@ from item_ids import (
     TREASURY_STOCK_ID,
     UNMAPPED_ITEM_ID,
 )
-from line_item_storage import LineItemStorage
 from statement_parsing import (
     NUMBER,
     split_cells,
@@ -52,7 +51,7 @@ from statement_models import ParsedStatement, Equation
 from statement_validation import EquationCheckingPolicy, evaluate_equation, check_required_items
 from statement_pipeline import digest_statement
 from statement_serialization import serialize_statement_items
-from statement_digestion import parse_statement
+from statement_digestion import parse_statement, run_cli
 from statement_accumulator import (
     BALANCE_SHEET_DUPLICATE_AMOUNT_TOLERANCE as DUPLICATE_AMOUNT_ROUNDING_TOLERANCE,
 )
@@ -400,23 +399,7 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
 
 
 def main(argv: list[str] | None = None) -> int:
-    def load_rows(storage, args):
-        options = {"pdf_hash": args.pdf_hash, "retry": args.retry}
-        if args.stock_code:
-            options["stock_code"] = args.stock_code
-        return storage.get_audit_pass_reports(**options)
-
-    def save_row(storage, row, result, args, retry_failure=False):
-        options = {"allow_any_stage": True} if args.pdf_hash or (args.retry and not retry_failure) else {}
-        storage.store_statement_digestion("balance_sheet", row, result, **options)
-
-    return run_digest_cli(
-        "balance_sheet", check_report, load_rows, save_row, argv,
-        description=__doc__, absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE,
-        relative_tolerance=DEFAULT_RELATIVE_TOLERANCE,
-        retry_help="Retry reports at the BalanceErr stage",
-        storage_class=LineItemStorage,
-    )
+    return run_cli("balance_sheet", check_report, argv)
 
 
 if __name__ == "__main__":

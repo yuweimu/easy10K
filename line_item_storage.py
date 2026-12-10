@@ -423,25 +423,6 @@ class LineItemStorage:
                 + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 
-    def get_audit_pass_reports(self, pdf_hash: str | None = None, *, retry: bool = False,
-                               stock_code: str | None = None) -> list[dict]:
-        """Read queued balance sheets, retrying BalanceErr reports when requested."""
-        fields = ("pdf_hash", "balance_sheet", "stock_code", "reporting_date", "pdf_creation_date")
-        conditions = ["digestion_stage = %s"]
-        parameters = ["BalanceErr" if retry else "AuditOK"]
-        if pdf_hash is not None:
-            conditions = ["pdf_hash = %s"]
-            parameters = [pdf_hash]
-        if stock_code:
-            conditions.append("stock_code = %s")
-            parameters.append(stock_code)
-        with self._connect().cursor() as cursor:
-            cursor.execute(
-                "SELECT pdf_hash, balance_sheet, stock_code, reporting_date, pdf_creation_date FROM report_digestion " +
-                "WHERE " + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters),
-            )
-            return [dict(zip(fields, row)) for row in cursor.fetchall()]
-
     def get_statement_reports(self, statement: str, *, pdf_hash: str | None = None,
                               retry: bool = False, stock_code: str | None = None) -> list[dict]:
         """Read queued statements, retrying only the matching error stage when requested."""
