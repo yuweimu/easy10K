@@ -401,6 +401,7 @@ class DigestLineItemsTests(unittest.TestCase):
                 if not keep:
                     adjustment = result["column_adjustments"][0]
                     self.assertEqual(adjustment["item_id"], 210147)
+                    self.assertEqual(Decimal(adjustment["excluded_amount"]), 20)
                     self.assertEqual(Decimal(adjustment["sum_with"]), 80)
                     self.assertEqual(Decimal(adjustment["sum_without"]), 60)
                 else:

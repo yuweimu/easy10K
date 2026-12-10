@@ -60,6 +60,7 @@ STATEMENTS = {
 }
 STATEMENT_FIELDS = tuple(dict.fromkeys(STATEMENTS.values()))
 PROJECT_DIR = Path(__file__).resolve().parent
+_LINE_ITEM_CHART = LineItemChart()
 # This report's balance-sheet table date detector picks up the audit/sign-off
 # date (2017-03-16) instead of the reporting period (2016-12-31).
 REPORTING_DATE_OVERRIDES = {
@@ -124,30 +125,7 @@ def is_statement_lookahead_line(line: str) -> bool:
 
 
 def _statement_item_names(title: str) -> list[str]:
-    is_balance_sheet = title == "balance_sheet" or "资产负债表" in title
-    if is_balance_sheet:
-        prefixes = range(11, 32)
-    elif title == "income_statement" or "利润表" in title:
-        prefixes = range(41, 60)
-    elif title == "cash_flow_statement" or "现金流量表" in title:
-        prefixes = range(81, 88)
-    else:
-        return []
-    chart = LineItemChart()
-    # Keep every item ID's canonical name for labels shared across contexts,
-    # and also include aliases that share an ID. Extraction retains section
-    # rows so digestion can resolve context-dependent names later.
-    names = [item.name for item in chart._items_by_id.values()
-             if int(str(item.item_id)[:2]) in prefixes]
-    names.extend(name for name, item in chart.items.items()
-                 if int(str(item.item_id)[:2]) in prefixes)
-    if is_balance_sheet:
-        # Grand totals use item 0 for digestion, but their full names are
-        # still needed to recognize wrapped labels during extraction.
-        names.extend(name for name, item in chart.items.items()
-                     if item.item_id == 0
-                     and re.fullmatch(r"负债[和及].*权益.*(?:总计|合计)", name))
-    return list(dict.fromkeys(names))
+    return list(_LINE_ITEM_CHART.item_names(title, canonical_names_first=True))
 
 
 def normalize_item_name(label):

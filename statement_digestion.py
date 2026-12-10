@@ -23,12 +23,13 @@ from item_ids import (
     OTHER_OPERATING_INCOME_ID,
     EPS_ID, EPS_DILUTED_ID, PER_SHARE_ITEMS_ID,
     OPERATING_REVENUE_ID, COMPREHENSIVE_INCOME_ID, OPERATING_PROFIT_ID,
-    OPERATING_REVENUE_DETAIL_ID, CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID,
+    OPERATING_REVENUE_DETAIL_ID,
     INVESTING_CASH_FLOW_ID, FINANCING_CASH_FLOW_ID, OPENING_CASH_ID,
     NET_CASH_INCREASE_ID, NET_PROFIT_OPERATIONS_ID, NET_PROFIT_OWNERSHIP_ID,
 )
 from line_item_chart import CASH_RECEIPT_PATTERNS, LineItem, LineItemChart
 from line_item_storage import LineItemStorage
+from shifted_amounts import resolve_shifted_amounts
 from statement_parsing import split_cells
 from statement_tolerance import subtotal_tolerance
 
@@ -1323,18 +1324,6 @@ def _continues_in_next_row(lines, line_index, label, names):
     return False
 
 
-def _item_chart_names(chart, statement):
-    """Return chart names belonging to the selected statement family."""
-    if statement == "income_statement":
-        start, end = int(str(OPERATING_REVENUE_ID)[:2]), int(str(PER_SHARE_ITEMS_ID)[:2])
-    else:
-        start, end = int(str(CASH_FLOW_NET_PARENTS[0])[:2]), int(str(CLOSING_CASH_ID)[:2])
-    return {
-        name: item for name, item in chart.items.items()
-        if start <= int(str(item.item_id)[:2]) <= end
-    }
-
-
 def _detect_pending_label(raw, label, cells, statement, names):
     """Return a label fragment that should be joined with the next row."""
     has_amount = any(clean_cell_text(cell) for cell in cells[1:])
@@ -1660,7 +1649,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                     stock_code=None):
     parsed_statement = ParsedStatement()
     cash_receipt_labels = {item_id: set() for item_id in CASH_RECEIPT_PATTERNS}
-    item_chart_names = _item_chart_names(chart, statement_type)
+    item_chart_names = chart.item_names(statement_type)
 
     amount_column, finance_details, oci_group = 1, False, None
 
@@ -2026,41 +2015,6 @@ def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance):
             "missing_item_ids": missing, "passed": not missing and abs(amount - total) <= tolerance}
 
 
-def resolve_shifted_amounts(state, equations, required_ids, absolute_tolerance, relative_tolerance):
-    """Only drop an evidenced prior-period value when one omission reconciles safely."""
-    adjustments = []
-    for _ in range(len(state.ambiguous_rows)):
-        before = [evaluate_equation(eq, state, absolute_tolerance, relative_tolerance) for eq in equations]
-        chosen = None
-        for equation, check in zip(equations, before):
-            participants = {equation.target, *(item_id for item_id, _ in equation.terms)}
-            if check["passed"] or check["missing_item_ids"] or not participants & state.shifted_items:
-                continue
-            candidates = []
-            for item_id, _ in equation.terms:
-                value = state.amounts.get(item_id)
-                if item_id not in state.ambiguous_rows or item_id in required_ids or not value:
-                    continue
-                state.amounts[item_id] = None
-                after = [evaluate_equation(eq, state, absolute_tolerance, relative_tolerance) for eq in equations]
-                state.amounts[item_id] = value
-                index = equations.index(equation)
-                if after[index]["passed"] and all(not old["passed"] or new["passed"] for old, new in zip(before, after)):
-                    candidates.append((item_id, value, after[index]["children_sum"]))
-            if len(candidates) == 1:
-                chosen = (equation, check, candidates[0])
-                break
-        if chosen is None:
-            break
-        equation, check, (item_id, value, total) = chosen
-        state.amounts[item_id] = None
-        adjustments.append({"item_id": item_id, "line": state.ambiguous_rows[item_id],
-                            "parent_id": equation.target, "excluded_amount": str(value),
-                            "sum_with": check["children_sum"], "sum_without": total,
-                            "reason": "Only this ambiguous shifted-row omission reconciles without breaking passing equations"})
-    return adjustments
-
-
 def check_statement(row, chart, statement, required_ids, equation_builder, *,
                     absolute_tolerance=Decimal("0.01"), relative_tolerance=Decimal("0.0001"),
                     required_numeric_ids=(), required_item_exceptions=(),
@@ -2120,9 +2074,25 @@ def check_statement(row, chart, statement, required_ids, equation_builder, *,
                              "passed": not missing, "failed_item_ids": missing})
     if missing:
         result["issues"].append("Required items missing or blank: " + ", ".join(map(str, missing)))
-    adjustments = resolve_shifted_amounts(state, equations, required_ids, absolute_tolerance, relative_tolerance)
+    adjustments = resolve_shifted_amounts(
+        state.amounts,
+        equations,
+        state.ambiguous_rows,
+        state.shifted_items,
+        required_ids,
+        absolute_tolerance,
+        relative_tolerance,
+    )
     if adjustments:
-        result["column_adjustments"] = adjustments
+        result["column_adjustments"] = [{
+            "item_id": adjustment.item_id,
+            "line": adjustment.line,
+            "parent_id": adjustment.parent_id,
+            "excluded_amount": str(adjustment.excluded_amount),
+            "sum_with": str(adjustment.sum_with),
+            "sum_without": str(adjustment.sum_without),
+            "reason": "Only this ambiguous shifted-row omission reconciles without breaking passing equations",
+        } for adjustment in adjustments]
     def item_name(item_id):
         item = chart._items_by_id.get(item_id)
         return state.original_names.get(item_id) or (item.name if item else str(item_id))

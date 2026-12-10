@@ -2,6 +2,11 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 
+from item_ids import (
+    ASSETS_ID, CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID, EQUITY_ID,
+    OPERATING_REVENUE_ID, PER_SHARE_ITEMS_ID,
+)
+
 
 CASH_RECEIPT_PATTERNS = {
     820111: re.compile(
@@ -121,6 +126,51 @@ class LineItemChart:
         if item is None:
             raise KeyError(f"Unknown financial statement line item: {name!r}") from None
         return item.item_id
+
+    def item_names(
+        self, statement: str, *, canonical_names_first: bool = False,
+    ) -> dict[str, LineItem]:
+        """Return ordered aliases and canonical names for a statement family."""
+        if statement == "balance_sheet" or "资产负债表" in statement:
+            statement = "balance_sheet"
+            start = int(str(ASSETS_ID)[:2])
+            end = int(str(EQUITY_ID)[:2])
+        elif statement == "income_statement" or "利润表" in statement:
+            statement = "income_statement"
+            start = int(str(OPERATING_REVENUE_ID)[:2])
+            end = int(str(PER_SHARE_ITEMS_ID)[:2])
+        elif statement == "cash_flow_statement" or "现金流量表" in statement:
+            statement = "cash_flow_statement"
+            start = int(str(CASH_FLOW_NET_PARENTS[0])[:2])
+            end = int(str(CLOSING_CASH_ID)[:2])
+        else:
+            return {}
+
+        canonical_items = [
+            item for item in self._items_by_id.values()
+            if start <= int(str(item.item_id)[:2]) <= end
+        ]
+        alias_items = [
+            (name, item) for name, item in self.items.items()
+            if start <= int(str(item.item_id)[:2]) <= end
+        ]
+        entries = (
+            [(item.name, item) for item in canonical_items] + alias_items
+            if canonical_names_first
+            else alias_items + [(item.name, item) for item in canonical_items]
+        )
+        names = {}
+        for name, item in entries:
+            names.setdefault(name, item)
+        if statement == "balance_sheet":
+            totals = {
+                name: item for name, item in self.items.items()
+                if item.item_id == 0
+                and re.fullmatch(r"负债[和及].*权益.*(?:总计|合计)", name)
+            }
+            for name, item in totals.items():
+                names.setdefault(name, item)
+        return names
 
     def __contains__(self, name: str) -> bool:
         return self.get(name) is not None

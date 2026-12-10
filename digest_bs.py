@@ -13,6 +13,7 @@ import re
 
 from line_item_chart import LineItem, LineItemChart
 from digest_cli import print_equation, print_skipped_subtotal, run_digest_cli
+from shifted_amounts import ShiftEquation, resolve_shifted_amounts
 from statement_tolerance import subtotal_tolerance
 from item_ids import (
     ASSETS_ID, CAPITAL_RESERVE_ID, CASH_ID, CURRENT_ASSETS_ID,
@@ -603,48 +604,57 @@ def subtotal_child_options(parent_id: int, amounts: dict[int, Decimal],
     return options
 
 
-def resolve_shifted_amounts(state: ParsedBalanceSheet, absolute_tolerance: Decimal,
-                            relative_tolerance: Decimal, *,
-                            reporting_date: str | date | None = None) -> list[dict]:
-    """Omit a possible prior-period amount only when one omission reconciles."""
-    parsed, ambiguous_rows, shifted_items = state.items, state.ambiguous_rows, state.shifted_items
-    # A blank notes/current cell followed by one number can also be a shifted
-    # row with only a prior-period amount. Resolve it against its subtotal only
-    # when the surrounding group demonstrably contains shifted rows.
-    column_adjustments = []
-    for parent_id, (_, parent_amount) in list(parsed.items()):
+def _resolve_balance_sheet_shifted_amounts(
+    state: ParsedBalanceSheet,
+    absolute_tolerance: Decimal,
+    relative_tolerance: Decimal,
+    *,
+    reporting_date: str | date | None = None,
+) -> list[dict]:
+    """Resolve shifted rows by applying the shared rule to subtotal options."""
+    amounts = {
+        item_id: amount
+        for item_id, (_, amount) in state.items.items()
+        if amount is not None
+    }
+    equations = []
+    for parent_id, parent_entry in state.items.items():
+        parent_amount = parent_entry[1]
         if parent_amount is None or len(str(parent_id)) not in (2, 4):
             continue
-        amounts = {item_id: amount for item_id, (_, amount) in parsed.items() if amount is not None}
-        options = subtotal_child_options(parent_id, amounts, reporting_date, set(parsed))
-        totals = [sum((-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
-                       for item_id in children), Decimal(0)) for children in options]
-        if any(abs(parent_amount - total) <= subtotal_tolerance(
-                parent_amount, total, absolute_tolerance, relative_tolerance)
-               for total in totals):
-            continue
-        alternatives = {}
-        for children, total in zip(options, totals):
-            if not (shifted_items & (set(children) | {parent_id})):
-                continue
-            for item_id in children:
-                contribution = -abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
-                if item_id not in ambiguous_rows or contribution == 0:
-                    continue
-                alternative = total - contribution
-                tolerance = subtotal_tolerance(
-                    parent_amount, alternative, absolute_tolerance, relative_tolerance)
-                if abs(parent_amount - alternative) <= tolerance:
-                    alternatives[item_id] = (alternative, total)
-        if len(alternatives) == 1:
-            item_id, (alternative, total) = next(iter(alternatives.items()))
-            item, amount = parsed[item_id]
-            parsed[item_id] = (item, None)
-            column_adjustments.append({"item_id": item_id, "line": ambiguous_rows[item_id],
-                                       "parent_id": parent_id, "excluded_amount": str(amount),
-                                       "sum_with": str(total), "sum_without": str(alternative),
-                                       "reason": "Possible prior-period value in a shifted row; only omission reconciles subtotal"})
-    return column_adjustments
+        options = subtotal_child_options(
+            parent_id, amounts, reporting_date, set(state.items))
+        equations.extend(
+            ShiftEquation(
+                parent_id,
+                tuple((item_id, -1 if item_id == TREASURY_STOCK_ID else 1)
+                      for item_id in children),
+                group=parent_id,
+            )
+            for children in options
+        )
+
+    adjustments = resolve_shifted_amounts(
+        amounts,
+        equations,
+        state.ambiguous_rows,
+        state.shifted_items,
+        (),
+        absolute_tolerance,
+        relative_tolerance,
+    )
+    for adjustment in adjustments:
+        item, _ = state.items[adjustment.item_id]
+        state.items[adjustment.item_id] = (item, None)
+    return [{
+        "item_id": adjustment.item_id,
+        "line": adjustment.line,
+        "parent_id": adjustment.parent_id,
+        "excluded_amount": str(adjustment.excluded_amount),
+        "sum_with": str(adjustment.sum_with),
+        "sum_without": str(adjustment.sum_without),
+        "reason": "Only this ambiguous shifted-row omission reconciles without breaking passing equations",
+    } for adjustment in adjustments]
 
 
 def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], result: dict,
@@ -840,8 +850,10 @@ def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal
     state = parse_balance_sheet(markdown, chart, row["pdf_hash"], row.get("stock_code"))
     result["issues"].extend(state.issues)
     result["unmapped_rows"] = state.unmapped_rows
-    adjustments = resolve_shifted_amounts(state, absolute_tolerance, relative_tolerance,
-                                          reporting_date=row.get("reporting_date"))
+    adjustments = _resolve_balance_sheet_shifted_amounts(
+        state, absolute_tolerance, relative_tolerance,
+        reporting_date=row.get("reporting_date"),
+    )
     if adjustments:
         result["column_adjustments"] = adjustments
     if state.unmapped_rows:
