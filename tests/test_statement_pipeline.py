@@ -1,0 +1,207 @@
+from contextlib import redirect_stdout
+from decimal import Decimal
+import io
+import unittest
+
+import digest_bs
+import digest_cf
+import digest_is
+from balance_sheet_item_resolver import BalanceSheetItemResolver
+from line_item_chart import LineItemChart
+from statement_digestion import parse_statement
+from statement_models import Equation, ParsedStatement
+from statement_validation import check_parent_totals, check_required_items
+
+
+class SharedStatementPipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.chart = LineItemChart()
+
+    def test_statement_families_share_defaults_and_honor_explicit_tolerances(self):
+        markdown = "单位：元\n| 项目 | 本期 | 上期 |\n| --- | --- | --- |"
+        for module, statement in (
+                (digest_bs, "balance_sheet"),
+                (digest_is, "income_statement"),
+                (digest_cf, "cash_flow_statement")):
+            with self.subTest(statement=statement), redirect_stdout(io.StringIO()):
+                row = {
+                    "pdf_hash": "test", "stock_code": "600519",
+                    "reporting_date": "2025-12-31", "pdf_creation_date": "created",
+                    statement: markdown,
+                }
+                default = module.check_report(row, self.chart)
+                self.assertEqual(default["tolerance"], {
+                    "absolute_statement_units": "0.00001", "relative": "0.00001",
+                })
+                explicit = module.check_report(
+                    row, self.chart, absolute_tolerance=Decimal("0.25"),
+                    relative_tolerance=Decimal("0.02"),
+                )
+                self.assertEqual(explicit["tolerance"], {
+                    "absolute_statement_units": "0.25", "relative": "0.02",
+                })
+
+    def test_provisions_follow_liability_section_with_per_report_state(self):
+        resolver = BalanceSheetItemResolver(self.chart)
+        resolver.update_sections("流动负债")
+        self.assertEqual(resolver.resolve("预计负债").item_id, 210146)
+        resolver.update_sections("非流动负债")
+        self.assertEqual(resolver.resolve("预计负债").item_id, 210221)
+
+        fresh = BalanceSheetItemResolver(self.chart)
+        self.assertIsNone(fresh.liability_section)
+        fresh.update_sections("流动负债")
+        self.assertEqual(fresh.resolve("预计负债").item_id, 210146)
+
+    def test_parent_totals_default_policy_records_signed_equation_failures(self):
+        state = ParsedStatement(amounts={
+            87: Decimal("103"), 86: Decimal("100"), 85: Decimal("2"),
+        })
+        result = {"issues": [], "checks": []}
+        equation = Equation("closing_cash", 87, ((86, 1), (85, 1)), (86, 85))
+        with redirect_stdout(io.StringIO()):
+            check_parent_totals(
+                result, {"pdf_hash": "test"}, self.chart, state, [equation],
+                Decimal("0.00001"), Decimal("0.00001"),
+            )
+        self.assertFalse(result["checks"][0]["passed"])
+        self.assertEqual(result["checks"][0]["children_sum"], "102")
+        self.assertEqual(result["issues"], ["Item 87 (closing_cash): 103 differs from 102"])
+
+    def test_required_items_distinguish_blank_numeric_values_from_valid_zeros(self):
+        state = ParsedStatement(amounts={1: None, 2: Decimal("0")})
+        result = {"checks": [], "issues": []}
+        check_required_items(
+            result, state, "600519", (1, 2, 3),
+            required_item_exceptions={("600519", 3)}, required_numeric_ids=(1, 2),
+        )
+        self.assertEqual(result["checks"], [{
+            "check": "required_items", "checked": 3, "passed": False, "failed_item_ids": [1],
+        }])
+        self.assertEqual(result["issues"], ["Required items missing or blank: 1"])
+
+    def test_required_nonzero_items_support_chart_exclusions_and_alternate_cash(self):
+        for alternate_cash in (Decimal("5"), Decimal("0")):
+            with self.subTest(alternate_cash=alternate_cash):
+                state = ParsedStatement(amounts={110102: alternate_cash})
+                result = {"pdf_hash": "test", "checks": [], "issues": []}
+                check_required_items(
+                    result, state, "600519", (110101, 110242, 11, 999999999),
+                    require_nonzero=True, excluded_ids={110242}, source_exceptions={11},
+                    chart=self.chart, alternatives={110101: (110102,)},
+                )
+                self.assertEqual(result["checks"][0], {
+                    "check": "source_report_required_item_exception", "pdf_hash": "test",
+                    "excluded_item_ids": [11], "passed": True,
+                })
+                summary = result["checks"][1]
+                self.assertEqual(summary["check"], "required_nonzero")
+                self.assertEqual(summary["checked"], 1)
+                self.assertEqual(summary["failed_item_ids"], [] if alternate_cash else [110101])
+                self.assertEqual(summary["passed"], bool(alternate_cash))
+
+    def test_shared_equations_deduct_treasury_stock_without_changing_stored_sign(self):
+        for amount in (Decimal("10"), Decimal("-10")):
+            with self.subTest(amount=amount), redirect_stdout(io.StringIO()):
+                state = ParsedStatement(amounts={
+                    3110: Decimal("90"), 311001: Decimal("100"), 311003: amount,
+                })
+                state.labels = {item_id: self.chart._items_by_id[item_id].name
+                                for item_id in state.amounts}
+                result = {"issues": [], "checks": []}
+                check_parent_totals(
+                    result, {"pdf_hash": "test"}, self.chart, state, None,
+                    Decimal("0.00001"), Decimal("0.00001"),
+                    policy=digest_bs.BalanceSheetDigestionPolicy(),
+                )
+                subtotal = next(check for check in result["checks"]
+                                if check["check"] == "parent_sum")
+                self.assertTrue(subtotal["passed"])
+                self.assertEqual(subtotal["children_sum"], "90")
+                self.assertEqual(subtotal["child_amounts"]["311003"], "-10")
+                self.assertEqual(state.amounts[311003], amount)
+                identity = result["checks"][-1]
+                self.assertEqual(identity["missing_item_ids"], [11, 21, 31])
+                self.assertIsNone(identity["children_sum"])
+                self.assertEqual(result["issues"], [])
+
+    def test_balance_sheet_checks_preserve_reported_zero_scale(self):
+        state = ParsedStatement(amounts={
+            item_id: Decimal("0.00")
+            for item_id in (11, 1101, 1102, 21, 31)
+        })
+        state.labels = {item_id: self.chart._items_by_id[item_id].name
+                        for item_id in state.amounts}
+        result = {"issues": [], "checks": []}
+        with redirect_stdout(io.StringIO()):
+            check_parent_totals(
+                result, {"pdf_hash": "test"}, self.chart, state, None,
+                Decimal("0.00001"), Decimal("0.00001"),
+                policy=digest_bs.BalanceSheetDigestionPolicy(),
+            )
+        subtotal = next(check for check in result["checks"] if check["check"] == "parent_sum")
+        self.assertEqual(subtotal["amount"], "0.00")
+        self.assertEqual(subtotal["child_amounts"]["1101"], "0.00")
+        self.assertEqual(subtotal["children_sum"], "0.00")
+        self.assertEqual(result["checks"][-1]["amount"], "0.00")
+
+    def test_common_parser_handles_balance_sheet_layouts(self):
+        packed = "\n".join((
+            "| 项目 | 期末 | 期初 |",
+            "| 货币资金1,234.002,345.00 | | |",
+        ))
+        state = parse_statement(packed, self.chart, "balance_sheet")
+        self.assertEqual(state.amounts[110101], Decimal("1234.00"))
+        self.assertEqual(state.original_names[110101], "货币资金")
+        self.assertEqual(state.issues, [])
+
+        shifted = "\n".join((
+            "| 项目 | 附注 | 期末余额 | 期初余额 |",
+            "| 货币资金 | 12.34 | 56.78 | |",
+        ))
+        state = parse_statement(shifted, self.chart, "balance_sheet")
+        self.assertEqual(state.amounts[110101], Decimal("12.34"))
+        self.assertEqual(state.shifted_items, {110101})
+        self.assertEqual(state.issues, [])
+
+    def test_balance_sheet_entry_point_returns_the_shared_model(self):
+        markdown = "\n".join((
+            "| 项目 | 附注 | 期末余额 | 期初余额 |",
+            "| 货币资金 | 12.34 | 56.78 | |",
+        ))
+        state = digest_bs.parse_balance_sheet(markdown, self.chart)
+        self.assertIsInstance(state, ParsedStatement)
+        self.assertEqual(state.amounts, {110101: Decimal("12.34")})
+        self.assertEqual(state.original_names, {110101: "货币资金"})
+        self.assertEqual(state.shifted_items, {110101})
+        self.assertEqual(state.issues, [])
+
+        other = digest_bs.parse_balance_sheet("", self.chart)
+        other.amounts[110101] = Decimal("999")
+        other.shifted_items.add(11)
+        self.assertEqual(state.amounts[110101], Decimal("12.34"))
+        self.assertEqual(state.shifted_items, {110101})
+
+    def test_common_parser_stops_at_balance_sheet_final_total(self):
+        markdown = "\n".join((
+            "| 项目 | 期末 | 期初 |",
+            "| 资产总计 | 100 | 90 |",
+            "| 负债和股东权益总计 | 100 | 90 |",
+            "| 资产总计 | 999 | 999 |",
+            "| 未知母公司项目 | 50 | 50 |",
+        ))
+        state = parse_statement(markdown, self.chart, "balance_sheet")
+        self.assertEqual(state.amounts, {11: Decimal("100")})
+        self.assertEqual(state.issues, [])
+        self.assertEqual(state.unmapped_rows, [])
+
+    def test_balance_sheet_zero_duplicates_are_not_added(self):
+        markdown = "\n".join((
+            "| 项目 | 期末 | 期初 |",
+            "| 交易性金融资产 | 0 | |",
+            "| 交易性金融资产 | 100 | |",
+            "| 交易性金融资产 | 0 | |",
+        ))
+        state = parse_statement(markdown, self.chart, "balance_sheet")
+        self.assertEqual(state.amounts[110107], Decimal("100"))
+        self.assertEqual(state.issues, [])

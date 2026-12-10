@@ -6,6 +6,7 @@ EPS is stored in yuan per share and is never scaled by the statement unit.
 """
 
 from decimal import Decimal
+from statement_tolerance import DEFAULT_ABSOLUTE_TOLERANCE, DEFAULT_RELATIVE_TOLERANCE
 
 from item_ids import (
     ASSET_DISPOSAL_INCOME_ID, ASSET_DISPOSAL_LOSS_ID, ASSET_IMPAIRMENT_LOSS_ID,
@@ -712,8 +713,8 @@ def accounting_equations(state, result):
     return equations
 
 
-def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
-                 relative_tolerance=Decimal("0.00001"), emit_equations=False):
+def check_report(row, chart, *, absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE,
+                 relative_tolerance=DEFAULT_RELATIVE_TOLERANCE, emit_equations=False):
     return check_statement(row, chart, "income_statement", REQUIRED_IDS, accounting_equations,
                            absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
                            required_numeric_ids=REQUIRED_IDS,

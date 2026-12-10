@@ -27,7 +27,7 @@ from line_item_chart import LineItemChart
 from line_item_storage import LineItemStorage
 from exported_markdown import has_exported_markdown, markdown_source
 from report_sources import normalized_bbox, warm_statement_previews
-from digest_bs import normalize_statement_label
+from statement_parsing import normalize_statement_label
 from statement_parsing import AMOUNT_UNIT_PATTERN
 
 

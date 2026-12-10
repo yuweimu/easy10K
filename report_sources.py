@@ -13,7 +13,8 @@ import tempfile
 
 import pymupdf
 
-from digest_bs import clean_cell_text, parse_amount, UNITS
+from statement_parsing import clean_cell_text, parse_amount
+from statement_metadata import UNITS
 from digest_cli import is_banking_company, is_insurance_company
 from line_item_chart import LineItemChart
 

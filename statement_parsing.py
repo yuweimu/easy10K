@@ -1,6 +1,7 @@
 """Shared Markdown table preparation for statement digesters."""
 
 import re
+from decimal import Decimal
 
 
 AMOUNT_UNIT_PATTERN = re.compile(
@@ -55,3 +56,123 @@ def table_width_issues(rows: list[list[str]]) -> list[tuple[int, int, int]]:
                 issues.append((row_number, expected_width, width))
         index += 1
     return issues
+
+
+NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+
+def clean_cell_text(text: str) -> str:
+    text = re.sub(r"<br\s*/?>", "", text, flags=re.I)
+    return (re.sub(r"\s+", "", text).replace("*", "").replace("，", ",")
+            .replace("−", "-").replace("－", "-"))
+
+
+def parse_amount(text: str) -> Decimal | None:
+    value = clean_cell_text(text)
+    value = re.sub(r"(?:<sup>\d+</sup>)+$", "", value, flags=re.I)
+    # OCR occasionally drops one or more thousands separators inside a
+    # grouped integer (for example, 3,747736847.46). If the digits following
+    # the first separator form complete three-digit groups, restore them.
+    malformed_grouped_integer = re.fullmatch(
+        r"([+-]?\d{1,3}),([0-9]{6,})(\.\d+)?", value
+    )
+    if malformed_grouped_integer:
+        leading, trailing, fractional = malformed_grouped_integer.groups()
+        if len(trailing) % 3 == 0:
+            value = leading + "," + ",".join(
+                trailing[index:index + 3] for index in range(0, len(trailing), 3)
+            ) + (fractional or "")
+    # OCR can misread the thousands separator after a grouped amount as a
+    # decimal point (for example, 24,553.431.07 -> 24,553,431.07).
+    malformed_grouped_decimal = re.fullmatch(
+        r"([+-]?\d{1,3}(?:,\d{3})*)\.(\d{3})\.(\d{2})", value
+    )
+    if malformed_grouped_decimal:
+        integer, extra_group, cents = malformed_grouped_decimal.groups()
+        value = f"{integer},{extra_group}.{cents}"
+    if value in ("/", "-", "不适用", "不适用。"):
+        return Decimal(0)
+    if value in ("", "--", "—", "——", "–", "－－"):
+        return None
+    if value.startswith(("(", "（")) and value.endswith((")", "）")):
+        value = "-" + value[1:-1]
+    if not NUMBER.fullmatch(value):
+        raise ValueError(f"Invalid amount: {text!r}")
+    return Decimal(value.replace(",", ""))
+
+
+def select_amount_column(cells: list[str], amount_column: int) -> int:
+    """Recognize monetary values shifted into the nominal notes column."""
+    row_amount_column = amount_column
+    if amount_column == 2:
+        # Continued PDF tables can lose the notes column while retaining
+        # its header and padding at the end of each extracted row. A
+        # monetary value here is the current amount, not a note reference.
+        candidate = clean_cell_text(cells[1]).strip("()（）")
+        if (NUMBER.fullmatch(candidate) and
+                ("," in candidate or re.search(r"\.\d{2,}$", candidate))):
+            row_amount_column = 1
+    return row_amount_column
+
+
+def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
+    """Normalize a source row label so every statement matches chart items.
+
+    Balance sheets, income statements, and cash-flow statements share this one
+    implementation. The shared core removes the bracketed footnote marker,
+    normalizes the parentheses, and drops the ``☆``/``★`` and numbered-list
+    prefixes.
+
+    ``balance_sheet=True`` stops there, because that digester needs the
+    disclosure prefixes the balance-sheet chart treats as significant: the
+    chart lists ``其中：应收票据`` and ``应收票据`` as separate rows,
+    ``其中：`` disclosure rows are skipped by their exact label, and a trailing
+    colon marks a section heading. Income and cash-flow statements instead
+    need the harmonization below so captions such as ``其中：营业收入`` or
+    ``取得子公司…所支付的现金`` reach their chart items.
+    """
+    label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
+    label = re.sub(r"^[☆★]+", "", label)
+    label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
+    if balance_sheet:
+        # Chart items spell separators full-width, and a balance sheet may keep
+        # a spreadsheet formula's trailing ``=``/``＝``, but its trailing colon
+        # marks a section heading, so that colon has to survive.
+        return label.replace(":", "：").rstrip("=＝")
+    # OCR often confuses the uncommon character 臵 with 置 in 处置; balance
+    # sheets never report 处置, so this repair belongs to the statement rules.
+    label = label.replace("处臵", "处置")
+    # Some PDF table extractors retain the punctuation from a numbered row
+    # while dropping its numeral (for example ``.持续经营净利润``).
+    label = re.sub(r"^[=.．、]+", "", label)
+    label = re.sub(r"^(?:其中|加|减)[：:]", "", label)
+    label = re.sub(r"（减少）", "", label)
+    label = re.sub(r"（[^）]*(?:净亏损|亏损总额|亏损|损失)[^）]*）$", "", label)
+    label = re.sub(r"（[^）]*(?:净亏损|亏损总额|亏损|损失)[^）]*$", "", label)
+    label = re.sub(r"[/／]?[（(](?:亏|损)$", "", label)
+    label = re.sub(r"[/／]+$", "", label)
+    label = re.sub(r"[/／]+(?=额)", "", label)
+    label = re.sub(r"（损失）[/／]收益$", "收益", label)
+    label = re.sub(r"（支出以负号列示）$", "", label)
+    label = re.sub(r"（(?:人民币)?元(?:[/／╱]股)?）", "", label)
+    label = re.sub(r"(现金流入小计|现金流出小计).*$", r"\1", label)
+    label = (label.replace("其它", "其他").replace("国定资产", "固定资产")
+             .replace("设定收益计划", "设定受益计划")
+             .replace("其他综合亏损", "其他综合收益的税后净额")
+             .replace("其他综合（亏损）/收益", "其他综合收益")
+             .replace("其他综合（亏损）／收益", "其他综合收益"))
+    label = re.sub(r"归属于母公司股东的其他综合收益(?:的税后净额)?",
+                   "归属母公司所有者的其他综合收益的税后净额", label)
+    synonyms = {
+        "其他": ["其它", "其他的", "其它的"],
+        "支付的": ["所支付的", "而支付的"],
+        "收到的": ["所收到的", "而收回的", "而收到的"],
+        "经营单位": ["营业单位"],
+        "购买子公司": ["取得子公司"],
+        "与投资活动有关的": ["与投资有关的"],
+    }
+    for canonical, variants in synonyms.items():
+        for variant in variants:
+            label = label.replace(variant, canonical)
+
+    return label.rstrip("：:")
+

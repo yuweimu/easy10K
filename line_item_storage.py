@@ -25,6 +25,7 @@ ReportDigestionStage = Literal[
 StockEnrollment = Literal["Pending", "InProgress", "Error", "Done"]
 
 STATEMENT_DIGESTION = {
+    "balance_sheet": ("AuditOK", "BalanceOK", "BalanceErr", "bs_digestion_report", "balance_sheet_items"),
     "income_statement": ("BalanceOK", "IncomeOK", "IncomeErr", "is_digestion_report", "income_statement_items"),
     "cash_flow_statement": ("IncomeOK", "CashFlowOK", "CashFlowErr", "cfs_digestion_report", "cash_flow_statement_items"),
 }
@@ -440,50 +441,6 @@ class LineItemStorage:
                 "WHERE " + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters),
             )
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
-
-    def store_line_item_digestion(self, row: dict, report: dict, *, allow_any_stage: bool = False) -> None:
-        """Commit validated items, the JSON check report, and the stage together."""
-        pdf_hash = row["pdf_hash"]
-        if not isinstance(pdf_hash, str) or not pdf_hash.strip():
-            raise ValueError("PDF hash must be a nonblank string")
-        payload = json.dumps({key: value for key, value in report.items() if key != "items"},
-                             ensure_ascii=False, allow_nan=False)
-        passed = report["passed"]
-        if passed:
-            self._ensure_table()
-        connection = self._connect()
-        try:
-            with connection.cursor() as cursor:
-                if not self._report_digestion_ready:
-                    cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
-                cursor.execute(
-                    "SELECT digestion_stage FROM report_digestion WHERE pdf_hash = %s FOR UPDATE", (pdf_hash,))
-                current = cursor.fetchone()
-                if current is None:
-                    raise ValueError(f"Report {pdf_hash} not found")
-                queued = "AuditOK"
-                if not allow_any_stage and current[0] != queued:
-                    raise ValueError(f"Report {pdf_hash} is no longer at {queued}")
-                if passed:
-                    cursor.executemany(
-                        "INSERT INTO balance_sheet_items "
-                        "(stock_code, reporting_date, item_id, amount) "
-                        "VALUES (%s, %s, %s, %s) "
-                        "ON CONFLICT (stock_code, reporting_date, item_id) "
-                        "DO UPDATE SET amount = EXCLUDED.amount",
-                        [(row["stock_code"], row["reporting_date"], item["item_id"],
-                          item["amount"]) for item in report["items"]],
-                    )
-                cursor.execute(
-                    "UPDATE report_digestion SET bs_digestion_report = %s, digestion_stage = %s, "
-                    "updated_at = CURRENT_TIMESTAMP WHERE pdf_hash = %s",
-                    (payload, "BalanceOK" if passed else "BalanceErr", pdf_hash),
-                )
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        self._report_digestion_ready = True
 
     def get_statement_reports(self, statement: str, *, pdf_hash: str | None = None,
                               retry: bool = False, stock_code: str | None = None) -> list[dict]:
