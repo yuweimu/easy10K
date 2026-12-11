@@ -32,11 +32,12 @@ class StatementDigestionPolicy(Protocol):
     def serialize(self, state, chart, statement, multiplier) -> list[dict]: ...
 
 
-def digest_statement(row, chart, statement_type, *, policy: StatementDigestionPolicy,
+def digest_statement(db_report_digestion_row, chart,
+                     statement_type, *, policy: StatementDigestionPolicy,
                      absolute_tolerance, relative_tolerance, emit_equations=False):
     """Run the common lifecycle without imposing one statement family's rules."""
     result = {
-        "pdf_hash": row["pdf_hash"],
+        "pdf_hash": db_report_digestion_row["pdf_hash"],
         "passed": False,
         "issues": [],
         "checks": [],
@@ -49,27 +50,27 @@ def digest_statement(row, chart, statement_type, *, policy: StatementDigestionPo
     }
     if policy.include_statement:
         result["statement"] = statement_type
-        result["_stock_code"] = row.get("stock_code")
-    metadata_row = {**row, "balance_sheet": row.get(statement_type)}
+        result["_stock_code"] = db_report_digestion_row.get("stock_code")
+    metadata_row = {**db_report_digestion_row, "balance_sheet": db_report_digestion_row.get(statement_type)}
     if statement_type != "balance_sheet":
         metadata_row["fallback_balance_sheet"] = (
-            row.get("fallback_balance_sheet") or row.get("balance_sheet")
+            db_report_digestion_row.get("fallback_balance_sheet") or db_report_digestion_row.get("balance_sheet")
         )
     markdown, multiplier = check_report_metadata(metadata_row, result)
     result["issues"] = [issue.replace("balance_sheet", statement_type) for issue in result["issues"]]
-    if (policy.validate_stock_code and row.get("stock_code")
-            and not re.fullmatch(r"\d{6}", str(row["stock_code"]))):
+    if (policy.validate_stock_code and db_report_digestion_row.get("stock_code")
+            and not re.fullmatch(r"\d{6}", str(db_report_digestion_row["stock_code"]))):
         result["issues"].append("Invalid stock_code")
-    parsed_statement = policy.parse(markdown, row, chart, statement_type)
+    parsed_statement = policy.parse(markdown, db_report_digestion_row, chart, statement_type)
     result["issues"].extend(parsed_statement.issues)
-    equations = policy.prepare(parsed_statement, row, chart, result, absolute_tolerance, relative_tolerance)
+    equations = policy.prepare(parsed_statement, db_report_digestion_row, chart, result, absolute_tolerance, relative_tolerance)
     result["unmapped_rows"] = parsed_statement.unmapped_rows
     if parsed_statement.unmapped_rows:
         result["issues"].append(f"Unmapped {statement_type} rows: {len(parsed_statement.unmapped_rows)}")
     if policy.require_numeric_amounts and not any(amount is not None for amount in parsed_statement.amounts.values()):
         result["issues"].append("No numeric statement amounts")
-    policy.check_required(parsed_statement, row, chart, result)
-    policy.check_equations(parsed_statement, row, chart, result, equations,
+    policy.check_required(parsed_statement, db_report_digestion_row, chart, result)
+    policy.check_equations(parsed_statement, db_report_digestion_row, chart, result, equations,
                            absolute_tolerance, relative_tolerance, emit_equations)
     result["items"] = policy.serialize(parsed_statement, chart, statement_type, multiplier)
     result["passed"] = not result["issues"]

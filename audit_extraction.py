@@ -130,7 +130,7 @@ def audit_extracted_reports(output_dir: Path, pdf_hash: str | None = None,
                      "issues": [], "statements": {}}
 
             try:
-                print(f"{row['pdf_hash']}: Markdown source: "
+                print(f"Audit {row['pdf_hash']} {row['stock_code']} {row['reporting_date']}: Markdown source: "
                       f"{markdown_source(row)}", flush=True)
                 if has_exported_markdown(row):
                     storage.update_report_digestion_stage(row["pdf_hash"], "AuditOK")

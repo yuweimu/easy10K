@@ -342,7 +342,7 @@ class DigestLineItemsTests(unittest.TestCase):
             storage = factory.return_value.__enter__.return_value
             row = self.row()
             row["balance_sheet"] += "\n| 未知科目 | 100 | 0 |"
-            storage.get_statement_reports.return_value = [row]
+            storage.get_statement_markdown.return_value = [row]
             self.assertEqual(main([]), 1)
             report = storage.store_statement_digestion.call_args.args[2]
             self.assertFalse(report["passed"])
@@ -475,9 +475,9 @@ class DigestLineItemsTests(unittest.TestCase):
         with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print"):
             storage = factory.return_value.__enter__.return_value
             row = {**self.row(), "pdf_hash": pdf_hash}
-            storage.get_statement_reports.return_value = [row]
+            storage.get_statement_markdown.return_value = [row]
             self.assertEqual(main(["--hash", pdf_hash.upper()]), 0)
-            storage.get_statement_reports.assert_called_once_with("balance_sheet", pdf_hash=pdf_hash, retry=False)
+            storage.get_statement_markdown.assert_called_once_with("balance_sheet", pdf_hash=pdf_hash, retry=False)
             storage.store_statement_digestion.assert_called_once()
             self.assertEqual(storage.store_statement_digestion.call_args.args[0], "balance_sheet")
             self.assertEqual(storage.store_statement_digestion.call_args.kwargs, {"allow_any_stage": True})
@@ -487,7 +487,7 @@ class DigestLineItemsTests(unittest.TestCase):
         pdf_hash = "007b7f4055bbfeedac1e0742338e0f00"
         with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print") as output:
             storage = factory.return_value.__enter__.return_value
-            storage.get_statement_reports.return_value = []
+            storage.get_statement_markdown.return_value = []
             self.assertEqual(main(["--hash", pdf_hash]), 1)
             storage.store_statement_digestion.assert_not_called()
             self.assertIn("Summary: 0 succeeded, 1 failed", output.call_args.args[0])
@@ -503,7 +503,7 @@ class DigestLineItemsTests(unittest.TestCase):
     def test_cli_json_output_omits_items(self):
         with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print") as output:
             storage = factory.return_value.__enter__.return_value
-            storage.get_statement_reports.return_value = [self.row()]
+            storage.get_statement_markdown.return_value = [self.row()]
             self.assertEqual(main([]), 0)
         reports = [json.loads(call.args[0]) for call in output.call_args_list if call.args[0].startswith("{")]
         self.assertEqual(reports, [])
@@ -514,9 +514,9 @@ class DigestLineItemsTests(unittest.TestCase):
             storage = factory.return_value.__enter__.return_value
             invalid = self.row(values={**self.values, 110101: "0"})
             invalid["pdf_hash"] = "bad"
-            storage.get_statement_reports.return_value = [self.row(), invalid]
+            storage.get_statement_markdown.return_value = [self.row(), invalid]
             self.assertEqual(main([]), 1)
-            storage.get_statement_reports.assert_called_once_with("balance_sheet", pdf_hash=None, retry=False)
+            storage.get_statement_markdown.assert_called_once_with("balance_sheet", pdf_hash=None, retry=False)
             saved = storage.store_statement_digestion.call_args_list
             self.assertEqual(len(saved), 2)
             self.assertTrue(saved[0].args[2]["passed"])
@@ -530,16 +530,16 @@ class DigestLineItemsTests(unittest.TestCase):
     def test_cli_handles_empty_queue_and_database_failure(self):
         with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print"):
             storage = factory.return_value.__enter__.return_value
-            storage.get_statement_reports.return_value = []
+            storage.get_statement_markdown.return_value = []
             self.assertEqual(main([]), 0)
             storage.store_statement_digestion.assert_not_called()
-            storage.get_statement_reports.side_effect = RuntimeError("unavailable")
+            storage.get_statement_markdown.side_effect = RuntimeError("unavailable")
             self.assertEqual(main([]), 1)
 
     def test_cli_records_storage_failure_and_continues(self):
         with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print"):
             storage = factory.return_value.__enter__.return_value
-            storage.get_statement_reports.return_value = [self.row(), {**self.row(), "pdf_hash": "next"}]
+            storage.get_statement_markdown.return_value = [self.row(), {**self.row(), "pdf_hash": "next"}]
             saved = []
 
             def save(statement, row, report):

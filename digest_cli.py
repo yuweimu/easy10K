@@ -108,6 +108,18 @@ def is_banking_company(code: str) -> bool:
     }
 
 
+def select_item_chart(stock_code):
+    """Load the insurance, banking, or default item chart for a stock code."""
+    from line_item_chart import LineItemChart
+
+    stock_code = str(stock_code)
+    if is_insurance_company(stock_code):
+        return LineItemChart(Path(__file__).with_name("item-charts") / "insurance.txt")
+    if is_banking_company(stock_code):
+        return LineItemChart(Path(__file__).with_name("item-charts") / "banking.txt")
+    return LineItemChart()
+
+
 def print_equation(pdf_hash: str, item_id: int, item_name: str,
                    amount, expression: str, total, difference, tolerance,
                    passed: bool, *, show_passed: bool = False) -> None:
@@ -152,7 +164,6 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
     dry_run = getattr(args, "dry_run", False)
     succeeded = failures = 0
 
-    from line_item_chart import LineItemChart
     from exported_markdown import load_exported_markdown, markdown_source
     if storage_class is None:
         from line_item_storage import LineItemStorage as storage_class
@@ -169,13 +180,6 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
             print("Summary: 0 succeeded, 1 failed", flush=True)
             return 1
 
-        default_chart = LineItemChart()
-        insurance_chart = LineItemChart(
-            Path(__file__).with_name("item-charts") / "insurance.txt"
-        )
-        banking_chart = LineItemChart(
-            Path(__file__).with_name("item-charts") / "banking.txt"
-        )
         for row in rows:
             try:
                 print(f"Digest {statement} {row['pdf_hash']} {row['stock_code']} {row['reporting_date']}:"
@@ -185,9 +189,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                     row = {**row, statement: exported[statement]}
                 result = check_report(
                     row,
-                    insurance_chart if is_insurance_company(str(row.get("stock_code", "")))
-                    else banking_chart if is_banking_company(str(row.get("stock_code", "")))
-                    else default_chart,
+                    select_item_chart(row.get("stock_code", "")),
                     absolute_tolerance=args.absolute_tolerance,
                     relative_tolerance=args.relative_tolerance,
                     emit_equations=args.equation,
