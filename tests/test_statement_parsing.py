@@ -7,6 +7,11 @@ class NormalizeStatementLabelTests(unittest.TestCase):
     def test_basic(self):
         cases = (
             ("筹资活动产生的现金流量净额", "筹资活动产生的现金流量"),
+            ("发放贷款及垫款(一年内)", "发放贷款和垫款(一年内)"),
+            ("发放垫款和垫款(一年内)", "发放贷款和垫款(一年内)"),
+            ("发放贷款及垫款(1年内)", "发放贷款和垫款(一年内)"),
+            ("发放贷款和垫款(1年内)", "发放贷款和垫款(一年内)"),
+            ("发放垫款和贷款(1年内)", "发放贷款和垫款(一年内)"),
         )
         for source, expected in cases:
             with self.subTest(source=source):

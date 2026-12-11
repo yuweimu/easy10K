@@ -190,6 +190,12 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
             "财务收入",
         ],
 
+        "贷款和垫款": [
+            "垫款和贷款",
+            "垫款和垫款",
+        ],
+        "一年内" : ["1年内"],
+
         "联营和合营" : ["合营和联营"],
         "联营和合营企业" : [
             "联营公司和合营公司",

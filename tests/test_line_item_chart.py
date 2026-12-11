@@ -5,6 +5,10 @@ from decimal import Decimal
 
 from line_item_chart import LineItemChart
 from statement_serialization import serialize_items
+from item_ids import (
+    RECEIVABLES_TOTAL_ID, RECEIVABLE_NOTES_ID, RECEIVABLE_ACCOUNTS_ID,
+    RECEIVABLE_COMPONENT_IDS,
+)
 
 
 class LineItemChartItemNamesTests(unittest.TestCase):
@@ -73,6 +77,16 @@ class LineItemChartItemNamesTests(unittest.TestCase):
 
     def test_unknown_statement_has_no_names(self):
         self.assertEqual(self.chart.item_names("unknown"), {})
+
+    def test_receivables_constants_match_current_chart(self):
+        chart = LineItemChart()
+        for item_id, name in (
+                (RECEIVABLES_TOTAL_ID, "应收票据及应收账款"),
+                (RECEIVABLE_NOTES_ID, "应收票据"),
+                (RECEIVABLE_ACCOUNTS_ID, "应收账款")):
+            with self.subTest(item_id=item_id):
+                self.assertEqual(chart._items_by_id[item_id].name, name)
+        self.assertEqual(RECEIVABLE_COMPONENT_IDS, (110117, 110118))
 
     def test_prefixes_and_unlisted_receipt_wording_are_not_automatic_matches(self):
         path = Path(self.temp_dir.name, "strict.txt")
