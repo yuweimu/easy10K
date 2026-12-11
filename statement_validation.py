@@ -69,7 +69,11 @@ def check_required_items(result, state, stock_code, required_ids,
     if missing:
         message = ("Required items missing, empty, or zero: " if require_nonzero
                    else "Required items missing or blank: ")
-        result["issues"].append(message + ", ".join(map(str, missing)))
+        labels = []
+        for item_id in missing:
+            item = chart._items_by_id.get(item_id) if chart is not None else None
+            labels.append(f"{item_id}({item.name})" if item is not None else str(item_id))
+        result["issues"].append(message + ", ".join(labels))
 
 
 def check_parent_totals(result, row, chart, state, equations, absolute_tolerance,

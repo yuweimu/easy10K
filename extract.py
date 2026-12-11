@@ -1243,7 +1243,19 @@ def _print_extraction_summary(result: ReportExtraction) -> None:
             print(f"\t{label} {statement.title}\t@ {statement.pages}")
 
 
-def     _extract_one_report(storage: LineItemStorage, report: dict, output_dir: Path | None, root: Path) -> None:
+def _skip_exported_extraction(storage: LineItemStorage, report: dict) -> bool:
+    """Complete extraction from manual exports without reading the PDF."""
+    if not has_exported_markdown(report):
+        return False
+    pdf_hash = report["pdf_hash"]
+    storage.update_report_digestion_stage(pdf_hash, "ExtractOK")
+    print(f"{pdf_hash}: exported Markdown found; skipping extraction and setting ExtractOK", flush=True)
+    return True
+
+
+def _extract_one_report(storage: LineItemStorage, report: dict, output_dir: Path | None, root: Path) -> None:
+    if _skip_exported_extraction(storage, report):
+        return
     pdf_hash = report["pdf_hash"]
     path_value = report["local_path"]
     if not path_value:
@@ -1332,11 +1344,8 @@ def main() -> int:
             pdf_hash = report["pdf_hash"]
             path = report["local_path"]
             try:
-                print(f"Extract {pdf_hash} {row['stock_code']} {row['reporting_date']}: Markdown source: {markdown_source(report)}", flush=True)
-                if has_exported_markdown(report):
-                    storage.update_report_digestion_stage(pdf_hash, "ExtractOK")
-                    print(f"{pdf_hash}: exported Markdown found; skipping extraction and setting ExtractOK",
-                          flush=True)
+                print(f"Extract {pdf_hash} {report['stock_code']} {report['reporting_date']}: Markdown source: {markdown_source(report)}", flush=True)
+                if _skip_exported_extraction(storage, report):
                     succeeded += 1
                     continue
                 _extract_one_report(storage, report, args.output_dir, root)

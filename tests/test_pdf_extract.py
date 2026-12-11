@@ -14,6 +14,24 @@ from extract import (STATEMENTS, Statement, ReportExtraction, _recover_blank_tab
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_cli_selected_manual_export_uses_report_metadata_in_progress_log(self):
+        pdf_hash = "34c30759e088dc5ddc506267213f7698"
+        report = {"pdf_hash": pdf_hash, "stock_code": "000333",
+                  "reporting_date": "2017-06-30", "local_path": "report.pdf"}
+        with patch("extract.LineItemStorage") as factory, \
+                patch("extract.has_exported_markdown", return_value=True), \
+                patch("extract.markdown_source", return_value="manual-edited"), \
+                patch("extract.extract_report") as extract_pdf, \
+                patch("builtins.print") as output, \
+                patch("sys.argv", ["extract.py", "--hash", pdf_hash]):
+            storage = factory.return_value.__enter__.return_value
+            storage.get_report_by_hash.return_value = report
+            self.assertEqual(main(), 0)
+            output.assert_any_call(
+                f"Extract {pdf_hash} 000333 2017-06-30: Markdown source: manual-edited", flush=True)
+            storage.update_report_digestion_stage.assert_called_once_with(pdf_hash, "ExtractOK")
+            extract_pdf.assert_not_called()
+
     def test_recover_blank_strict_table_row_from_relaxed_extraction(self):
         strict_row = SimpleNamespace(bbox=(0, 10, 100, 20))
         relaxed_row = SimpleNamespace(bbox=(0, 10, 100, 20))
