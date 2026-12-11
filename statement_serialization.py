@@ -14,7 +14,7 @@ def serialize_items(amounts, items_by_id, original_names, multiplier, *,
             continue
         item = items_by_id[item_id]
         value = {
-            "item_id": item_id, "english_name": item.english_name,
+            "item_id": item_id,
             "original_name": original_names.get(item_id, item.name),
             "matched_name": item.name, "statement_amount": str(amount),
             "amount": str(amount if item_id in per_share_ids else amount * multiplier) if valid_multiplier else None,

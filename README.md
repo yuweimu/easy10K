@@ -9,7 +9,7 @@ Convert financial-report PDFs into Markdown, extract consolidated balance-sheet 
 - Report preprocessing adds stable section anchors, clickable contents entries, and hidden navigation metadata.
 - Balance-sheet names are indented using the hierarchy in [line-item-chart.txt](./line-item-chart.txt); numeric columns are right-aligned and monospaced.
 - PostgreSQL storage upserts extracted items and skips ignored item ID `99000001`.
-- React dashboard with Chinese/English labels, recent searches, trends, and a draggable/resizable report viewer.
+- React dashboard with Chinese item labels, a Chinese/English interface, recent searches, trends, and a draggable/resizable report viewer.
 - HTML report viewer with a draggable, collapsible navigation panel, page indicator, and persistent custom scrollbar.
 
 ## Requirements
@@ -252,7 +252,7 @@ For interactive API documentation, open [the API docs](http://localhost:8000/doc
 
 | Method | Backend path | Purpose |
 | --- | --- | --- |
-| GET | `/line-item-chart` | Return item IDs and Chinese/English names. |
+| GET | `/line-item-chart` | Return item IDs and Chinese names. |
 | GET | `/balance_sheet_items/{stock_code}` | Query stored financial items. |
 | GET | `/health` | Basic application health response. |
 | POST | `/submit/` | Example text-submission endpoint. |
@@ -290,7 +290,7 @@ npm run build
 
 | File / directory | Responsibility |
 | --- | --- |
-| [line_item_chart.py](./line_item_chart.py) | Load the bilingual item hierarchy. |
+| [line_item_chart.py](./line_item_chart.py) | Load the Chinese item hierarchy (`ID|名称`). |
 | [line_item_storage.py](./line_item_storage.py) | Environment loading and PostgreSQL persistence. |
 | [main.py](./main.py) | FastAPI endpoints. |
 | [report_renderer.py](./report_renderer.py) | Markdown rendering and viewer security headers. |

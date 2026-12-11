@@ -11,7 +11,7 @@ type LineItem = {
 };
 
 type LineItemChartResponse =
-  | Array<{ item_id: number; name_en?: string; name_cn?: string }>
+  | Array<{ item_id: number; name_cn: string }>
   | Record<string, LineItem>;
 
 type BalanceSheetItem = {
@@ -31,8 +31,7 @@ type StockReportCount = {
 };
 
 type ReportItem = BalanceSheetItem & {
-  labelCn: string;
-  labelEn: string;
+  label: string;
   indentLevel: number;
 };
 
@@ -48,8 +47,6 @@ type GroupedReportItem = {
 type ChartItem = {
   item_id: number;
   label: string;
-  labelCn: string;
-  labelEn: string;
   parent_item_id: number | null;
 };
 
@@ -446,7 +443,7 @@ function App() {
       } else {
         grouped.set(item.item_id, {
           item_id: item.item_id,
-          label: language === "zh" ? item.labelCn : item.labelEn,
+          label: item.label,
           indentLevel: item.indentLevel,
           amountUnit: item.amount_unit || "元",
           amountsByDate: new Map([[item.reporting_date, item.amount]]),
@@ -547,16 +544,12 @@ function App() {
       const chartItems: ChartItem[] = Array.isArray(chart)
         ? chart.filter((item) => !HIDDEN_DISPLAY_ITEM_IDS.has(item.item_id)).map((item) => ({
             item_id: displayItemId(item.item_id),
-            label: (language === "zh" ? item.name_cn ?? item.name_en : item.name_en ?? item.name_cn) ?? text.unknownItem,
-            labelCn: item.name_cn ?? item.name_en ?? text.unknownItem,
-            labelEn: item.name_en ?? item.name_cn ?? text.unknownItem,
+            label: item.name_cn ?? text.unknownItem,
             parent_item_id: Math.floor(item.item_id / 100) || null,
           }))
         : Object.values(chart).filter((item) => !HIDDEN_DISPLAY_ITEM_IDS.has(item.item_id)).map((item) => ({
             item_id: displayItemId(item.item_id),
             label: item.label,
-            labelCn: item.label,
-            labelEn: item.label,
             parent_item_id: Math.floor(item.item_id / 100) || null,
           }));
       const chartById = new Map(
@@ -569,8 +562,7 @@ function App() {
         statementItems.filter((item) => !HIDDEN_DISPLAY_ITEM_IDS.has(item.item_id)).map((item) => ({
           ...item,
           item_id: displayItemId(item.item_id),
-          labelCn: chartById.get(item.item_id)?.labelCn ?? text.unknownItem,
-          labelEn: chartById.get(item.item_id)?.labelEn ?? text.unknownItem,
+          label: chartById.get(item.item_id)?.label ?? text.unknownItem,
           indentLevel: getIndentLevel(item.item_id, chartById),
         })),
       );

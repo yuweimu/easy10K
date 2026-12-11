@@ -1,8 +1,10 @@
 import tempfile
 import unittest
 from pathlib import Path
+from decimal import Decimal
 
 from line_item_chart import LineItemChart
+from statement_serialization import serialize_items
 
 
 class LineItemChartItemNamesTests(unittest.TestCase):
@@ -11,17 +13,17 @@ class LineItemChartItemNamesTests(unittest.TestCase):
         source_path = Path(self.temp_dir.name, "line-item-chart.txt")
         source_path.write_text(
             "\n".join((
-                "11|资产|Assets",
-                "1101|流动资产|Current Assets",
-                "110101|货币资金|Cash and Cash Equivalents",
-                "110101|现金|Cash",
-                "21|负债|Liabilities",
-                "31|股东权益|Shareholders' Equity",
-                "0|负债和股东权益总计|Total Liabilities and Shareholders' Equity",
-                "41|营业收入|Operating Revenue",
-                "4101|其中：营业收入|Operating Revenue",
-                "81|经营活动产生的现金流量净额|Net Cash from Operating Activities",
-                "87|期末现金及现金等价物余额|Closing Cash",
+                "11|资产",
+                "1101|流动资产",
+                "110101|货币资金",
+                "110101|现金",
+                "21|负债",
+                "31|股东权益",
+                "0|负债和股东权益总计",
+                "41|营业收入",
+                "4101|其中：营业收入",
+                "81|经营活动产生的现金流量净额",
+                "87|期末现金及现金等价物余额",
             )),
             encoding="utf-8",
         )
@@ -71,6 +73,46 @@ class LineItemChartItemNamesTests(unittest.TestCase):
 
     def test_unknown_statement_has_no_names(self):
         self.assertEqual(self.chart.item_names("unknown"), {})
+
+    def test_all_three_charts_use_two_columns_and_chinese_names(self):
+        root = Path(__file__).resolve().parents[1]
+        for relative in ("line-item-chart.txt", "item-charts/banking.txt", "item-charts/insurance.txt"):
+            with self.subTest(chart=relative):
+                path = root / relative
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    if line.strip():
+                        self.assertEqual(len(line.split("|")), 2)
+                chart = LineItemChart(path)
+                self.assertEqual(chart._items_by_id[11].name, "资产")
+                self.assertFalse(hasattr(chart._items_by_id[11], "english_name"))
+
+    def test_serialized_items_use_chinese_names_only(self):
+        items = serialize_items({110101: Decimal("12")}, self.chart._items_by_id, {}, Decimal("1"))
+        self.assertEqual(items[0]["matched_name"], "货币资金")
+        self.assertEqual(items[0]["original_name"], "货币资金")
+        self.assertNotIn("english_name", items[0])
+
+    def test_chart_api_returns_chinese_names_only_for_all_families(self):
+        from routes.public import get_line_item_chart
+
+        for stock_code in ("600519", "601398", "601318"):
+            with self.subTest(stock_code=stock_code):
+                items = get_line_item_chart(stock_code)
+                self.assertTrue(items)
+                self.assertTrue(all(set(item) == {"item_id", "name_cn"} for item in items))
+
+    def test_public_statement_items_remain_chinese_in_both_languages(self):
+        from routes.public import _statement_content
+
+        items = [{"reporting_date": "2025-12-31", "item_id": 311004, "amount": "100"}]
+        for language in ("zh", "en"):
+            with self.subTest(language=language):
+                rows, _, _ = _statement_content(items, ["2025-12-31"], "balance_sheet",
+                                                "600519", "测试", language, "元")
+                html = "".join(rows)
+                self.assertIn("资本公积", html)
+                self.assertNotIn("Capital Reserves", html)
+                self.assertIn('lang="zh-CN"', html)
 
 
 if __name__ == "__main__":

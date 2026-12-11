@@ -309,7 +309,7 @@ class LineItemStorageTests(unittest.TestCase):
         row = {"pdf_hash": "hash", "stock_code": "600519", "reporting_date": "2025-12-31",
                "pdf_creation_date": "created"}
         report = {"passed": True, "issues": [], "items": [
-            {"item_id": 110101, "amount": "123.45", "english_name": "Cash"}]}
+            {"item_id": 110101, "amount": "123.45", "matched_name": "货币资金"}]}
         self.cursor.fetchone.return_value = ("AuditOK",)
         with LineItemStorage("postgresql://test") as storage:
             storage._table_ready = storage._report_digestion_ready = True

@@ -24,7 +24,6 @@ CASH_RECEIPT_PATTERNS = {
 class LineItem:
     name: str
     item_id: int
-    english_name: str
 
 
 class LineItemChart:
@@ -62,16 +61,16 @@ class LineItemChart:
                 if content.startswith("# ") and "|" not in content:
                     break
                 fields = content.split("|")
-                if len(fields) != 3:
+                if len(fields) != 2:
                     raise ValueError(
                         f"Invalid line-item definition at {source_path}:"
                         f"{line_number}: {raw_line.rstrip()!r}"
                     )
 
-                item_id_text, name, english_name = (
-                    field.strip() for field in fields[0:3]
+                item_id_text, name = (
+                    field.strip() for field in fields
                 )
-                if not item_id_text or not name or not english_name:
+                if not item_id_text or not name:
                     raise ValueError(
                         f"Invalid line-item definition at {source_path}:"
                         f"{line_number}: {raw_line.rstrip()!r}"
@@ -90,7 +89,7 @@ class LineItemChart:
                 existing = self.items.get(name)
                 if existing is not None:
                     if item_id > 0 and item_id not in self._items_by_id:
-                        self._items_by_id[item_id] = LineItem(name, item_id, english_name)
+                        self._items_by_id[item_id] = LineItem(name, item_id)
                     # The same Chinese label can identify different items in
                     # different statement contexts. Preserve both IDs; callers
                     # with context can select from _items_by_id explicitly.
@@ -99,12 +98,12 @@ class LineItemChart:
                     continue
                 if item_id == 0:
                     # Resolve ignored labels and their truncated prefixes to ID 0.
-                    self.items[name] = LineItem(name, item_id, english_name)
+                    self.items[name] = LineItem(name, item_id)
                     self.item_ids[name] = item_id
                 elif item_id > 0:
                     item = self._items_by_id.get(item_id)
                     if item is None:
-                        item = LineItem(name, item_id, english_name)
+                        item = LineItem(name, item_id)
                         self._items_by_id[item_id] = item
                     self.items[name] = item
                     self.item_ids[name] = item_id

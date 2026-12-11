@@ -20,7 +20,7 @@ def _dynamic_other_item(chart, parent_id):
     item_id = parent_id * 100 + 99
     item = chart._items_by_id.get(item_id)
     if item is None:
-        item = LineItem("其他", item_id, "Other")
+        item = LineItem("其他", item_id)
         chart._items_by_id[item_id] = item
     chart.items.setdefault("其他", item)
     chart.item_ids.setdefault("其他", item_id)

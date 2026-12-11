@@ -125,7 +125,7 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertEqual(state.issues, [])
         self.assertEqual([row["label"] for row in state.unmapped_rows],
                          ["所得税影响", "所得税影响"])
-        self.assertEqual(self.chart._items_by_id[57010109].english_name, "Income Tax Effect")
+        self.assertEqual(self.chart._items_by_id[57010109].name, "所得税影响")
 
     def test_oci_tax_effect_context_ends_at_another_section(self):
         for boundary in (570103, 5703, 58, 55, 5901):
