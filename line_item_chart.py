@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import re
-from statement_parsing import clean_cell_text
+from statement_parsing import clean_cell_text, normalize_statement_label
 
 from item_ids import (
     ASSETS_ID, CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID, EQUITY_ID,
@@ -40,6 +40,8 @@ class LineItemChart:
         self.items: dict[str, LineItem] = {}
         self.item_ids: dict[str, int] = {}
         self._items_by_id: dict[int, LineItem] = {}
+        self._alias_item_ids: dict[str, list[int]] = {}
+        self._candidate_indexes: dict[str, dict[str, list[int]]] = {}
         self._load(Path(source_path))
 
     def _load(self, source_path: Path) -> None:
@@ -81,6 +83,10 @@ class LineItemChart:
                         f"Invalid line-item definition at {source_path}:"
                         f"{line_number}: {raw_line.rstrip()!r}"
                     ) from None
+                if item_id > 0:
+                    alias_ids = self._alias_item_ids.setdefault(name, [])
+                    if item_id not in alias_ids:
+                        alias_ids.append(item_id)
                 existing = self.items.get(name)
                 if existing is not None:
                     if item_id > 0 and item_id not in self._items_by_id:
@@ -102,6 +108,26 @@ class LineItemChart:
                         self._items_by_id[item_id] = item
                     self.items[name] = item
                     self.item_ids[name] = item_id
+
+    def get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
+        """Return every exact normalized-caption match in this chart's statement family."""
+        ranges = {"balance_sheet": (11, 31), "income_statement": (41, 59),
+                  "cash_flow_statement": (81, 87)}
+        if statement not in ranges:
+            return ()
+        if statement not in self._candidate_indexes:
+            start, end = ranges[statement]
+            index: dict[str, list[int]] = {}
+            for alias, item_ids in self._alias_item_ids.items():
+                normalized = normalize_statement_label(alias, balance_sheet=statement == "balance_sheet")
+                candidates = index.setdefault(normalized, [])
+                for item_id in item_ids:
+                    if start <= int(str(item_id)[:2]) <= end and item_id not in candidates:
+                        candidates.append(item_id)
+            self._candidate_indexes[statement] = index
+        normalized = normalize_statement_label(name, balance_sheet=statement == "balance_sheet")
+        return tuple(self._items_by_id[item_id]
+                     for item_id in self._candidate_indexes[statement].get(normalized, ()))
 
     def get(self, name: str) -> LineItem | None:
         """Match receipt wording rules, exact names, then truncated prefixes."""

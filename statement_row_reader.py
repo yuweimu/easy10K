@@ -210,7 +210,8 @@ def read_statement_rows(markdown, resolver, issues, reporting_date=None):
             # than a wrapped prefix. If this row already matches on its own,
             # keep it as a separate item instead of concatenating captions.
             standalone_item = resolver.find(normalized_label_name)
-            if standalone_item is None:
+            if (standalone_item is None
+                    and not resolver.chart.get_candidates(normalized_label_name, statement_type)):
                 if (pending_amount_cells is not None
                         and not any(clean_cell_text(cell) for cell in cells[1:])):
                     cells = [cells[0], *pending_amount_cells]

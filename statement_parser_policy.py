@@ -32,6 +32,8 @@ class IncomeCashFlowParsingPolicy:
 
     def resolve_item_id(self, row):
         item_id = self.resolver.resolve_item_id(row.label)
+        if self.resolver.last_ambiguity:
+            self.state.issues.append(f"Line {row.line}: {self.resolver.last_ambiguity}")
         if item_id is not None:
             self.previous_label = row.label
             self.previous_full_name = normalize_statement_label(self.chart._items_by_id[item_id].name)
@@ -106,10 +108,18 @@ class IncomeCashFlowParsingPolicy:
         return amount
 
     def accumulate(self, row, item_id, amount):
-        return self.accumulator.add(
+        added = self.accumulator.add(
             item_id, amount, row.label, row.original_label,
             in_financing_cash_flow_section=self.resolver.in_financing_cash_flow_section,
         )
+        if self.statement_type == "cash_flow_statement" and amount is not None:
+            # A populated inflow subtotal closes that block. The next row
+            # can be an ambiguous first outflow without a separate heading.
+            if item_id in {8101, 8201, 8301}:
+                self.resolver.sections.observe(item_id + 1)
+            elif item_id in {8102, 8202, 8302}:
+                self.resolver.sections.observe(int(str(item_id)[:2]))
+        return added
 
 
 class BalanceSheetParsingPolicy:
@@ -131,6 +141,8 @@ class BalanceSheetParsingPolicy:
 
     def resolve_item_id(self, row):
         item = self.resolver.resolve(row.label)
+        if self.resolver.last_ambiguity:
+            self.state.issues.append(f"Line {row.line}: {self.resolver.last_ambiguity}")
         self.unmatched = item is None
         return item.item_id if item is not None and item.item_id not in (0, ROOT_ITEM_ID, UNMAPPED_ITEM_ID) else None
 

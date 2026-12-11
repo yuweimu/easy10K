@@ -7,11 +7,12 @@ from digest_cli import is_banking_company, is_insurance_company
 from item_ids import (
     ASSET_IMPAIRMENT_LOSS_ID, OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, OPERATING_COST_ID,
-    COMPREHENSIVE_INCOME_OWNERS_ID, COMPREHENSIVE_INCOME_NONCONTROLLING_ID, INTEREST_INCOME_ID,
-    FINANCE_INCOME_ID, FINANCE_INCOME_DETAIL_ID, COMPREHENSIVE_INCOME_ID,
+    COMPREHENSIVE_INCOME_OWNERS_ID, COMPREHENSIVE_INCOME_NONCONTROLLING_ID,
+    COMPREHENSIVE_INCOME_ID,
 )
 from line_item_chart import LineItem
 from statement_report_rules import SOURCE_CASH_FLOW_ROWS, SOURCE_INCOME_ROWS
+from statement_resolution_context import AccountingSections, ambiguity_message
 
 
 def _dynamic_other_item(chart, parent_id):
@@ -35,7 +36,11 @@ class StatementItemResolver:
         self.pdf_hash = pdf_hash
         self.stock_code = stock_code
         self.names = chart.item_names(statement_type)
-        self.finance_details = False
+        self.sections = AccountingSections(chart)
+        self.presentation = None
+        self.last_ambiguity = None
+        self.financing_instrument = None
+        self.active_income_parent_id = None
         self.oci_group = None
         self.in_operating_costs = False
         self.in_comprehensive_income_section = False
@@ -46,15 +51,78 @@ class StatementItemResolver:
         self.in_financing_cash_flow_section = False
 
     def find(self, label):
+        overrides = (SOURCE_INCOME_ROWS if self.statement_type == "income_statement"
+                     else SOURCE_CASH_FLOW_ROWS).get(self.pdf_hash, {})
+        if label in overrides:
+            return self.chart._items_by_id.get(overrides[label])
         item, _, _ = _find_statement_item(
             label, self.chart, self.statement_type, self.names,
             pdf_hash=self.pdf_hash, oci_group=self.oci_group,
             source_rows=SOURCE_CASH_FLOW_ROWS.get(self.pdf_hash, {}),
         )
-        return item
+        candidates = self.chart.get_candidates(label, self.statement_type)
+        if len(candidates) < 2:
+            return item
+        selected = self._context_candidates(list(candidates))
+        return selected[0] if len(selected) == 1 else None
+
+    def _context_candidates(self, candidates):
+        if self.statement_type == "cash_flow_statement":
+            if self.financing_instrument == "debt" and any(item.item_id == 830104 for item in candidates):
+                return [item for item in candidates if item.item_id == 830104]
+            return self.sections.scope(candidates)
+        # Detail sections take precedence over the broad statement presentation.
+        parent = self.oci_group or self.active_income_parent_id
+        if parent is not None:
+            scoped = [candidate for candidate in candidates
+                      if candidate.item_id != parent
+                      and str(candidate.item_id).startswith(str(parent))]
+            if scoped:
+                return scoped
+        # These are alternative accounting presentations, not interchangeable
+        # aliases. Infer the presentation from independently identified captions.
+        alternatives = (
+            (4111, 44), (411101, 4401), (4115, 47), (4117, 45),
+            (4121, 50), (4229, 48), (410704, 4205), (410303, 4203),
+        )
+        ids = {candidate.item_id for candidate in candidates}
+        for banking, general in alternatives:
+            if {banking, general} <= ids and self.presentation is not None:
+                wanted = banking if self.presentation == "banking" else general
+                return [candidate for candidate in candidates if candidate.item_id == wanted]
+        if {4227, 49} <= ids and self.presentation is not None:
+            wanted = 4227 if self.in_operating_costs or self.presentation == "banking" else 49
+            return [candidate for candidate in candidates if candidate.item_id == wanted]
+        if {4103, 410301, 422503} <= ids and self.presentation is not None:
+            return [candidate for candidate in candidates if candidate.item_id == 4103]
+        return candidates
+
+    def _update_income_section(self, item_id, label):
+        if item_id is None:
+            return
+        candidates = self.chart.get_candidates(label, self.statement_type)
+        self.sections.observe(item_id, can_open=len(candidates) <= 1)
+        self.active_income_parent_id = next(
+            (parent for parent in reversed(self.sections.stack) if len(str(parent)) > 2), None)
+        if len(candidates) <= 1:
+            if "银行" in label and "非银行" not in label:
+                self.presentation = "banking"
+            elif label in {"营业总收入", "营业总成本", "营业收入", "营业成本"} or "非银行" in label:
+                self.presentation = "general"
 
     def observe_sections(self, normalized_label_name):
+        if self.statement_type == "income_statement":
+            heading = normalized_label_name.rstrip(":")
+            if heading in {"银行业务", "银行业务收入", "非银行业务", "非银行业务收入"}:
+                self.presentation = "general" if heading.startswith("非银行") else "banking"
+                self.sections.stack.clear()
+                self.active_income_parent_id = None
+                self.oci_group = None
         if self.statement_type == "cash_flow_statement":
+            for caption, parent in (("经营活动", 81), ("投资活动", 82), ("筹资活动", 83)):
+                if re.search(caption + r"(?:产生|使用)的现金流量", normalized_label_name):
+                    self.sections.observe(parent)
+                    self.financing_instrument = None
             if re.search(r"投资活动(?:产生|使用)的现金流量", normalized_label_name):
                 self.in_investing_cash_flow_section = True
                 self.in_financing_cash_flow_section = False
@@ -96,25 +164,25 @@ class StatementItemResolver:
 
     def resolve_item_id(self, normalized_label_name):
         chart = self.chart
+        self.observe_sections(normalized_label_name)
+        self.last_ambiguity = None
         item = (None if normalized_label_name.endswith(("产生的现金流量", "使用的现金流量"))
                 else self.find(normalized_label_name))
         item_id = self._match_item_id(normalized_label_name, item)
+        candidates = chart.get_candidates(normalized_label_name, self.statement_type)
+        if len(candidates) > 1 and item_id is None:
+            self.last_ambiguity = ambiguity_message(normalized_label_name, candidates, {
+                "sections": self.sections.stack, "presentation": self.presentation,
+                "oci": self.oci_group,
+            })
         if self.statement_type == "income_statement":
-            if normalized_label_name == "资产减值损失" and self.in_operating_costs:
+            source_override = normalized_label_name in SOURCE_INCOME_ROWS.get(self.pdf_hash, {})
+            if (not source_override and item_id is not None
+                    and normalized_label_name == "资产减值损失" and self.in_operating_costs):
                 item_id = ASSET_IMPAIRMENT_LOSS_ID
-            if normalized_label_name in ("利息收入", "息收入") and item_id is None:
-                chart_item = chart.items.get(normalized_label_name) or chart.items.get("利息收入")
-                if chart_item is not None:
-                    item_id = chart_item.item_id
-                else:
-                    item_id = INTEREST_INCOME_ID if self.finance_details else 4103
-            elif normalized_label_name.lstrip("－-–—−") == "其他" and self.oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
+            if normalized_label_name.lstrip("－-–—−") == "其他" and self.oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
                                                     OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
                 item_id = _dynamic_other_item(chart, self.oci_group)
-            if item_id in (FINANCE_INCOME_ID, FINANCE_INCOME_DETAIL_ID, INTEREST_INCOME_ID):
-                self.finance_details = True
-            elif item_id is not None:
-                self.finance_details = False
             normalized_oci_heading = normalize_statement_label(normalized_label_name)
             if "不能重分类进损益的其他综合收益" in normalized_oci_heading:
                 # Some OCR/manual tables join an OCI subsection heading to
@@ -132,6 +200,11 @@ class StatementItemResolver:
             self.in_operating_costs = item_id is not None and (
                 item_id == OPERATING_COST_ID or str(item_id).startswith(str(OPERATING_COST_ID))
             )
+            self._update_income_section(item_id, normalized_label_name)
+        elif item_id is not None:
+            self.sections.observe(item_id, can_open=len(candidates) <= 1)
+            if len(candidates) <= 1:
+                self.financing_instrument = "debt" if item_id == 830104 else None
         return item_id
 
     def _match_item_id(self, label, item):
@@ -195,4 +268,6 @@ class StatementItemResolver:
             # This disclosure is included in 830101 in some reports, rather
             # than being separate bond proceeds (830104).
             item_id = None
-        return item_id
+        overrides = (SOURCE_INCOME_ROWS if self.statement_type == "income_statement"
+                     else SOURCE_CASH_FLOW_ROWS).get(self.pdf_hash, {})
+        return overrides.get(label, item_id)
