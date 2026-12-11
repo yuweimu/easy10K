@@ -80,18 +80,20 @@ class LineItemChartItemNamesTests(unittest.TestCase):
             with self.subTest(chart=relative):
                 path = root / relative
                 for line in path.read_text(encoding="utf-8").splitlines():
-                    if line.strip() and not line.lstrip().startswith("#"):
-                        self.assertEqual(len(line.split("|")), 2)
+                    content = line.partition("#")[0]
+                    if content.strip():
+                        self.assertEqual(len(content.split("|")), 2)
                 chart = LineItemChart(path)
                 self.assertEqual(chart._items_by_id[11].name, "资产")
                 self.assertFalse(hasattr(chart._items_by_id[11], "english_name"))
 
     def test_comments_are_skipped_without_ending_chart_loading(self):
         path = Path(self.temp_dir.name, "comments.txt")
-        path.write_text("# 资产类\n11|资产\n\t\t# 借款类\n830120|取得借款收到的现金\n"
+        path.write_text("# 资产类\n11|资产\n\t\t# 借款类\n830120|取得借款收到的现金 # 来源 | 备注\n"
                         "  #830125|注释中的项目\n830125|发行债券收到的现金\n", encoding="utf-8")
         chart = LineItemChart(path)
         self.assertEqual(set(chart._items_by_id), {11, 830120, 830125})
+        self.assertEqual(chart.get_item_id("取得借款收到的现金"), 830120)
         self.assertEqual(chart.get_item_id("发行债券收到的现金"), 830125)
         self.assertNotIn("注释中的项目", chart.items)
 

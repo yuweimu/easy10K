@@ -51,10 +51,10 @@ class LineItemChart:
 
         with source_path.open(encoding="utf-8") as source:
             for line_number, raw_line in enumerate(source, start=1):
-                if not raw_line.strip() or raw_line.lstrip().startswith("#"):
+                content = raw_line.partition("#")[0].rstrip()
+                if not content.strip():
                     continue
 
-                content = raw_line.rstrip("\r\n")
                 fields = content.split("|")
                 if len(fields) != 2:
                     raise ValueError(

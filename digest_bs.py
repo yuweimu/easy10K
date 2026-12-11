@@ -358,15 +358,17 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
                             absolute_tolerance, relative_tolerance):
         return accounting_equations(state, result, row, absolute_tolerance, relative_tolerance)
 
-    def format_equation_check(self, equation, check, values):
+    def format_equation_check(self, equation, check, values, chart):
         """Retain the balance-sheet check schema and missing-identity treatment."""
+        item = chart._items_by_id.get(equation.target)
+        item_label = f"{equation.target}({item.name})" if item else str(equation.target)
         if equation.name == "parent_sum":
             check["children"] = sorted(check["children"])
             check.pop("coefficients")
             check.pop("missing_item_ids")
             if not check["passed"]:
                 return (
-                    f"Item {equation.target}: {check['amount']} differs from immediate children sum {check['children_sum']}"
+                    f"Item {item_label}: {check['amount']} differs from immediate children sum {check['children_sum']}"
                 )
         elif check["missing_item_ids"]:
             # Missing identity operands remain a failed check, not an extra issue.
@@ -379,7 +381,7 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
             check.update(children_sum=None, difference=None, tolerance=None)
         elif not check["passed"]:
             return (
-                f"Item {ASSETS_ID} (balance_sheet_equation): {check['amount']} "
+                f"Item {item_label} (balance_sheet_equation): {check['amount']} "
                 f"differs from liabilities plus equity {check['children_sum']}"
             )
 

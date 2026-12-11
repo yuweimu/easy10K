@@ -101,11 +101,13 @@ class EquationCheckingPolicy:
         """Return equations in validation order; generators retain lazy side effects."""
         return equations
 
-    def format_equation_check(self, equation, check, values):
+    def format_equation_check(self, equation, check, values, chart):
         """Customize the check representation and return an issue, if applicable."""
         if not check["passed"]:
+            item = chart._items_by_id.get(equation.target)
+            item_label = f"{equation.target}({item.name})" if item else str(equation.target)
             return (
-                f"Item {equation.target} ({equation.name}): {check['amount']} differs from {check['children_sum']}"
+                f"Item {item_label} ({equation.name}): {check['amount']} differs from {check['children_sum']}"
                 + (f"; missing {check['missing_item_ids']}" if check["missing_item_ids"] else "")
             )
 
@@ -121,7 +123,7 @@ class EquationCheckingPolicy:
                 equation, values, absolute_tolerance, relative_tolerance,
                 preserve_zero_scale=self.preserve_zero_scale,
             )
-            issue = self.format_equation_check(equation, check, values)
+            issue = self.format_equation_check(equation, check, values, chart)
             result["checks"].append(check)
             if check["children_sum"] is not None:
                 print_equation_check(row["pdf_hash"], check, state, chart=chart,

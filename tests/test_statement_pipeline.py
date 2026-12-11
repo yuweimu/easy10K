@@ -129,7 +129,26 @@ class SharedStatementPipelineTests(unittest.TestCase):
             )
         self.assertFalse(result["checks"][0]["passed"])
         self.assertEqual(result["checks"][0]["children_sum"], "102")
-        self.assertEqual(result["issues"], ["Item 87 (closing_cash): 103 differs from 102"])
+        self.assertEqual(result["issues"], [
+            "Item 87(期末现金及现金等价物余额) (closing_cash): 103 differs from 102",
+        ])
+
+    def test_balance_sheet_subtotal_issues_include_chinese_item_name(self):
+        state = ParsedStatement(amounts={
+            1101: Decimal("120621320"), 110101: Decimal("119886137"),
+        })
+        state.labels = {item_id: self.chart._items_by_id[item_id].name for item_id in state.amounts}
+        result = {"issues": [], "checks": []}
+        with redirect_stdout(io.StringIO()):
+            check_parent_totals(
+                result, {"pdf_hash": "test"}, self.chart, state, None,
+                Decimal("0.00001"), Decimal("0.00001"),
+                policy=digest_bs.BalanceSheetDigestionPolicy(),
+            )
+        self.assertIn(
+            "Item 1101(流动资产): 120621320 differs from immediate children sum 119886137",
+            result["issues"],
+        )
 
     def test_required_items_distinguish_blank_numeric_values_from_valid_zeros(self):
         state = ParsedStatement(amounts={1: None, 2: Decimal("0")})
