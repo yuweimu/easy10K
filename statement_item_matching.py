@@ -1,7 +1,6 @@
 """Shared chart lookup with explicit statement and report context."""
 
 import re
-from line_item_chart import CASH_RECEIPT_PATTERNS
 from statement_parsing import normalize_statement_label
 from item_ids import (
     FINANCE_INCOME_ID,
@@ -28,7 +27,8 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
         return chart._items_by_id.get(source_rows[normalized_label]), False, None
     matching_label = re.sub(r"\(损失\)[/／]转回$", "损失", normalized_label)
     if statement_type == "income_statement" and matching_label in {"投资收益", "投资损失"}:
-        item = chart._items_by_id.get(INVESTMENT_INCOME_ID) or chart.get(matching_label)
+        item = chart._items_by_id.get(INVESTMENT_INCOME_ID) or chart.get(
+            matching_label, statement_type=statement_type)
         return item, False, 1.0
     if (statement_type == "income_statement"
             and matching_label.startswith("财务费用(收益以")
@@ -49,15 +49,8 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
         }.get(oci_group)
         if item_id is not None:
             return chart._items_by_id.get(item_id), False, None
-    if statement_type == "cash_flow_statement":
-        for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
-            if pattern.fullmatch(matching_label):
-                item = chart._items_by_id.get(item_id)
-                if item is not None:
-                    return item, False, 1.0
-
     if statement_type == "balance_sheet":
-        item = chart.get(label)
+        item = chart.get(label, statement_type=statement_type)
         if label == "贷款" and pdf_hash in {
             "a46ca96e6e0d9da29bb63307a1d502bc",
             "de6c601a996aa46079fb9deb8596c572",
@@ -73,7 +66,8 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
             item = chart._items_by_id.get(110217)
         return item, False, 1.0 if item is not None else None
 
-    names = names or chart.items
+    if names is None:
+        names = chart.item_names(statement_type) if statement_type else chart.items
     eligible_names = [(name, item) for name, item in names.items()
                       if (item.item_id != NONRECLASSIFIABLE_OCI_TAX_EFFECT_ID
                           or oci_group == OTHER_COMPREHENSIVE_GROUP_CURRENT_ID)

@@ -74,6 +74,52 @@ class LineItemChartItemNamesTests(unittest.TestCase):
     def test_unknown_statement_has_no_names(self):
         self.assertEqual(self.chart.item_names("unknown"), {})
 
+    def test_prefixes_and_unlisted_receipt_wording_are_not_automatic_matches(self):
+        path = Path(self.temp_dir.name, "strict.txt")
+        path.write_text("810129|存放中央银行款项净减少额\n"
+                        "830104|取得借款收到的现金\n", encoding="utf-8")
+        chart = LineItemChart(path)
+        self.assertIsNone(chart.get("存放中央银行款项"))
+        self.assertIsNone(chart.get("发行某种新证券收到的现金"))
+        self.assertIsNone(chart.get("发行某种新证券收到的现金", statement_type="cash_flow_statement"))
+        self.assertIsNone(chart.get("存放中央银行款项净减少额", statement_type="balance_sheet"))
+        self.assertEqual(chart.get("存放中央银行款项净减少额",
+                                   statement_type="cash_flow_statement").item_id, 810129)
+        from statement_item_matching import _find_statement_item
+        self.assertIsNone(_find_statement_item("发行某种新证券收到的现金", chart,
+                                               "cash_flow_statement")[0])
+        self.assertIsNone(_find_statement_item("存放中央银行款项净减少额", chart,
+                                               "balance_sheet")[0])
+
+    def test_family_filtering_precedes_exact_caption_selection(self):
+        path = Path(self.temp_dir.name, "families.txt")
+        path.write_text("110103|同名项目\n810129|同名项目\n"
+                        "4103|利息收入\n422503|利息收入\n", encoding="utf-8")
+        chart = LineItemChart(path)
+        self.assertIsNone(chart.get("同名项目"))
+        self.assertEqual(chart.get("同名项目", statement_type="balance_sheet").item_id, 110103)
+        self.assertEqual(chart.get("同名项目", statement_type="cash_flow_statement").item_id, 810129)
+        self.assertIsNone(chart.get("利息收入", statement_type="income_statement"))
+        self.assertIsNone(chart.get("同名项目", statement_type="income_statement"))
+
+    def test_explicit_aliases_and_normalized_captions_still_match(self):
+        self.assertEqual(self.chart.get("现金", statement_type="balance_sheet").item_id, 110101)
+        self.assertEqual(self.chart.get("（一）货币资金", statement_type="balance_sheet").item_id, 110101)
+        self.assertIsNone(self.chart.get("其中:营业收入", statement_type="income_statement"))
+        self.assertEqual(self.chart.get("经营活动产生的现金流量",
+                                       statement_type="cash_flow_statement").item_id, 81)
+        self.assertEqual(self.chart.get("负债和股东权益总计", statement_type="balance_sheet").item_id, 0)
+
+    def test_central_bank_asset_and_cash_movement_are_distinct(self):
+        chart = LineItemChart()
+        deposit = chart.get("存放中央银行款项", statement_type="balance_sheet")
+        movement = chart.get("存放中央银行款项净减少额", statement_type="cash_flow_statement")
+        self.assertIsNotNone(deposit)
+        self.assertIsNotNone(movement)
+        self.assertTrue(str(deposit.item_id).startswith("1101"))
+        self.assertTrue(str(movement.item_id).startswith("81"))
+        self.assertNotEqual(deposit.item_id, movement.item_id)
+
     def test_all_three_charts_use_two_columns_and_chinese_names(self):
         root = Path(__file__).resolve().parents[1]
         for relative in ("line-item-chart.txt", "item-charts/banking.txt", "item-charts/insurance.txt"):

@@ -92,7 +92,7 @@ class LineItemChart:
                     self.item_ids[name] = item_id
                     continue
                 if item_id == 0:
-                    # Resolve ignored labels and their truncated prefixes to ID 0.
+                    # Resolve explicitly ignored labels to ID 0.
                     self.items[name] = LineItem(name, item_id)
                     self.item_ids[name] = item_id
                 elif item_id > 0:
@@ -123,22 +123,29 @@ class LineItemChart:
         return tuple(self._items_by_id[item_id]
                      for item_id in self._candidate_indexes[statement].get(normalized, ()))
 
-    def get(self, name: str) -> LineItem | None:
-        """Match receipt wording rules, exact names, then truncated prefixes."""
-        for item_id, pattern in CASH_RECEIPT_PATTERNS.items():
-            if pattern.fullmatch(name):
-                item = self._items_by_id.get(item_id)
-                if item is not None:
-                    return item
-        item = self.items.get(name)
-        if item is None:
+    def get(self, name: str, *, statement_type: str | None = None) -> LineItem | None:
+        """Return a unique exact normalized match; never guess from a prefix.
+
+        Statement-aware callers must supply their family. Duplicate captions
+        are left to the context resolver instead of choosing by file order.
+        """
+        if statement_type is not None:
+            candidates = self.get_candidates(name, statement_type)
+            if candidates:
+                return candidates[0] if len(candidates) == 1 else None
+            if statement_type != "balance_sheet":
+                return None
+        else:
             normalized_name = clean_cell_text(name)
-            item = next((item for full_name, item in self.items.items()
-                         if clean_cell_text(full_name) == normalized_name), None)
-        if item is not None or len(name) < 8:
-            return item
-        return next((item for full_name, item in self.items.items()
-                     if clean_cell_text(full_name).startswith(normalized_name)), None)
+            ids = {item_id for alias, item_ids in self._alias_item_ids.items()
+                   if clean_cell_text(alias) == normalized_name for item_id in item_ids}
+            if ids:
+                return self._items_by_id[next(iter(ids))] if len(ids) == 1 else None
+
+        # ID-0 rows are explicit chart instructions, not financial candidates.
+        normalized_name = clean_cell_text(name)
+        return next((item for alias, item in self.items.items()
+                     if item.item_id == 0 and clean_cell_text(alias) == normalized_name), None)
 
     def __getitem__(self, name: str) -> LineItem:
         item = self.get(name)

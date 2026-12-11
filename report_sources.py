@@ -131,7 +131,7 @@ def locate_source(record, item_id, path, cache_dir):
             continue
         label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", cells[0]))
         label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label).rstrip("：:")
-        item = chart.get(label)
+        item = chart.get(label, statement_type=statement)
         if item is None or item.item_id != item_id:
             continue
         for cell in cells[1:]:
