@@ -24,7 +24,7 @@ class IncomeCashFlowParsingPolicy:
         self.statement_type = statement_type
         self.pdf_hash = pdf_hash
         self.resolver = StatementItemResolver(chart, statement_type, pdf_hash=pdf_hash, stock_code=stock_code)
-        self.accumulator = StatementAccumulator(state, statement_type, pdf_hash=pdf_hash)
+        self.accumulator = StatementAccumulator(state, statement_type, pdf_hash=pdf_hash, chart=chart)
         self.previous_label = self.previous_full_name = ""
 
     def rows(self, markdown, reporting_date): # TODO: 为何需要reporting_date参数？

@@ -253,3 +253,24 @@ class SharedStatementPipelineTests(unittest.TestCase):
         state = parse_statement(markdown, self.chart, "balance_sheet")
         self.assertEqual(state.amounts[110107], Decimal("100"))
         self.assertEqual(state.issues, [])
+
+    def test_duplicate_amount_issues_include_the_chart_item_name(self):
+        for statement, item_id, rows in (
+                ("balance_sheet", 11, (
+                    "| 资产总计 | 2312908859.91 | |",
+                    "| 资产总计 | 402102001.51 | |",
+                )),
+                ("income_statement", 422503, (
+                    "| 财务费用 | 1 | |",
+                    "| 利息收入 | 2312908859.91 | |",
+                    "| 利息收入 | 402102001.51 | |",
+                ))):
+            with self.subTest(statement=statement):
+                state = parse_statement(
+                    "\n".join(("| 项目 | 本期 | 上期 |", *rows)), self.chart, statement,
+                )
+                item_name = self.chart._items_by_id[item_id].name
+                self.assertEqual(state.issues, [
+                    f"Conflicting amounts for item {item_id}({item_name}): 2312908859.91 and 402102001.51",
+                ])
+                self.assertEqual(state.amounts[item_id], Decimal("2312908859.91"))

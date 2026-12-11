@@ -12,7 +12,7 @@ from statement_report_rules import SOURCE_CASH_FLOW_ROWS, SOURCE_INCOME_SIGNS
 
 def _resolve_duplicate_item(
         item_id, amount, label, raw, state, cash_receipt_labels,
-        pdf_hash, statement, in_financing_cash_flow_section):
+        pdf_hash, statement, in_financing_cash_flow_section, item_name):
     """Resolve repeated mapped rows and report-specific amount conflicts."""
     if item_id not in state.amounts or state.amounts[item_id] is None:
         return False
@@ -234,24 +234,27 @@ def _resolve_duplicate_item(
             state.labels[item_id] = f"{state.labels[item_id]}、{label}"
             state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
             return True
-        state.issues.append(f"Conflicting amounts for item {item_id}: {state.amounts[item_id]} and {amount}")
+        state.issues.append(f"Conflicting amounts for item {item_id}({item_name}): {state.amounts[item_id]} and {amount}")
     return True
 
 
 class StatementAccumulator:
     """Store statement rows, applying duplicate, aggregation, and sign policies."""
 
-    def __init__(self, state, statement_type, *, pdf_hash=None):
+    def __init__(self, state, statement_type, *, pdf_hash=None, chart=None):
         self.state = state
         self.statement_type = statement_type
         self.pdf_hash = pdf_hash
+        self.chart = chart
         self.cash_receipt_labels = {item_id: set() for item_id in CASH_RECEIPT_PATTERNS}
 
     def add(self, item_id, amount, label, raw, *, in_financing_cash_flow_section=False):
         """Return whether a new row was stored rather than handled as a duplicate."""
+        item = self.chart._items_by_id.get(item_id) if self.chart is not None else None
+        item_name = item.name if item is not None else label
         if _resolve_duplicate_item(
                 item_id, amount, label, raw, self.state, self.cash_receipt_labels,
-                self.pdf_hash, self.statement_type, in_financing_cash_flow_section):
+                self.pdf_hash, self.statement_type, in_financing_cash_flow_section, item_name):
             return False
         self.state.amounts[item_id], self.state.labels[item_id] = amount, label
         self.state.original_names[item_id] = raw
@@ -304,7 +307,8 @@ class BalanceSheetAccumulator:
                     return False
             if (amount is not None
                     and abs(previous - amount) >= BALANCE_SHEET_DUPLICATE_AMOUNT_TOLERANCE):
-                self.state.issues.append(f"Conflicting amounts for item {item_id}: {previous} and {amount}")
+                item_name = self.chart._items_by_id[item_id].name
+                self.state.issues.append(f"Conflicting amounts for item {item_id}({item_name}): {previous} and {amount}")
             return False
         self.state.amounts[item_id] = amount
         self.state.labels[item_id] = self.chart._items_by_id[item_id].name
