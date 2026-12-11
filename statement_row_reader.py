@@ -233,8 +233,8 @@ def read_statement_rows(markdown, resolver, issues, reporting_date=None):
         if (statement_type == "cash_flow_statement"
                 and normalized_label_name.endswith(("产生的现金流量", "使用的现金流量"))
                 and not any(clean_cell_text(cell) for cell in cells[1:])):
-            # Section headings can be prefixes of a chart subtotal alias;
-            # never carry them forward into the first detail row.
+            # Normalization makes headings and net subtotals share a label.
+            # Skip only empty headings; populated rows must reach item lookup.
             continue
         if (not any(normalize_statement_label(name) == normalized_label_name for name in item_chart_names)
                 and _continues_after_project_header(lines, index, normalized_label_name, item_chart_names)):

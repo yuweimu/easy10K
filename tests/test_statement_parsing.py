@@ -4,6 +4,15 @@ from statement_parsing import normalize_statement_label
 
 
 class NormalizeStatementLabelTests(unittest.TestCase):
+    def test_basic(self):
+        cases = (
+            ("筹资活动产生的现金流量净额", "筹资活动产生的现金流量"),
+        )
+        for source, expected in cases:
+            with self.subTest(source=source):
+                self.assertEqual(normalize_statement_label(source), expected)
+
+
     def test_common_statement_labels(self):
         cases = (
             ("", ""),
@@ -35,7 +44,7 @@ class NormalizeStatementLabelTests(unittest.TestCase):
         cases = (
             ("处置子公司及其他经营单位减少的现金净额", "处置子公司减少的现金"),
             ("处置子公司所支付的现金", "处置子公司支付的现金"),
-            ("筹资活动(所用)/产生的现金流量净额", "筹资活动产生的现金流量")
+            ("筹资活动(所用)/产生的现金流量净额", "筹资活动产生的现金流量"),
         )
         for source, expected in cases:
             with self.subTest(source=source):

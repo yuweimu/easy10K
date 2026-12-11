@@ -18,6 +18,21 @@ class SharedStatementPipelineTests(unittest.TestCase):
     def setUp(self):
         self.chart = LineItemChart()
 
+    def test_cash_flow_net_subtotals_are_not_mistaken_for_empty_headings(self):
+        for activity, item_id, amount in (("经营", 81, "100"), ("投资", 82, "-20"),
+                                          ("筹资", 83, "0")):
+            with self.subTest(activity=activity):
+                header = "| 项目 | 本期 | 上期 |\n"
+                heading = f"| {activity}活动产生的现金流量 | | |\n"
+                empty = parse_statement(header + heading, self.chart, "cash_flow_statement")
+                self.assertEqual(empty.amounts, {})
+                self.assertEqual(empty.issues, [])
+                subtotal = f"| {activity}活动产生的现金流量净额 | {amount} | |"
+                state = parse_statement(header + heading + subtotal, self.chart, "cash_flow_statement")
+                self.assertEqual(state.amounts, {item_id: Decimal(amount)})
+                self.assertEqual(state.unmapped_rows, [])
+                self.assertEqual(state.issues, [])
+
     def test_statement_families_share_defaults_and_honor_explicit_tolerances(self):
         markdown = "单位：元\n| 项目 | 本期 | 上期 |\n| --- | --- | --- |"
         for module, statement in (

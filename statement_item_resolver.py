@@ -166,8 +166,7 @@ class StatementItemResolver:
         chart = self.chart
         self.observe_sections(normalized_label_name)
         self.last_ambiguity = None
-        item = (None if normalized_label_name.endswith(("产生的现金流量", "使用的现金流量"))
-                else self.find(normalized_label_name))
+        item = self.find(normalized_label_name)
         item_id = self._match_item_id(normalized_label_name, item)
         candidates = chart.get_candidates(normalized_label_name, self.statement_type)
         if len(candidates) > 1 and item_id is None:
