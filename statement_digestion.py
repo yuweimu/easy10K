@@ -149,7 +149,7 @@ def run_cli(statement_type, check_report, argv=None):
         options = {"pdf_hash": args.pdf_hash, "retry": args.retry}
         if args.stock_code:
             options["stock_code"] = args.stock_code
-        return storage.get_statement_reports(statement_type, **options)
+        return storage.get_statement_markdown(statement_type, **options)
 
     def save_row(storage, row, result, args, retry_failure=False):
         options = {"allow_any_stage": True} if args.pdf_hash or (args.retry and not retry_failure) else {}

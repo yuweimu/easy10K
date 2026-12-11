@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from digest_bs import REQUIRED_IDS, check_report, main, parse_amount
+from digest_bs import REQUIRED_IDS, check_report, main, parse_cell_amount
 from line_item_chart import LineItemChart
 
 
@@ -450,12 +450,12 @@ class DigestLineItemsTests(unittest.TestCase):
                                ("（123.45）", "-123.45"),
                                ("−12.50", "-12.50"), ("**0.00**", "0.00"),
                                ("/", "0"), ("-", "0"), (" / ", "0")):
-            self.assertEqual(parse_amount(text), Decimal(expected))
+            self.assertEqual(parse_cell_amount(text), Decimal(expected))
         for value in ("", "—", "--"):
-            self.assertIsNone(parse_amount(value))
+            self.assertIsNone(parse_cell_amount(value))
         for value in ("NaN", "Infinity", "abc", "1,2", "1,234<sup>note</sup>"):
             with self.assertRaises(ValueError):
-                parse_amount(value)
+                parse_cell_amount(value)
 
     def test_slash_and_hyphen_are_zero_in_report_checks(self):
         for marker in ("/", "-"):

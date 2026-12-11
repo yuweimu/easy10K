@@ -61,12 +61,16 @@ def table_width_issues(rows: list[list[str]]) -> list[tuple[int, int, int]]:
 NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 
 def clean_cell_text(text: str) -> str:
+    """Remove cell formatting and normalize punctuation and trailing formula markers."""
     text = re.sub(r"<br\s*/?>", "", text, flags=re.I)
     return (re.sub(r"\s+", "", text).replace("*", "").replace("，", ",")
-            .replace("−", "-").replace("－", "-"))
+            .replace("−", "-").replace("－", "-").replace("–", "-").replace("—", "-")
+            .replace("（", "(").replace("）", ")")
+            .replace("／", "/").replace("╱", "/")
+            .replace("：", ":").rstrip("=＝"))
 
 
-def parse_amount(text: str) -> Decimal | None:
+def parse_cell_amount(text: str) -> Decimal | None:
     value = clean_cell_text(text)
     value = re.sub(r"(?:<sup>\d+</sup>)+$", "", value, flags=re.I)
     # OCR occasionally drops one or more thousands separators inside a
@@ -89,11 +93,9 @@ def parse_amount(text: str) -> Decimal | None:
     if malformed_grouped_decimal:
         integer, extra_group, cents = malformed_grouped_decimal.groups()
         value = f"{integer},{extra_group}.{cents}"
-    if value in ("/", "-", "不适用", "不适用。"):
-        return Decimal(0)
-    if value in ("", "--", "—", "——", "–", "－－"):
+    if value in ("", "-", "--", "/", "不适用", "不适用。"):
         return None
-    if value.startswith(("(", "（")) and value.endswith((")", "）")):
+    if value.startswith("(") and value.endswith(")"):
         value = "-" + value[1:-1]
     if not NUMBER.fullmatch(value):
         raise ValueError(f"Invalid amount: {text!r}")
@@ -130,39 +132,36 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     need the harmonization below so captions such as ``其中：营业收入`` or
     ``取得子公司…所支付的现金`` reach their chart items.
     """
-    label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
+    label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text))
     label = re.sub(r"^[☆★]+", "", label)
-    label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
+    label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|\([一二三四五六七八九十\d]+\))", "", label)
     if balance_sheet:
-        # Chart items spell separators full-width, and a balance sheet may keep
-        # a spreadsheet formula's trailing ``=``/``＝``, but its trailing colon
-        # marks a section heading, so that colon has to survive.
-        return label.replace(":", "：").rstrip("=＝")
+        # Preserve disclosure prefixes and the trailing colon marking a section heading.
+        return label
     # OCR often confuses the uncommon character 臵 with 置 in 处置; balance
     # sheets never report 处置, so this repair belongs to the statement rules.
     label = label.replace("处臵", "处置")
     # Some PDF table extractors retain the punctuation from a numbered row
     # while dropping its numeral (for example ``.持续经营净利润``).
     label = re.sub(r"^[=.．、]+", "", label)
-    label = re.sub(r"^(?:其中|加|减)[：:]", "", label)
-    label = re.sub(r"（减少）", "", label)
-    label = re.sub(r"（[^）]*(?:净亏损|亏损总额|亏损|损失)[^）]*）$", "", label)
-    label = re.sub(r"（[^）]*(?:净亏损|亏损总额|亏损|损失)[^）]*$", "", label)
-    label = re.sub(r"[/／]?[（(](?:亏|损)$", "", label)
-    label = re.sub(r"[/／]+$", "", label)
-    label = re.sub(r"[/／]+(?=额)", "", label)
-    label = re.sub(r"（损失）[/／]收益$", "收益", label)
-    label = re.sub(r"（支出以负号列示）$", "", label)
-    label = re.sub(r"（(?:人民币)?元(?:[/／╱]股)?）", "", label)
-    label = re.sub(r"(现金流入小计|现金流出小计).*$", r"\1", label)
+    label = re.sub(r"^(?:其中|加|减):", "", label)
+    label = label.replace("(减少)", "")
+    label = re.sub(r"\([^)]*(?:亏损|损失)[^)]*\)?$", "", label)
+    label = re.sub(r"/?\([亏损]$", "", label)
+    label = label.rstrip("/")
+    label = re.sub(r"/+(?=额)", "", label)
+    label = re.sub(r"\(损失\)/收益$", "收益", label)
+    label = label.removesuffix("(支出以负号列示)")
+    label = re.sub(r"\((?:人民币)?元(?:/股)?\)", "", label)
+    label = re.sub(r"(现金流[入出]小计).*$", r"\1", label)
     label = (label.replace("其它", "其他").replace("国定资产", "固定资产")
              .replace("设定收益计划", "设定受益计划")
              .replace("其他综合亏损", "其他综合收益的税后净额")
-             .replace("其他综合（亏损）/收益", "其他综合收益")
-             .replace("其他综合（亏损）／收益", "其他综合收益"))
+             .replace("其他综合(亏损)/收益", "其他综合收益"))
     label = re.sub(r"归属于母公司股东的其他综合收益(?:的税后净额)?",
                    "归属母公司所有者的其他综合收益的税后净额", label)
     synonyms = {
+        "及": ["以及"],
         "其他": ["其它", "其他的", "其它的"],
         "支付的": ["所支付的", "而支付的"],
         "收到的": ["所收到的", "而收回的", "而收到的"],
@@ -174,5 +173,5 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
         for variant in variants:
             label = label.replace(variant, canonical)
 
-    return label.rstrip("：:")
+    return label.rstrip(":")
 

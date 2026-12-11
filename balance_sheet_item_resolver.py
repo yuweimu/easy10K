@@ -2,6 +2,7 @@
 
 
 from statement_item_matching import _find_statement_item
+from statement_parsing import clean_cell_text
 
 
 class BalanceSheetItemResolver:
@@ -9,9 +10,9 @@ class BalanceSheetItemResolver:
 
     _EQUITY_DETAIL_IDS = {
         "优先股": 31100201,
-        "其中：优先股": 31100201,
+        "其中:优先股": 31100201,
         "永续债": 31100202,
-        "其中：永续债": 31100202,
+        "其中:永续债": 31100202,
     }
     _EQUITY_DETAIL_LABELS = frozenset(_EQUITY_DETAIL_IDS)
 
@@ -41,6 +42,7 @@ class BalanceSheetItemResolver:
 
     def resolve(self, label):
         """Return the contextually correct item and update row-sequence state."""
+        label = clean_cell_text(label)
         item, _, _ = _find_statement_item(
             label, self.item_chart, "balance_sheet", pdf_hash=self.pdf_hash,
             asset_section=self.asset_section,

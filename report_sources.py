@@ -13,7 +13,7 @@ import tempfile
 
 import pymupdf
 
-from statement_parsing import clean_cell_text, parse_amount
+from statement_parsing import clean_cell_text, parse_cell_amount
 from statement_metadata import UNITS
 from digest_cli import is_banking_company, is_insurance_company
 from line_item_chart import LineItemChart
@@ -129,14 +129,14 @@ def locate_source(record, item_id, path, cache_dir):
             cells = cells[1:]
         if not cells:
             continue
-        label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", cells[0])).replace("(", "（").replace(")", "）")
+        label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", cells[0]))
         label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label).rstrip("：:")
         item = chart.get(label)
         if item is None or item.item_id != item_id:
             continue
         for cell in cells[1:]:
             try:
-                amount = parse_amount(cell)
+                amount = parse_cell_amount(cell)
             except ValueError:
                 continue
             if amount == target:

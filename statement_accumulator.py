@@ -18,8 +18,8 @@ def _resolve_duplicate_item(
         return False
     if (pdf_hash == "0d01e862ae857acbc9cbb38217e9f07e"
             and item_id == 57010399
-            and label in {"影子会计调整（将重分类进损益）", "其他"}
-            and all(previous in {"影子会计调整（将重分类进损益）", "其他"}
+            and label in {"影子会计调整(将重分类进损益)", "其他"}
+            and all(previous in {"影子会计调整(将重分类进损益)", "其他"}
                     for previous in state.labels.get(item_id, "").split("、"))):
         state.amounts[item_id] += amount
         state.labels[item_id] = f"{state.labels[item_id]}、{label}"

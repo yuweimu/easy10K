@@ -11,6 +11,7 @@ from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
 from statement_models import Equation, ParsedStatement
 from statement_validation import check_parent_totals, check_required_items
+from statement_parsing import clean_cell_text, normalize_statement_label, parse_cell_amount
 
 
 class SharedStatementPipelineTests(unittest.TestCase):
@@ -52,6 +53,37 @@ class SharedStatementPipelineTests(unittest.TestCase):
         self.assertIsNone(fresh.liability_section)
         fresh.update_sections("流动负债")
         self.assertEqual(fresh.resolve("预计负债").item_id, 210146)
+
+    def test_ascii_colon_normalization_preserves_disclosure_matching(self):
+        self.assertEqual(clean_cell_text("其中：优先股"), "其中:优先股")
+        markdown = "\n".join((
+            "| 项目 | 期末 | 期初 |",
+            "| 其他权益工具 | 10 | |",
+            "| 其中：优先股 | 3 | |",
+            "| 其中:永续债 | 7 | |",
+            "| 其中：存放财务公司款项 | 5 | |",
+        ))
+        state = parse_statement(markdown, self.chart, "balance_sheet")
+        self.assertEqual(state.amounts[31100201], Decimal("3"))
+        self.assertEqual(state.amounts[31100202], Decimal("7"))
+        self.assertEqual(state.unmapped_rows, [])
+        self.assertEqual(state.issues, [])
+        self.assertEqual(self.chart.get("其中:存放财务公司款项").item_id, 0)
+
+    def test_ascii_parentheses_preserve_amounts_units_and_chart_matching(self):
+        self.assertEqual(clean_cell_text("项目（说明）"), "项目(说明)")
+        self.assertEqual(clean_cell_text("项目(说明)"), "项目(说明)")
+        self.assertEqual(parse_cell_amount("（1,234.50）"), Decimal("-1234.50"))
+        self.assertEqual(parse_cell_amount("(1,234.50)"), Decimal("-1234.50"))
+        self.assertEqual(normalize_statement_label("基本每股收益（元/股）"), "基本每股收益")
+        for label in ("负债和所有者权益（或股东权益）总计", "负债和所有者权益(或股东权益)总计"):
+            self.assertEqual(self.chart.get(label).item_id, 0)
+
+    def test_slash_variants_normalize_to_ascii(self):
+        for slash in ("/", "／", "╱"):
+            with self.subTest(slash=slash):
+                self.assertEqual(clean_cell_text(f"元{slash}股"), "元/股")
+                self.assertIsNone(parse_cell_amount(slash))
 
     def test_parent_totals_default_policy_records_signed_equation_failures(self):
         state = ParsedStatement(amounts={

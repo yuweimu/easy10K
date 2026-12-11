@@ -423,15 +423,15 @@ class LineItemStorage:
                 + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 
-    def get_statement_reports(self, statement: str, *, pdf_hash: str | None = None,
+    def get_statement_markdown(self, statement_type: str, *, pdf_hash: str | None = None,
                               retry: bool = False, stock_code: str | None = None) -> list[dict]:
         """Read queued statements, retrying only the matching error stage when requested."""
-        if statement not in STATEMENT_DIGESTION:
+        if statement_type not in STATEMENT_DIGESTION:
             raise ValueError("Unsupported statement")
-        fields = ("pdf_hash", statement, "stock_code", "reporting_date", "pdf_creation_date")
-        if statement != "balance_sheet":
+        fields = ("pdf_hash", statement_type, "stock_code", "reporting_date", "pdf_creation_date")
+        if statement_type != "balance_sheet":
             fields += ("fallback_balance_sheet",)
-        stage = STATEMENT_DIGESTION[statement][2] if retry else STATEMENT_DIGESTION[statement][0]
+        stage = STATEMENT_DIGESTION[statement_type][2] if retry else STATEMENT_DIGESTION[statement_type][0]
         conditions = ["pdf_hash = %s" if pdf_hash is not None else "digestion_stage = %s"]
         parameters = [pdf_hash if pdf_hash is not None else stage]
         if stock_code:
@@ -439,10 +439,10 @@ class LineItemStorage:
             parameters.append(stock_code)
         fallback_column = (
             ", balance_sheet AS fallback_balance_sheet"
-            if statement != "balance_sheet" else ""
+            if statement_type != "balance_sheet" else ""
         )
         with self._connect().cursor() as cursor:
-            cursor.execute("SELECT pdf_hash, " + statement + ", stock_code, reporting_date, pdf_creation_date" + fallback_column + " FROM report_digestion WHERE "
+            cursor.execute("SELECT pdf_hash, " + statement_type + ", stock_code, reporting_date, pdf_creation_date" + fallback_column + " FROM report_digestion WHERE "
                            + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 

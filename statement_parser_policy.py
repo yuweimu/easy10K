@@ -2,7 +2,7 @@
 
 import re
 from item_ids import EPS_ID, EPS_DILUTED_ID, ROOT_ITEM_ID, UNMAPPED_ITEM_ID
-from statement_parsing import clean_cell_text, normalize_statement_label, parse_amount, select_amount_column
+from statement_parsing import clean_cell_text, normalize_statement_label, parse_cell_amount, select_amount_column
 from statement_item_resolver import StatementItemResolver
 from statement_accumulator import StatementAccumulator, BalanceSheetAccumulator
 from statement_row_reader import read_statement_rows, _statement_amount_text
@@ -27,7 +27,7 @@ class IncomeCashFlowParsingPolicy:
         self.accumulator = StatementAccumulator(state, statement_type, pdf_hash=pdf_hash)
         self.previous_label = self.previous_full_name = ""
 
-    def rows(self, markdown, reporting_date):
+    def rows(self, markdown, reporting_date): # TODO: 为何需要reporting_date参数？
         return read_statement_rows(markdown, self.resolver, self.state.issues, reporting_date)
 
     def resolve(self, row):
@@ -49,7 +49,7 @@ class IncomeCashFlowParsingPolicy:
             if not amount_text:
                 return
             try:
-                amount = parse_amount(amount_text)
+                amount = parse_cell_amount(amount_text)
             except ValueError:
                 amount = None
                 amount_is_valid = False
@@ -89,7 +89,7 @@ class IncomeCashFlowParsingPolicy:
             # the 2024 value is disclosed on the separate other-asset row.
             return SKIP_ROW
         try:
-            amount = parse_amount(current_amount_text)
+            amount = parse_cell_amount(current_amount_text)
         except ValueError:
             if item_id in (EPS_ID, EPS_DILUTED_ID) and clean_cell_text(cells[column]) in {"不适用", "不适用。"}:
                 amount = None
@@ -122,7 +122,7 @@ class BalanceSheetParsingPolicy:
         self.chart = chart
         self.resolver = BalanceSheetItemResolver(chart, pdf_hash=pdf_hash)
         self.accumulator = BalanceSheetAccumulator(state, chart)
-        self.long_names = [clean_cell_text(name).replace("(", "（").replace(")", "）")
+        self.long_names = [clean_cell_text(name)
                            for name in chart.items if len(clean_cell_text(name)) >= 16]
         self.unmatched = False
 
@@ -144,7 +144,7 @@ class BalanceSheetParsingPolicy:
             self.state.unmapped_rows.append({"line": row.line, "label": label})
 
     def read_amount(self, row, item_id, column):
-        return parse_amount(row.cells[column])
+        return parse_cell_amount(row.cells[column])
 
     def accumulate(self, row, item_id, amount):
         return self.accumulator.add(item_id, amount, row.label, row.original_label)

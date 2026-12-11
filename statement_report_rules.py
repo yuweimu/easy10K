@@ -26,13 +26,13 @@ SOURCE_CASH_FLOW_ROWS = {
     # whose source captions repeat across inflow and outflow sections.
     "15a9e5f0ec1085002db5cc0c251c9d70": {
         "客户存款净额": 810103,
-        "同业及其他金融机构存放款项净额（经营活动现金流入）": 810103,
-        "同业及其他金融机构存放款项净额（经营活动现金流出）": 810221,
-        "存款证净额（经营活动现金流出）": 810261,
-        "以公允价值计量且其变动计入当期损益的金融负债净额（经营活动现金流入）": 810143,
-        "以公允价值计量且其变动计入当期损益的金融负债净额（经营活动现金流出）": 810263,
-        "以公允价值计量且其变动计入当期损益的金融资产净额（经营活动现金流出）": 810227,
-        "存放中央银行款项净额（经营活动现金流出）": 810205,
+        "同业及其他金融机构存放款项净额(经营活动现金流入)": 810103,
+        "同业及其他金融机构存放款项净额(经营活动现金流出)": 810221,
+        "存款证净额(经营活动现金流出)": 810261,
+        "以公允价值计量且其变动计入当期损益的金融负债净额(经营活动现金流入)": 810143,
+        "以公允价值计量且其变动计入当期损益的金融负债净额(经营活动现金流出)": 810263,
+        "以公允价值计量且其变动计入当期损益的金融资产净额(经营活动现金流出)": 810227,
+        "存放中央银行款项净额(经营活动现金流出)": 810205,
         "增加在建工程支付的现金": 820201,
         "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
         "支付债务证券利息": 830203,
@@ -241,9 +241,9 @@ SOURCE_CASH_FLOW_ROWS = {
     "f90f3f9b172350d0806aab2c8d6e1150": {
         "吸收存款和同业及其他金融机构存放款项净增加额": 810103,
         "吸收存款和同业及其他金融机构存放款项净减少额": 810221,
-        "经营活动产生╱（使用）的现金流量净额": 81,
-        "投资活动（使用）╱产生的现金流量净额": 82,
-        "现金及现金等价物净增加╱额": 85,
+        "经营活动产生/(使用)的现金流量净额": 81,
+        "投资活动(使用)/产生的现金流量净额": 82,
+        "现金及现金等价物净增加/额": 85,
     },
     # SF Holding's 2020 interim statement uses the longer caption for deposit
     # movements; preserve it and classify increases/decreases under the chart's
@@ -430,12 +430,12 @@ SOURCE_CASH_FLOW_ROWS = {
         "保险业务拆入资金净变动额": 830107,
     },
     "32122b26f5bcde29ca6cb161af08eb95": {
-        "投资活动（使用）╱产生的现金流量净额": 82,
+        "投资活动(使用)/产生的现金流量净额": 82,
         "收购子公司支付的现金净额": 820207,
     },
     "8a1a6132c56308e3f42e07288f290b20": {
-        "投资活动产生╱（使用）的现金流量净额": 82,
-        "筹资活动（使用）╱产生的现金流量净额": 83,
+        "投资活动产生/(使用)的现金流量净额": 82,
+        "筹资活动(使用)/产生的现金流量净额": 83,
     },
     # Postal Savings Bank 2022 Q3 discloses three separate financing costs
     # for issuing shares, bonds, and perpetual debt. Retain the rows in the
@@ -520,7 +520,7 @@ SOURCE_CASH_FLOW_ROWS = {
         "存款证净额": 810145,
         "收回投资收到的现金": 820101,
         "取得投资收益收到的现金": 820103,
-        "处置固定资产、无形资产和其他长期资产（不含抵债资产）收回的现金": 820105,
+        "处置固定资产、无形资产和其他长期资产(不含抵债资产)收回的现金": 820105,
         "投资支付的现金": 820203,
         "投资联营及合营企业所支付的现金": 820203,
         "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
@@ -643,8 +643,8 @@ SOURCE_CASH_FLOW_ROWS = {
         "同业及其他金融机构存放款项净额": 810103,
         "存放同业及其他金融机构款项净额": 810129,
         "存放中央银行款项净额": 810129,
-        "存放中央银行款项净额（经营活动现金流出）": 810205,
-        "以公允价值计量且其变动计入当期损益的金融资产净额（经营活动现金流出）": 810227,
+        "存放中央银行款项净额(经营活动现金流出)": 810205,
+        "以公允价值计量且其变动计入当期损益的金融资产净额(经营活动现金流出)": 810227,
         "投资支付的现金": 820203,
         "投资联营及合营企业所支付的现金": 820203,
         "购建固定资产、无形资产和其他长期资产支付的现金": 820201,
@@ -714,16 +714,16 @@ SOURCE_CASH_FLOW_ROWS = {
     },
     "d278b3a3cf31ad41f9e1e8e12e24c25c": {
         "增加在建工程支付的现金": 820201,
-        "同业及其他金融机构存放款项净额（经营流出）": 810221,
-        "以公允价值计量且其变动计入当期损益的金融资产净额（经营流入）": 810134,
+        "同业及其他金融机构存放款项净额(经营流出)": 810221,
+        "以公允价值计量且其变动计入当期损益的金融资产净额(经营流入)": 810134,
         "存放中央银行款项净额": 810205,
     },
     "3a572f178a1796103c316817dd5240d5": {
         "增加在建工程支付的现金": 820201,
         "同业及其他金融机构存放款项净额": 810139,
         "存放中央银行款项净额": 810205,
-        "经营活动产生的现金流量净额（附注四、44）": 81,
-        "年末现金及现金等价物余额（附注四、43）": 87,
+        "经营活动产生的现金流量净额(附注四、44)": 81,
+        "年末现金及现金等价物余额(附注四、43)": 87,
     },
     "f6c8521d7431f387de79df7185f8720f": {
         "增加在建工程支付的现金": 820201,
@@ -792,12 +792,12 @@ SOURCE_INCOME_ROWS = {
     # ICBC reports the residual OCI amounts in the corresponding "other"
     # subsections; preserve them as the existing OCI detail items.
     "d278b3a3cf31ad41f9e1e8e12e24c25c": {
-        "其他（不可重分类）": 57010199,
-        "其他（可重分类）": 57010399,
+        "其他(不可重分类)": 57010199,
+        "其他(可重分类)": 57010399,
     },
     "f6c8521d7431f387de79df7185f8720f": {
-        "其他（不可重分类）": 57010199,
-        "其他（可重分类）": 57010399,
+        "其他(不可重分类)": 57010199,
+        "其他(可重分类)": 57010399,
     },
     "3a572f178a1796103c316817dd5240d5": {
         "本年综合收益总额归属于：少数股东": 5803,
@@ -816,11 +816,11 @@ SOURCE_INCOME_ROWS = {
     # Sinopec 2020 H1 captions use loss/profit wording variants for standard
     # income-statement items; map these exact source labels to existing items.
     "a9c5681027c8013b66700cc552647ee4": {
-        "所得税（利得）/费用": 55,
-        "净（亏损）/利润": 56,
-        "持续经营净（亏损）/利润": 560101,
-        "母公司股东的净（亏损）/利润": 560201,
-        "综合（损失）/收益总额": 58,
+        "所得税(利得)/费用": 55,
+        "净(亏损)/利润": 56,
+        "持续经营净(亏损)/利润": 560101,
+        "母公司股东的净(亏损)/利润": 560201,
+        "综合(损失)/收益总额": 58,
         "母公司股东的综合收益": 5801,
     },
     # Sinopec 2022 annual report prints ownership-level comprehensive income
@@ -858,7 +858,7 @@ SOURCE_INCOME_ROWS = {
     # convention and a variant of the equity-method OCI caption. Resolve both
     # to their existing income-statement items without changing source labels.
     "4b07102583eeac174515e0c0d0dc8869": {
-        "资产减值损失（转回以“－”号填列）": 4227,
+        "资产减值损失(转回以“－”号填列)": 4227,
         "权益法下在被投资单位以后将重分类进损益的其他综合收益中享受的份额": 57010301,
     },
     # China Shenhua 2017 annual report uses the older combined "(损失)收益"
@@ -866,10 +866,10 @@ SOURCE_INCOME_ROWS = {
     # source's four OCI rows to their existing chart items without altering
     # the separately reported amounts or ownership split.
     "2fb7e4bcb792a67062e306dfd482786f": {
-        "权益法下在被投资单位以后将重分类进损益的其他综合（损失）收益中享有的份额": 57010301,
-        "归属于少数股东的其他综合（损失）收益的税后净额": 5703,
-        "归属于母公司所有者的其他综合（损失）收益的税后净额": 5701,
-        "以后将重分类进损益的其他综合（损失）收益": 570103,
+        "权益法下在被投资单位以后将重分类进损益的其他综合(损失)收益中享有的份额": 57010301,
+        "归属于少数股东的其他综合(损失)收益的税后净额": 5703,
+        "归属于母公司所有者的其他综合(损失)收益的税后净额": 5701,
+        "以后将重分类进损益的其他综合(损失)收益": 570103,
     },
     # China Shenhua 2016 annual report labels the non-reclassifiable OCI
     # subtotal as a loss heading; retain the amounts and map the subsection to
@@ -881,15 +881,15 @@ SOURCE_INCOME_ROWS = {
     # match the standard chart labels after normalization. Preserve each source
     # caption and map it only for this report.
     "f90f3f9b172350d0806aab2c8d6e1150": {
-        "财务（费用）╱收入": 4225,
-        "公允价值变动收益╱": 47,
-        "营业利润╱": 51,
+        "财务(费用)/收入": 4225,
+        "公允价值变动收益/": 47,
+        "营业利润/": 51,
     },
     # China Shenhua 2023 interim labels the income-statement line as
     # impairment loss/reversal; map this report's exact caption to the
     # existing credit-impairment item while retaining the source wording.
     "4eee20a8172ce9d360141c3ab1a485a2": {
-        "信用减值损失（转回以“-”号填列）": 48,
+        "信用减值损失(转回以“-”号填列)": 48,
     },
     # China Life 2024 insurer OCI rows map to the specific reclassifiable
     # debt-investment components; keep their original source labels in exports.
@@ -938,7 +938,7 @@ SOURCE_INCOME_ROWS = {
     },
     "4283272c9f516dc260f967cf9f12efcd": {
         "所得税": 55,
-        "以摊余成本计量的金融资产终止确认产生的（损失）／收益": 411103,
+        "以摊余成本计量的金融资产终止确认产生的(损失)/收益": 411103,
         "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 57010303,
         "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": 57010307,
     },
@@ -947,8 +947,8 @@ SOURCE_INCOME_ROWS = {
         "以摊余成本计量的金融资产终止确认产生的损失": 411103,
         "债务工具公允价值变动": 57010303,
         "债务工具信用损失准备": 57010307,
-        "影子会计调整（将重分类进损益）": 57010325,
-        "影子会计调整（不能重分类进损益）": 57010111,
+        "影子会计调整(将重分类进损益)": 57010325,
+        "影子会计调整(不能重分类进损益)": 57010111,
     },
     "ae396d3d1197c7e4d72c89c49921e36a": {
         "所得税": 55,
@@ -957,24 +957,24 @@ SOURCE_INCOME_ROWS = {
         "其他综合收益中享有的份额": 57010301,
         "权益工具公允价值变动": 57010105,
         "以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动": 57010105,
-        "影子会计调整（将重分类进损益）": 57010325,
-        "影子会计调整（不能重分类进损益）": 57010111,
+        "影子会计调整(将重分类进损益)": 57010325,
+        "影子会计调整(不能重分类进损益)": 57010111,
     },
     "5e35e38302b85f17ca3a9db0277ec564": {
         "所得税": 55,
         "权益法下在被投资单位以后将重分类进损益的其他综合收益中享有的份额": 57010301,
         "以公允价值计量且其变动计入其他综合收益的债务工具的公允价值变动": 57010303,
         "可供出售金融资产变动": 57010323,
-        "影子会计调整（将重分类进损益）": 57010325,
+        "影子会计调整(将重分类进损益)": 57010325,
         "以公允价值计量且其变动计入其他综合收益的权益工具的公允价值变动": 57010105,
-        "影子会计调整（不能重分类进损益）": 57010111,
+        "影子会计调整(不能重分类进损益)": 57010111,
     },
     "38c6f0bc56cd5f9193a4e3aee43c109e": {
         "所得税": 55,
     },
     "c68f6bb2df03fe97f755140de007d56a": {
         "所得税": 55,
-        "收益╱": 411103,
+        "收益/": 411103,
         "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 57010303,
         "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": 57010307,
     },
@@ -998,8 +998,8 @@ SOURCE_INCOME_ROWS = {
         "2018年度三、营业利润": 51,
         "其他债权投资公允价值变动": 57010303,
         "可供出售金融资产变动": 57010323,
-        "影子会计调整（将重分类进损益）": 57010325,
-        "影子会计调整（不能重分类进损益）": 57010111,
+        "影子会计调整(将重分类进损益)": 57010325,
+        "影子会计调整(不能重分类进损益)": 57010111,
         "其他权益工具投资公允价值变动": 57010105,
     },
     # Ping An's 2020 statement has explicit insurance and OCI captions which
@@ -1008,9 +1008,9 @@ SOURCE_INCOME_ROWS = {
         "退保金": 4207,
         "所得税": 55,
         "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 57010303,
-        "影子会计调整（将重分类进损益）": 57010325,
+        "影子会计调整(将重分类进损益)": 57010325,
         "其他": 57010399,
-        "影子会计调整（不能重分类进损益）": 57010111,
+        "影子会计调整(不能重分类进损益)": 57010111,
         "其他权益工具投资公允价值变动": 57010105,
     },
     # Ping An 2021 labels shadow-accounting OCI adjustments under the
@@ -1018,8 +1018,8 @@ SOURCE_INCOME_ROWS = {
     # corresponding insurance-contract finance-change category within that OCI subsection.
     "4397eefe6134bc688c3dc4eda6580d57": {
         "营业收入合计": 41,
-        "影子会计调整（将重分类进损益）": 57010325,
-        "影子会计调整（不能重分类进损益）": 57010111,
+        "影子会计调整(将重分类进损益)": 57010325,
+        "影子会计调整(不能重分类进损益)": 57010111,
     },
     # This securities company's statement reports gross revenue and expense
     # subtotals, while the line captions "营业收入" / "营业成本" are broader
@@ -1040,7 +1040,7 @@ SOURCE_INCOME_ROWS = {
         "业务及管理费": 4218,
         "其他业务成本": 4201,
         "营业利润": 51,
-        "信用减值损失（收益以“-”号填列）": 4229,
+        "信用减值损失(收益以“-”号填列)": 4229,
     },
     "cb1db7f59a57e3f6390f137cd2a4701c": {
         "投资收益三损失以“－”号填列": 44,
@@ -1071,12 +1071,12 @@ SOURCE_INCOME_SIGNS = {
 }
 SOURCE_INCOME_IGNORED_ROWS = {
     "7c0752d4dc82f2a1e8de83e836fabfd3": {
-        "同一控制下企业合并中被合并方在合并前实现的净（损失）/利润",
+        "同一控制下企业合并中被合并方在合并前实现的净(损失)/利润",
     },
     # These pre-merger profit/loss rows are supplementary detail already
     # included in consolidated net profit; retain them in the statement.
     "7c0752d4dc82f2a1e8de83e836fabfd3": {
-        "同一控制下企业合并中被合并方在合并前实现的净（损失）/利润",
+        "同一控制下企业合并中被合并方在合并前实现的净(损失)/利润",
     },
     "0b3d644adb631dd54a6a451ffa229c1c": {
         "同一控制下企业合并中被合并方在合并前实现的净亏损",
@@ -1129,7 +1129,7 @@ SOURCE_INCOME_IGNORED_ROWS = {
     # profit/loss under common control as supplementary detail within net
     # profit, not as an additional income-statement component.
     "4e05e7567d761ed5233910a408daf133": {
-        "同一控制下企业合并中被合并方在合并前实现的净（亏损）/利润",
+        "同一控制下企业合并中被合并方在合并前实现的净(亏损)/利润",
     },
     # Ping An Bank's pre-provision presentation reports operating expenses
     # and pre-provision profit before the impairment loss. They are intermediate

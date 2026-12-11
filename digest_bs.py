@@ -41,7 +41,7 @@ from statement_parsing import (
     NUMBER,
     split_cells,
     clean_cell_text,
-    parse_amount,
+    parse_cell_amount,
     normalize_statement_label,
     select_amount_column,
 )
@@ -387,7 +387,8 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
         return serialize_statement_items(state, chart, statement, multiplier)
 
 
-def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal = DEFAULT_ABSOLUTE_TOLERANCE,
+def check_report(row: dict, chart: LineItemChart, *,
+                 absolute_tolerance: Decimal = DEFAULT_ABSOLUTE_TOLERANCE,
                  relative_tolerance: Decimal = DEFAULT_RELATIVE_TOLERANCE,
                  emit_equations: bool = False) -> dict:
     """Digest a balance sheet with shared orchestration and its own accounting policies."""

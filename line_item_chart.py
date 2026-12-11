@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import re
+from statement_parsing import clean_cell_text
 
 from item_ids import (
     ASSETS_ID, CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID, EQUITY_ID,
@@ -110,10 +111,14 @@ class LineItemChart:
                 if item is not None:
                     return item
         item = self.items.get(name)
+        if item is None:
+            normalized_name = clean_cell_text(name)
+            item = next((item for full_name, item in self.items.items()
+                         if clean_cell_text(full_name) == normalized_name), None)
         if item is not None or len(name) < 8:
             return item
         return next((item for full_name, item in self.items.items()
-                     if full_name.startswith(name)), None)
+                     if clean_cell_text(full_name).startswith(normalized_name)), None)
 
     def __getitem__(self, name: str) -> LineItem:
         item = self.get(name)

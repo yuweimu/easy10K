@@ -41,7 +41,7 @@ def _continues_after_project_header(lines, line_index, label, names):
         if not continuation_cells:
             continuation_index += 1
             continue
-        if all(re.fullmatch(r":?-{3,}:?", clean_cell_text(cell))
+        if all(re.fullmatch(r"[：:]?-{3,}[：:]?", clean_cell_text(cell))
                for cell in continuation_cells if clean_cell_text(cell)):
             continuation_index += 1
             continue
@@ -203,7 +203,7 @@ def read_statement_rows(markdown, resolver, issues, reporting_date=None):
             continue
 
         # Preserve a pending wrapped label across the Markdown separator row.
-        if not normalized_label_name or re.fullmatch(r"[:\-]+", normalized_label_name):
+        if not normalized_label_name or re.fullmatch(r"[：:\-]+", normalized_label_name):
             continue
         if pending_label:
             # A blank preceding row can be an independent disclosure rather
@@ -227,7 +227,7 @@ def read_statement_rows(markdown, resolver, issues, reporting_date=None):
                 f"Line {number}: expected {table_width} table columns, got {len(cells)}"
             )
             continue
-        if not normalized_label_name or re.fullmatch(r"[:\-]+", normalized_label_name):
+        if not normalized_label_name or re.fullmatch(r"[：:\-]+", normalized_label_name):
             continue
         if (statement_type == "cash_flow_statement"
                 and normalized_label_name.endswith(("产生的现金流量", "使用的现金流量"))

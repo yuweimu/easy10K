@@ -26,13 +26,13 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
     source_rows = (source_rows or {}) if statement_type == "cash_flow_statement" else {}
     if normalized_label in source_rows:
         return chart._items_by_id.get(source_rows[normalized_label]), False, None
-    matching_label = re.sub(r"（损失）[/／]转回$", "损失", normalized_label)
+    matching_label = re.sub(r"\(损失\)[/／]转回$", "损失", normalized_label)
     if statement_type == "income_statement" and matching_label in {"投资收益", "投资损失"}:
         item = chart._items_by_id.get(INVESTMENT_INCOME_ID) or chart.get(matching_label)
         return item, False, 1.0
     if (statement_type == "income_statement"
-            and matching_label.startswith("财务费用（收益以")
-            and "号填列）" in matching_label):
+            and matching_label.startswith("财务费用(收益以")
+            and "号填列)" in matching_label):
         return chart._items_by_id.get(FINANCE_INCOME_ID), False, 1.0
     if (statement_type == "income_statement" and re.fullmatch(
             r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",

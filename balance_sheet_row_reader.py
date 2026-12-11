@@ -1,7 +1,7 @@
 """Balance-sheet table layouts and section-heading handling."""
 
 import re
-from statement_parsing import clean_cell_text, normalize_statement_label, parse_amount, split_cells
+from statement_parsing import clean_cell_text, normalize_statement_label, parse_cell_amount, split_cells
 from statement_row_reader import StatementRow
 
 
@@ -12,7 +12,7 @@ def read_balance_sheet_rows(markdown, resolver, issues):
     lines = markdown.splitlines()
     pdf_hash = resolver.pdf_hash
     normalized_chart_labels = sorted(
-        ((clean_cell_text(name).replace("(", "（").replace(")", "）"), name)
+        ((clean_cell_text(name), name)
          for name in resolver.item_chart.items),
         key=lambda pair: len(pair[0]), reverse=True,
     )
@@ -50,7 +50,7 @@ def read_balance_sheet_rows(markdown, resolver, issues):
                     label = chart_label
                     break
                 try:
-                    parse_amount(suffix)
+                    parse_cell_amount(suffix)
                 except ValueError:
                     continue
                 cells = [chart_label, suffix, *cells[1:]]
@@ -60,7 +60,7 @@ def read_balance_sheet_rows(markdown, resolver, issues):
         # These rows disclose components already included in a parent balance
         # sheet item; they are not separate items to map or sum again.
         if (pdf_hash == "0f278d59c0c01ec5dc78bd7313591fe7"
-                and label == "其中：客户存款"):
+                and label == "其中:客户存款"):
             # CITIC Securities' 2018 Q3 cash balance includes this customer-
             # deposit breakdown; retain it in the export without counting it
             # as a separate balance-sheet asset.
@@ -91,7 +91,7 @@ def read_balance_sheet_rows(markdown, resolver, issues):
             if is_final_total:
                 break
             continue
-        if not label or re.fullmatch(r"[:\-]+", label):
+        if not label or re.fullmatch(r"[：:\-]+", label):
             continue
         # External PDF extraction sometimes emits page markers as table rows.
         if re.fullmatch(r"\[\d+", label):
@@ -99,9 +99,9 @@ def read_balance_sheet_rows(markdown, resolver, issues):
         label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
         section_heading = label.rstrip().endswith(("：", ":"))
         label = label.rstrip("：:")
-        if label.startswith("金融投资："):
+        if label.startswith("金融投资:"):
             # Some statements prefix an investment detail with its section heading.
-            label = label[len("金融投资："):].strip()
+            label = label[len("金融投资:"):].strip()
         elif label == "金融投资":
             if not any(clean_cell_text(cell) for cell in cells[1:]):
                 continue
@@ -110,8 +110,8 @@ def read_balance_sheet_rows(markdown, resolver, issues):
                 "流动资产", "非流动资产", "流动负债", "非流动负债", "所有者权益",
         )):
             continue
-        if (label in ("股东权益", "所有者权益", "所有者权益（或股东权益）",
-                          "负债和股东权益", "负债和股东权益（续）")
+        if (label in ("股东权益", "所有者权益", "所有者权益(或股东权益)",
+                          "负债和股东权益", "负债和股东权益(续)")
                 and all(clean_cell_text(cell) in ("", "-", "--", "—", "–", "/")
                         for cell in cells[1:])):
             # Equity section headings can contain dash placeholders without

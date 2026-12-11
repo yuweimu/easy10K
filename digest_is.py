@@ -554,8 +554,8 @@ def accounting_equations(state, result):
     finance_net_income = (
         FINANCE_INCOME_ID in values
         and (finance_label == "财务净收益"
-             or (finance_label.startswith("财务费用（收益以")
-                 and "号填列）" in finance_label
+             or (finance_label.startswith("财务费用(收益以")
+                 and "号填列)" in finance_label
                  and values.get(FINANCE_INCOME_ID) is not None
                  and values[FINANCE_INCOME_ID] < 0))
     )
@@ -598,7 +598,7 @@ def accounting_equations(state, result):
         # The source's negative amount denotes income, so invert its sign in
         # the operating-profit equation while preserving the reported amount.
         adjustments.append((FINANCE_INCOME_ID,
-                            -1 if finance_label.startswith("财务费用（收益以") else 1))
+                            -1 if finance_label.startswith("财务费用(收益以") else 1))
     if (CREDIT_IMPAIRMENT_ID in adjustment_ids and CREDIT_IMPAIRMENT_ID in values
             and values.get(CREDIT_IMPAIRMENT_ID) is not None
             and OPERATING_PROFIT_ID in values and values.get(OPERATING_PROFIT_ID) is not None):
