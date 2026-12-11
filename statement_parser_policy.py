@@ -30,8 +30,8 @@ class IncomeCashFlowParsingPolicy:
     def rows(self, markdown, reporting_date): # TODO: 为何需要reporting_date参数？
         return read_statement_rows(markdown, self.resolver, self.state.issues, reporting_date)
 
-    def resolve(self, row):
-        item_id = self.resolver.resolve(row.label)
+    def resolve_item_id(self, row):
+        item_id = self.resolver.resolve_item_id(row.label)
         if item_id is not None:
             self.previous_label = row.label
             self.previous_full_name = normalize_statement_label(self.chart._items_by_id[item_id].name)
@@ -129,7 +129,7 @@ class BalanceSheetParsingPolicy:
     def rows(self, markdown, reporting_date):
         return read_balance_sheet_rows(markdown, self.resolver, self.state.issues)
 
-    def resolve(self, row):
+    def resolve_item_id(self, row):
         item = self.resolver.resolve(row.label)
         self.unmatched = item is None
         return item.item_id if item is not None and item.item_id not in (0, ROOT_ITEM_ID, UNMAPPED_ITEM_ID) else None

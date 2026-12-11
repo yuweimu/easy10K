@@ -94,7 +94,7 @@ class StatementItemResolver:
                 return True
         return False
 
-    def resolve(self, normalized_label_name):
+    def resolve_item_id(self, normalized_label_name):
         chart = self.chart
         item = (None if normalized_label_name.endswith(("产生的现金流量", "使用的现金流量"))
                 else self.find(normalized_label_name))

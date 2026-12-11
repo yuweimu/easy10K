@@ -1332,7 +1332,7 @@ def main() -> int:
             pdf_hash = report["pdf_hash"]
             path = report["local_path"]
             try:
-                print(f"{pdf_hash}: Markdown source: {markdown_source(report)}", flush=True)
+                print(f"Extract {pdf_hash} {row['stock_code']} {row['reporting_date']}: Markdown source: {markdown_source(report)}", flush=True)
                 if has_exported_markdown(report):
                     storage.update_report_digestion_stage(pdf_hash, "ExtractOK")
                     print(f"{pdf_hash}: exported Markdown found; skipping extraction and setting ExtractOK",

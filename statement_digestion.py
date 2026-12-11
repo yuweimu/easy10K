@@ -27,26 +27,26 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                     else IncomeCashFlowParsingPolicy)
     policy = policy_class(state, chart, statement_type, pdf_hash=pdf_hash, stock_code=stock_code)
     for row in policy.rows(markdown, reporting_date):
-        item_id = policy.resolve(row)
+        item_id = policy.resolve_item_id(row)
         if item_id is None:
             policy.handle_unmapped(row)
             continue
-        column = select_amount_column(row.cells, row.amount_column)
-        if len(row.cells) <= column:
+        amount_column = select_amount_column(row.cells, row.amount_column)
+        if len(row.cells) <= amount_column:
             state.issues.append(f"Line {row.line}: missing {policy.missing_amount_description} for {row.label}")
             # Preserve the old balance-sheet behavior for a malformed final row.
             row.is_final_total = False
             continue
         try:
-            amount = policy.read_amount(row, item_id, column)
+            amount = policy.read_amount(row, item_id, amount_column)
         except ValueError as error:
             state.issues.append(f"Line {row.line}: {row.label}: {error}")
             continue
         if amount is SKIP_ROW or not policy.accumulate(row, item_id, amount):
             continue
-        if amount is not None and row.amount_column == 2 and column == 1:
+        if amount is not None and row.amount_column == 2 and amount_column == 1:
             state.shifted_items.add(item_id)
-        if (amount is not None and row.amount_column == column == 2 and len(row.cells) >= 4
+        if (amount is not None and row.amount_column == amount_column == 2 and len(row.cells) >= 4
                 and not clean_cell_text(row.cells[1]) and not clean_cell_text(row.cells[-1])):
             state.ambiguous_rows[item_id] = row.line
     return state

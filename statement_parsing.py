@@ -109,7 +109,7 @@ def select_amount_column(cells: list[str], amount_column: int) -> int:
         # Continued PDF tables can lose the notes column while retaining
         # its header and padding at the end of each extracted row. A
         # monetary value here is the current amount, not a note reference.
-        candidate = clean_cell_text(cells[1]).strip("()（）")
+        candidate = clean_cell_text(cells[1]).strip("()")
         if (NUMBER.fullmatch(candidate) and
                 ("," in candidate or re.search(r"\.\d{2,}$", candidate))):
             row_amount_column = 1
@@ -134,7 +134,7 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     """
     label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text))
     label = re.sub(r"^[☆★]+", "", label)
-    label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|\([一二三四五六七八九十\d]+\))", "", label)
+    label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|\([一二三四五六七八九十\d]+\))+", "", label)
     if balance_sheet:
         # Preserve disclosure prefixes and the trailing colon marking a section heading.
         return label

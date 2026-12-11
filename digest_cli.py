@@ -178,7 +178,8 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
         )
         for row in rows:
             try:
-                print(f"{row['pdf_hash']}: Markdown source: {markdown_source(row)}", flush=True)
+                print(f"Digest {statement} {row['pdf_hash']} {row['stock_code']} {row['reporting_date']}:"
+                      f" Markdown source: {markdown_source(row)}", flush=True)
                 exported = load_exported_markdown(row)
                 if exported is not None:
                     row = {**row, statement: exported[statement]}

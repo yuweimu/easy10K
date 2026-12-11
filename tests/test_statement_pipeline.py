@@ -85,6 +85,22 @@ class SharedStatementPipelineTests(unittest.TestCase):
                 self.assertEqual(clean_cell_text(f"元{slash}股"), "元/股")
                 self.assertIsNone(parse_cell_amount(slash))
 
+    def test_nested_numbering_is_removed_once_by_the_shared_normalizer(self):
+        for label in ("一、货币资金", "一、（一）货币资金", "一、(一)1.货币资金"):
+            for balance_sheet in (False, True):
+                with self.subTest(label=label, balance_sheet=balance_sheet):
+                    normalized = normalize_statement_label(label, balance_sheet=balance_sheet)
+                    self.assertEqual(normalized, "货币资金")
+                    self.assertEqual(
+                        normalize_statement_label(normalized, balance_sheet=balance_sheet), normalized,
+                    )
+        state = parse_statement(
+            "| 项目 | 期末 | 期初 |\n| 一、（一）货币资金 | 123.45 | 100 |",
+            self.chart, "balance_sheet",
+        )
+        self.assertEqual(state.amounts, {110101: Decimal("123.45")})
+        self.assertEqual(state.unmapped_rows, [])
+
     def test_parent_totals_default_policy_records_signed_equation_failures(self):
         state = ParsedStatement(amounts={
             87: Decimal("103"), 86: Decimal("100"), 85: Decimal("2"),
