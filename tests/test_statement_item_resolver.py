@@ -262,9 +262,7 @@ class StatementItemResolverTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         definitions = []
         for line in (root / "line-item-chart.txt").read_text().splitlines():
-            if line.startswith("# ") and "|" not in line:
-                break
-            if line.strip():
+            if line.strip() and not line.lstrip().startswith("#"):
                 definitions.append(line)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "reversed.txt"

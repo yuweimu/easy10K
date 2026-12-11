@@ -51,15 +51,10 @@ class LineItemChart:
 
         with source_path.open(encoding="utf-8") as source:
             for line_number, raw_line in enumerate(source, start=1):
-                if not raw_line.strip():
+                if not raw_line.strip() or raw_line.lstrip().startswith("#"):
                     continue
 
                 content = raw_line.rstrip("\r\n")
-                # The chart file may include a Markdown statement sample after
-                # the definitions. Only the pipe-delimited chart records before
-                # that sample belong to the line-item chart.
-                if content.startswith("# ") and "|" not in content:
-                    break
                 fields = content.split("|")
                 if len(fields) != 2:
                     raise ValueError(
