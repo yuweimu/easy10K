@@ -45,7 +45,7 @@ def write_statement_items_file(statement: str, row: dict, result: dict) -> Path 
         if amount is None:
             continue
         items.append({
-            "k": int(item["item_id"]),
+            "k": str(item["item_id"]),
             "v": float(Decimal(str(amount))),
             "original_name": item.get("original_name") or item.get("matched_name") or str(item["item_id"]),
             "matched_name": item.get("matched_name") or item.get("original_name") or str(item["item_id"]),
@@ -120,7 +120,7 @@ def select_item_chart(stock_code):
     return LineItemChart()
 
 
-def print_equation(pdf_hash: str, item_id: int, item_name: str,
+def print_equation(pdf_hash: str, item_id: str, item_name: str,
                    amount, expression: str, total, difference, tolerance,
                    passed: bool, *, show_passed: bool = False) -> None:
     if passed and not show_passed:
@@ -135,7 +135,7 @@ def print_equation(pdf_hash: str, item_id: int, item_name: str,
     print(f"\033[{color}m{line}\033[0m", flush=True)
 
 
-def print_skipped_subtotal(pdf_hash: str, item_id: int, reason: str,
+def print_skipped_subtotal(pdf_hash: str, item_id: str, reason: str,
                            item_name: str | None = None) -> None:
     """Explain a deliberately skipped subtotal check in orange."""
     label = f"{item_name},{item_id}" if item_name else str(item_id)

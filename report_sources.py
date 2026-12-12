@@ -46,7 +46,7 @@ def render_page(path, pdf_hash, page_number, cache_dir, *, width=960, top=0, bot
     """Cache an unannotated full page or excerpt; highlights remain UI overlays."""
     if not re.fullmatch(r"[a-f0-9]{32}", pdf_hash):
         raise ValueError("Invalid PDF hash")
-    if width not in (960, 1600) or page_number < 1 or not 0 <= top < bottom <= 1:
+    if width not in (960, '1600') or page_number < 1 or not 0 <= top < bottom <= 1:
         raise ValueError("Invalid page image parameters")
     verify_pdf(path, pdf_hash)
     directory = Path(cache_dir) / pdf_hash
@@ -59,7 +59,7 @@ def render_page(path, pdf_hash, page_number, cache_dir, *, width=960, top=0, bot
             raise ValueError("Source page is outside the PDF")
         page = document[page_number - 1]
         clip = pymupdf.Rect(0, page.rect.height * top, page.rect.width, page.rect.height * bottom)
-        scale = min(width / page.rect.width, 2600 / page.rect.height)
+        scale = min(width / page.rect.width, '2600' / page.rect.height)
         pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
         with tempfile.NamedTemporaryFile(dir=directory, suffix=".png", delete=False) as temporary:
             temporary_path = Path(temporary.name)

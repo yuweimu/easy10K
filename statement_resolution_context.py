@@ -6,8 +6,8 @@ class AccountingSections:
 
     def __init__(self, chart):
         self.parents = {
-            int(str(item_id)[:-2]) for item_id in chart._items_by_id
-            if len(str(item_id)) > 2 and int(str(item_id)[:-2]) in chart._items_by_id
+            item_id[:-2] for item_id in chart._items_by_id
+            if len(item_id) > 2 and item_id[:-2] in chart._items_by_id
         }
         self.stack = []
 

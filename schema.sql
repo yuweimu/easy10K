@@ -79,7 +79,7 @@ CREATE INDEX IF NOT EXISTS report_digestion_stock_code_idx
 CREATE TABLE IF NOT EXISTS balance_sheet_items (
     stock_code VARCHAR(12) NOT NULL,
     reporting_date DATE NOT NULL,
-    item_id INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
     amount NUMERIC(20, 2) NOT NULL,
     CONSTRAINT balance_sheet_items_stock_date_item_key
         UNIQUE (stock_code, reporting_date, item_id)
@@ -106,7 +106,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS income_statement_items (
     stock_code VARCHAR(12) NOT NULL,
     reporting_date DATE NOT NULL,
-    item_id INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
     amount NUMERIC(28, 8) NOT NULL,
     CONSTRAINT income_statement_items_stock_date_item_key
         UNIQUE (stock_code, reporting_date, item_id)
@@ -132,11 +132,27 @@ END $$;
 CREATE TABLE IF NOT EXISTS cash_flow_statement_items (
     stock_code VARCHAR(12) NOT NULL,
     reporting_date DATE NOT NULL,
-    item_id INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
     amount NUMERIC(28, 8) NOT NULL,
     CONSTRAINT cash_flow_statement_items_stock_date_item_key
         UNIQUE (stock_code, reporting_date, item_id)
 );
+
+-- Item IDs are opaque identifiers, not numbers. Preserve existing values.
+DO $$
+DECLARE item_table TEXT;
+BEGIN
+    FOREACH item_table IN ARRAY ARRAY['balance_sheet_items', 'income_statement_items', 'cash_flow_statement_items']
+    LOOP
+        IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = item_table
+              AND column_name = 'item_id' AND data_type <> 'text'
+        ) THEN
+            EXECUTE format('ALTER TABLE %I ALTER COLUMN item_id TYPE TEXT USING item_id::text', item_table);
+        END IF;
+    END LOOP;
+END $$;
 
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'cash_flow_statement_items' AND column_name = 'report_creation_time') THEN

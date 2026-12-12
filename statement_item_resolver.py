@@ -17,7 +17,7 @@ from statement_resolution_context import AccountingSections, ambiguity_message
 
 def _dynamic_other_item(chart, parent_id):
     """Resolve the context-specific ``其他`` child for a statement parent."""
-    item_id = parent_id * 100 + 99
+    item_id = parent_id + "99"
     item = chart._items_by_id.get(item_id)
     if item is None:
         item = LineItem("其他", item_id)
@@ -68,8 +68,8 @@ class StatementItemResolver:
 
     def _context_candidates(self, candidates):
         if self.statement_type == "cash_flow_statement":
-            if self.financing_instrument == "debt" and any(item.item_id == 830104 for item in candidates):
-                return [item for item in candidates if item.item_id == 830104]
+            if self.financing_instrument == "debt" and any(item.item_id == '830104' for item in candidates):
+                return [item for item in candidates if item.item_id == '830104']
             return self.sections.scope(candidates)
         # Detail sections take precedence over the broad statement presentation.
         parent = self.oci_group or self.active_income_parent_id
@@ -82,19 +82,19 @@ class StatementItemResolver:
         # These are alternative accounting presentations, not interchangeable
         # aliases. Infer the presentation from independently identified captions.
         alternatives = (
-            (4111, 44), (411101, 4401), (4115, 47), (4117, 45),
-            (4121, 50), (4229, 48), (410704, 4205), (410303, 4203),
+            ('4111', '44'), ('411101', '4401'), ('4115', '47'), ('4117', '45'),
+            ('4121', '50'), ('4229', '48'), ('410704', '4205'), ('410303', '4203'),
         )
         ids = {candidate.item_id for candidate in candidates}
         for banking, general in alternatives:
             if {banking, general} <= ids and self.presentation is not None:
                 wanted = banking if self.presentation == "banking" else general
                 return [candidate for candidate in candidates if candidate.item_id == wanted]
-        if {4227, 49} <= ids and self.presentation is not None:
-            wanted = 4227 if self.in_operating_costs or self.presentation == "banking" else 49
+        if {'4227', '49'} <= ids and self.presentation is not None:
+            wanted = '4227' if self.in_operating_costs or self.presentation == "banking" else '49'
             return [candidate for candidate in candidates if candidate.item_id == wanted]
-        if {4103, 410301, 422503} <= ids and self.presentation is not None:
-            return [candidate for candidate in candidates if candidate.item_id == 4103]
+        if {'4103', '410301', '422503'} <= ids and self.presentation is not None:
+            return [candidate for candidate in candidates if candidate.item_id == '4103']
         return candidates
 
     def _update_income_section(self, item_id, label):
@@ -119,7 +119,7 @@ class StatementItemResolver:
                 self.active_income_parent_id = None
                 self.oci_group = None
         if self.statement_type == "cash_flow_statement":
-            for caption, parent in (("经营活动", 81), ("投资活动", 82), ("筹资活动", 83)):
+            for caption, parent in (("经营活动", '81'), ("投资活动", '82'), ("筹资活动", '83')):
                 if re.search(caption + r"(?:产生|使用)的现金流量", normalized_label_name):
                     self.sections.observe(parent)
                     self.financing_instrument = None
@@ -203,7 +203,7 @@ class StatementItemResolver:
         elif item_id is not None:
             self.sections.observe(item_id, can_open=len(candidates) <= 1)
             if len(candidates) <= 1:
-                self.financing_instrument = "debt" if item_id == 830104 else None
+                self.financing_instrument = "debt" if item_id == '830104' else None
         return item_id
 
     def _match_item_id(self, label, item):
@@ -223,19 +223,19 @@ class StatementItemResolver:
                 and "吸收投资收到的现金" in label):
             # A malformed Markdown row can concatenate the financing section
             # caption with its first cash inflow item.
-            item_id = 830101
+            item_id = '830101'
             self.in_financing_cash_flow_section = True
         if self.statement_type == "cash_flow_statement":
-            if item_id == 8101:
+            if item_id == '8101':
                 self.in_operating_cash_outflows = True
-            elif (item_id in (81, 8102)
+            elif (item_id in ('81', '8102')
                   or self.in_investing_cash_flow_section
                   or self.in_financing_cash_flow_section):
                 self.in_operating_cash_outflows = False
-            if self.in_operating_cash_outflows and item_id == 810103:
+            if self.in_operating_cash_outflows and item_id == '810103':
                 # Some reports retain a net-increase deposit caption in the
                 # outflow section. Preserve its signed amount in that subtotal.
-                item_id = 810221
+                item_id = '810221'
         if (self.statement_type == "cash_flow_statement"
                 and self.in_investing_cash_flow_section
                 and not is_insurance_company(str(self.stock_code or ""))
@@ -244,12 +244,12 @@ class StatementItemResolver:
                 and not re.search(r"联营|合营", label)
                 and not re.search(r"部分少数股权", label)
                 and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
-            item_id = 820207
+            item_id = '820207'
         if (self.statement_type == "cash_flow_statement"
                 and self.in_financing_cash_flow_section
-                and 830203 in chart._items_by_id
+                and '830203' in chart._items_by_id
                 and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
-            item_id = 830203
+            item_id = '830203'
         if item_id == COMPREHENSIVE_INCOME_ID:
             self.in_comprehensive_income_section = True
         elif (self.in_comprehensive_income_section

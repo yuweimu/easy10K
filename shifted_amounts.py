@@ -9,28 +9,28 @@ from statement_tolerance import subtotal_tolerance
 
 
 class EquationLike(Protocol):
-    target: int
-    terms: tuple[tuple[int, int], ...]
-    required_terms: tuple[int, ...]
+    target: str
+    terms: tuple[tuple[str, int], ...]
+    required_terms: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class ShiftEquation:
     """An arithmetic equation used while resolving shifted amounts."""
 
-    target: int
-    terms: tuple[tuple[int, int], ...]
-    required_terms: tuple[int, ...] = ()
-    group: int | None = None
+    target: str
+    terms: tuple[tuple[str, int], ...]
+    required_terms: tuple[str, ...] = ()
+    group: str | None = None
 
 
 @dataclass(frozen=True)
 class ShiftAdjustment:
     """An ambiguous amount that was omitted to reconcile one equation."""
 
-    item_id: int
+    item_id: str
     line: int
-    parent_id: int
+    parent_id: str
     excluded_amount: Decimal
     sum_with: Decimal
     sum_without: Decimal
@@ -45,7 +45,7 @@ class _EquationCheck:
 
 def _evaluate(
     equation: EquationLike,
-    amounts: MutableMapping[int, Decimal | None],
+    amounts: MutableMapping[str, Decimal | None],
     absolute_tolerance: Decimal,
     relative_tolerance: Decimal,
 ) -> _EquationCheck:
@@ -69,11 +69,11 @@ def _evaluate(
 
 
 def resolve_shifted_amounts(
-    amounts: MutableMapping[int, Decimal | None],
+    amounts: MutableMapping[str, Decimal | None],
     equations: Sequence[EquationLike],
-    ambiguous_rows: dict[int, int],
-    shifted_items: Collection[int],
-    required_ids: Collection[int],
+    ambiguous_rows: dict[str, int],
+    shifted_items: Collection[str],
+    required_ids: Collection[str],
     absolute_tolerance: Decimal,
     relative_tolerance: Decimal,
 ) -> list[ShiftAdjustment]:

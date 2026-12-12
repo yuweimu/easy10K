@@ -10,20 +10,20 @@ from item_ids import (
 
 
 CASH_RECEIPT_PATTERNS = {
-    820111: re.compile(
+    '820111': re.compile(
         r"处置(?:联营及合营|合营或联营|联营|合营)(?:企业)?收到的现金(?:净额)?"
     ),
-    820107: re.compile(
+    '820107': re.compile(
         r"(?:购买|取得|处置)(?!联营|合营).{0,10}(?:单位|企业|公司)收到的现金(?:净额)?"
     ),
-    830104: re.compile(r"发行.{0,10}收到的现金(?:净额)?"),
+    '830104': re.compile(r"发行.{0,10}收到的现金(?:净额)?"),
 }
 
 
 @dataclass(frozen=True)
 class LineItem:
     name: str
-    item_id: int
+    item_id: str
 
 
 class LineItemChart:
@@ -37,10 +37,10 @@ class LineItemChart:
             )
 
         self.items: dict[str, LineItem] = {}
-        self.item_ids: dict[str, int] = {}
-        self._items_by_id: dict[int, LineItem] = {}
-        self._alias_item_ids: dict[str, list[int]] = {}
-        self._candidate_indexes: dict[str, dict[str, list[int]]] = {}
+        self.item_ids: dict[str, str] = {}
+        self._items_by_id: dict[str, LineItem] = {}
+        self._alias_item_ids: dict[str, list[str]] = {}
+        self._candidate_indexes: dict[str, dict[str, list[str]]] = {}
         self._load(Path(source_path))
 
     def _load(self, source_path: Path) -> None:
@@ -70,20 +70,19 @@ class LineItemChart:
                         f"Invalid line-item definition at {source_path}:"
                         f"{line_number}: {raw_line.rstrip()!r}"
                     )
-                try:
-                    item_id = int(item_id_text)
-                except ValueError:
+                if not item_id_text.isascii() or not item_id_text.isdigit():
                     raise ValueError(
                         f"Invalid line-item definition at {source_path}:"
                         f"{line_number}: {raw_line.rstrip()!r}"
-                    ) from None
-                if item_id > 0:
+                    )
+                item_id = item_id_text
+                if item_id != "0":
                     alias_ids = self._alias_item_ids.setdefault(name, [])
                     if item_id not in alias_ids:
                         alias_ids.append(item_id)
                 existing = self.items.get(name)
                 if existing is not None:
-                    if item_id > 0 and item_id not in self._items_by_id:
+                    if item_id != "0" and item_id not in self._items_by_id:
                         self._items_by_id[item_id] = LineItem(name, item_id)
                     # The same Chinese label can identify different items in
                     # different statement contexts. Preserve both IDs; callers
@@ -91,11 +90,11 @@ class LineItemChart:
                     self.items[name] = self._items_by_id.get(item_id, existing)
                     self.item_ids[name] = item_id
                     continue
-                if item_id == 0:
+                if item_id == "0":
                     # Resolve explicitly ignored labels to ID 0.
                     self.items[name] = LineItem(name, item_id)
                     self.item_ids[name] = item_id
-                elif item_id > 0:
+                else:
                     item = self._items_by_id.get(item_id)
                     if item is None:
                         item = LineItem(name, item_id)
@@ -105,18 +104,18 @@ class LineItemChart:
 
     def get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
         """Return every exact normalized-caption match in this chart's statement family."""
-        ranges = {"balance_sheet": (11, 31), "income_statement": (41, 59),
-                  "cash_flow_statement": (81, 87)}
+        ranges = {"balance_sheet": ('11', '31'), "income_statement": ('41', '59'),
+                  "cash_flow_statement": ('81', '87')}
         if statement not in ranges:
             return ()
         if statement not in self._candidate_indexes:
             start, end = ranges[statement]
-            index: dict[str, list[int]] = {}
+            index: dict[str, list[str]] = {}
             for alias, item_ids in self._alias_item_ids.items():
                 normalized = normalize_statement_label(alias, balance_sheet=statement == "balance_sheet")
                 candidates = index.setdefault(normalized, [])
                 for item_id in item_ids:
-                    if start <= int(str(item_id)[:2]) <= end and item_id not in candidates:
+                    if start <= item_id[:2] <= end and item_id not in candidates:
                         candidates.append(item_id)
             self._candidate_indexes[statement] = index
         normalized = normalize_statement_label(name, balance_sheet=statement == "balance_sheet")
@@ -145,7 +144,7 @@ class LineItemChart:
         # ID-0 rows are explicit chart instructions, not financial candidates.
         normalized_name = clean_cell_text(name)
         return next((item for alias, item in self.items.items()
-                     if item.item_id == 0 and clean_cell_text(alias) == normalized_name), None)
+                     if item.item_id == "0" and clean_cell_text(alias) == normalized_name), None)
 
     def __getitem__(self, name: str) -> LineItem:
         item = self.get(name)
@@ -153,7 +152,7 @@ class LineItemChart:
             raise KeyError(name)
         return item
 
-    def get_item_id(self, name: str) -> int:
+    def get_item_id(self, name: str) -> str:
         item = self.get(name)
         if item is None:
             raise KeyError(f"Unknown financial statement line item: {name!r}") from None
@@ -165,26 +164,26 @@ class LineItemChart:
         """Return ordered aliases and canonical names for a statement family."""
         if statement == "balance_sheet" or "资产负债表" in statement:
             statement = "balance_sheet"
-            start = int(str(ASSETS_ID)[:2])
-            end = int(str(EQUITY_ID)[:2])
+            start = ASSETS_ID[:2]
+            end = EQUITY_ID[:2]
         elif statement == "income_statement" or "利润表" in statement:
             statement = "income_statement"
-            start = int(str(OPERATING_REVENUE_ID)[:2])
-            end = int(str(PER_SHARE_ITEMS_ID)[:2])
+            start = OPERATING_REVENUE_ID[:2]
+            end = PER_SHARE_ITEMS_ID[:2]
         elif statement == "cash_flow_statement" or "现金流量表" in statement:
             statement = "cash_flow_statement"
-            start = int(str(CASH_FLOW_NET_PARENTS[0])[:2])
-            end = int(str(CLOSING_CASH_ID)[:2])
+            start = CASH_FLOW_NET_PARENTS[0][:2]
+            end = CLOSING_CASH_ID[:2]
         else:
             return {}
 
         canonical_items = [
             item for item in self._items_by_id.values()
-            if start <= int(str(item.item_id)[:2]) <= end
+            if start <= item.item_id[:2] <= end
         ]
         alias_items = [
             (name, item) for name, item in self.items.items()
-            if start <= int(str(item.item_id)[:2]) <= end
+            if start <= item.item_id[:2] <= end
         ]
         entries = (
             [(item.name, item) for item in canonical_items] + alias_items
@@ -197,7 +196,7 @@ class LineItemChart:
         if statement == "balance_sheet":
             totals = {
                 name: item for name, item in self.items.items()
-                if item.item_id == 0
+                if item.item_id == "0"
                 and re.fullmatch(r"负债[和及].*权益.*(?:总计|合计)", name)
             }
             for name, item in totals.items():

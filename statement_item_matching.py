@@ -56,14 +56,14 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
             "de6c601a996aa46079fb9deb8596c572",
             "bc1f07a260e88050a555931b2f3bd621",
         }:
-            item = chart._items_by_id.get(110201)
+            item = chart._items_by_id.get('110201')
         if label == "可供出售金融资产":
             item = chart._items_by_id.get(
-                110106 if asset_section == "current" else 110204
+                '110106' if asset_section == "current" else '110204'
             )
-        elif (item is not None and item.item_id == 110108
+        elif (item is not None and item.item_id == '110108'
                 and asset_section == "noncurrent"):
-            item = chart._items_by_id.get(110217)
+            item = chart._items_by_id.get('110217')
         return item, False, 1.0 if item is not None else None
 
     if names is None:

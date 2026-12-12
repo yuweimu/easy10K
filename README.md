@@ -257,6 +257,12 @@ For interactive API documentation, open [the API docs](http://localhost:8000/doc
 | GET | `/health` | Basic application health response. |
 | POST | `/submit/` | Example text-submission endpoint. |
 
+Item IDs are strings throughout the Python models, JSON API, and dashboard
+(for example, `"110101"`). Chart rows remain `ID|中文名称`; IDs are not parsed as
+numbers. Statement item tables store IDs as `TEXT`, with an idempotent schema
+migration preserving existing values. Amounts and equation coefficients remain
+numeric. Historical digestion JSON with numeric IDs is normalized when read.
+
 ### Docker setup
 
 The [Compose configuration](./docker-compose.yml) starts PostgreSQL, runs the digest job, then starts the API after the digest job succeeds:

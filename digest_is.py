@@ -110,8 +110,8 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # Sinopec 2020 H1 leaves minority OCI undisclosed; its reported minority
     # comprehensive income therefore cannot be reconciled from the printed rows.
     "a9c5681027c8013b66700cc552647ee4": {
-        ("comprehensive_income_by_ownership", 5801),
-        ("comprehensive_income_by_ownership", 5803),
+        ("comprehensive_income_by_ownership", '5801'),
+        ("comprehensive_income_by_ownership", '5803'),
     },
     # Sinopec's 2022 annual income statement reports consolidated OCI and
     # parent/minority comprehensive-income totals, but no parent/minority OCI
@@ -201,7 +201,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # The source reports the 570101 subtotal but has no component values for
     # its child rows, so their parsed zero placeholders cannot reconcile it.
     "64b518f828cafb0daf7bff46ea9b4d58": {
-        ("children_sum", 570101),
+        ("children_sum", '570101'),
     },
     "09f90159437d97d2effb0d1fbc11f424": {
         ("children_sum", COMPREHENSIVE_INCOME_ID),
@@ -485,7 +485,7 @@ def accounting_equations(state, result):
     # children have themselves been derived from their reported components.
     for parent in sorted((OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID,
                           OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, 570102,
+                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, '570102',
                           OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
                          key=lambda item_id: len(str(item_id)), reverse=True):
         children = [item_id for item_id in values
@@ -529,7 +529,7 @@ def accounting_equations(state, result):
         if children:
             # Investment income from associates and joint ventures (4401) is
             # disclosed as a component already included in the 44 total.
-            if parent == INVESTMENT_INCOME_ID and 4401 in children:
+            if parent == INVESTMENT_INCOME_ID and '4401' in children:
                 print_skipped_subtotal(result["pdf_hash"], parent,
                                        "associate and joint-venture income is already included")
                 continue

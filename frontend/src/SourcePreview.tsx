@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 export type SourceSelection = {
-  stockCode: string; date: string; itemId: number; label: string; creationTime: string;
+  stockCode: string; date: string; itemId: string; label: string; creationTime: string;
 };
 type SourceLocation = {
   pdf_hash: string; page_number: number; bbox: number[];
