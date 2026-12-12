@@ -13,17 +13,17 @@ class LineItemChartItemNamesTests(unittest.TestCase):
         source_path = Path(self.temp_dir.name, "line-item-chart.txt")
         source_path.write_text(
             "\n".join((
-                "11|资产",
-                "1101|流动资产",
-                "110101|货币资金",
-                "110101|现金",
-                "21|负债",
-                "31|股东权益",
+                "bs.Asset|资产",
+                "bs.Asset.01|流动资产",
+                "bs.Asset.01.01|货币资金",
+                "bs.Asset.01.01|现金",
+                "bs.Liability|负债",
+                "bs.Equity|股东权益",
                 "0|负债和股东权益总计",
-                "41|营业收入",
-                "4101|其中：营业收入",
-                "81|经营活动产生的现金流量净额",
-                "87|期末现金及现金等价物余额",
+                "is.TotalRevenue|营业收入",
+                "is.TotalRevenue.01|其中：营业收入",
+                "cf.operating|经营活动产生的现金流量净额",
+                "cf.87|期末现金及现金等价物余额",
             )),
             encoding="utf-8",
         )
@@ -86,8 +86,8 @@ class LineItemChartItemNamesTests(unittest.TestCase):
 
     def test_prefixes_and_unlisted_receipt_wording_are_not_automatic_matches(self):
         path = Path(self.temp_dir.name, "strict.txt")
-        path.write_text("810129|存放中央银行款项净减少额\n"
-                        "830104|取得借款收到的现金\n", encoding="utf-8")
+        path.write_text("cf.operating.01.29|存放中央银行款项净减少额\n"
+                        "cf.financing.01.04|取得借款收到的现金\n", encoding="utf-8")
         chart = LineItemChart(path)
         self.assertIsNone(chart.get("存放中央银行款项"))
         self.assertIsNone(chart.get("发行某种新证券收到的现金"))
@@ -103,8 +103,9 @@ class LineItemChartItemNamesTests(unittest.TestCase):
 
     def test_family_filtering_precedes_exact_caption_selection(self):
         path = Path(self.temp_dir.name, "families.txt")
-        path.write_text("110103|同名项目\n810129|同名项目\n"
-                        "4103|利息收入\n422503|利息收入\n", encoding="utf-8")
+        path.write_text("bs.Asset.01.03|同名项目\ncf.operating.01.29|同名项目\n"
+                        "is.TotalRevenue.03|利息收入\n"
+                        "is.TotalCosts.03|利息收入\n", encoding="utf-8")
         chart = LineItemChart(path)
         self.assertIsNone(chart.get("同名项目"))
         self.assertEqual(chart.get("同名项目", statement_type="balance_sheet").item_id, 'bs.Asset.01.03')
@@ -145,8 +146,10 @@ class LineItemChartItemNamesTests(unittest.TestCase):
 
     def test_comments_are_skipped_without_ending_chart_loading(self):
         path = Path(self.temp_dir.name, "comments.txt")
-        path.write_text("# 资产类\n11|资产\n\t\t# 借款类\n830120|取得借款收到的现金 # 来源 | 备注\n"
-                        "  #830125|注释中的项目\n830125|发行债券收到的现金\n", encoding="utf-8")
+        path.write_text("# 资产类\nbs.Asset|资产\n\t\t# 借款类\n"
+                        "cf.financing.01.20|取得借款收到的现金 # 来源 | 备注\n"
+                        "  #cf.financing.01.25|注释中的项目\n"
+                        "cf.financing.01.25|发行债券收到的现金\n", encoding="utf-8")
         chart = LineItemChart(path)
         self.assertEqual(set(chart._items_by_id), {'bs.Asset', 'cf.financing.01.20', 'cf.financing.01.25'})
         self.assertEqual(chart.get_item_id("取得借款收到的现金"), 'cf.financing.01.20')

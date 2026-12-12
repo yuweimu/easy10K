@@ -36,7 +36,7 @@ def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance, *
 
 
 def check_required_items(result, state, stock_code, required_ids,
-                         required_item_exceptions=(), required_numeric_ids=(), *,
+                         required_item_exceptions=(), required_amount_ids=(), *,
                          require_nonzero=False, excluded_ids=(), source_exceptions=(),
                          chart=None, alternatives=None):
     """Validate shared amounts with explicit statement-family presence/value rules."""
@@ -57,7 +57,7 @@ def check_required_items(result, state, stock_code, required_ids,
         amount = state.amounts[candidate]
         if require_nonzero:
             return amount is not None and amount != 0
-        return required_id not in required_numeric_ids or amount is not None
+        return required_id not in required_amount_ids or amount is not None
 
     missing = [item_id for item_id in required_ids
                if (stock_code, item_id) not in required_item_exceptions

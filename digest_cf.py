@@ -214,7 +214,7 @@ def accounting_equations(state, result):
 def check_report(row, chart, *, absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE,
                  relative_tolerance=DEFAULT_RELATIVE_TOLERANCE, emit_equations=False):
     required_ids = REQUIRED_IDS
-    required_numeric_ids = ('cf.86', 'cf.87')
+    required_amount_ids = ('cf.86', 'cf.87')
     if row["pdf_hash"] in {"a9c5681027c8013b66700cc552647ee4",
                             "d327f2a3123012ff905c38a9858e8b46",
                             "e260c26fb81ef16d4d4de29886bfdf09",
@@ -228,10 +228,10 @@ def check_report(row, chart, *, absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE,
         # cash balances; keep those absent rows out of its required set.
         required_ids = tuple(item_id for item_id in REQUIRED_IDS
                              if item_id not in ('cf.86', 'cf.87'))
-        required_numeric_ids = ()
+        required_amount_ids = ()
     result = check_statement(row, chart, "cash_flow_statement", required_ids, accounting_equations,
                              absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
-                             required_numeric_ids=required_numeric_ids,
+                             required_amount_ids=required_amount_ids,
                              emit_equations=emit_equations,
                              source_equation_exceptions=SOURCE_EQUATION_EXCEPTIONS.get(
                                  row["pdf_hash"], ()))

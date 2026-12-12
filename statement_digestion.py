@@ -59,11 +59,11 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
     validate_stock_code = True
     require_numeric_amounts = True
 
-    def __init__(self, required_ids, equation_builder, required_numeric_ids,
+    def __init__(self, required_ids, equation_builder, required_amount_ids,
                  required_item_exceptions, source_equation_exceptions):
         self.required_ids = required_ids
         self.equation_builder = equation_builder
-        self.required_numeric_ids = required_numeric_ids
+        self.required_amount_ids = required_amount_ids
         self.required_item_exceptions = required_item_exceptions
         self.source_equation_exceptions = source_equation_exceptions
 
@@ -102,7 +102,7 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
     def check_required(self, state, row, chart, result):
         stock_code = str(row.get("stock_code"))
         check_required_items(result, state, stock_code, self.required_ids,
-                             self.required_item_exceptions, self.required_numeric_ids)
+                             self.required_item_exceptions, self.required_amount_ids)
 
     def adjust_equations(self, state, row, chart, result, equations,
                          absolute_tolerance, relative_tolerance):
@@ -132,12 +132,12 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
 
 def check_statement(row, chart, statement, required_ids, equation_builder, *,
                     absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE, relative_tolerance=DEFAULT_RELATIVE_TOLERANCE,
-                    required_numeric_ids=(), required_item_exceptions=(),
+                    required_amount_ids=(), required_item_exceptions=(),
                     source_equation_exceptions=(), emit_equations=False):
     """Digest an income or cash-flow statement through the common pipeline."""
     return digest_statement(
         row, chart, statement,
-        policy=_IncomeCashFlowPolicy(required_ids, equation_builder, required_numeric_ids,
+        policy=_IncomeCashFlowPolicy(required_ids, equation_builder, required_amount_ids,
                                      required_item_exceptions, source_equation_exceptions),
         absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
         emit_equations=emit_equations,

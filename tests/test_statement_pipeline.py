@@ -146,21 +146,23 @@ class SharedStatementPipelineTests(unittest.TestCase):
                 policy=digest_bs.BalanceSheetDigestionPolicy(),
             )
         self.assertIn(
-            "Item 1101(流动资产): 120621320 differs from immediate children sum 119886137",
+            "Item bs.Asset.01(流动资产): 120621320 differs from immediate children sum 119886137",
             result["issues"],
         )
 
     def test_required_items_distinguish_blank_numeric_values_from_valid_zeros(self):
-        state = ParsedStatement(amounts={1: None, 2: Decimal("0")})
+        state = ParsedStatement(amounts={'bs.Asset.01': None, 'bs.Asset.02': Decimal("0")})
         result = {"checks": [], "issues": []}
         check_required_items(
-            result, state, "600519", (1, 2, 3),
-            required_item_exceptions={("600519", 3)}, required_numeric_ids=(1, 2),
+            result, state, "600519", ('bs.Asset.01', 'bs.Asset.02', 'bs.Asset.03'),
+            required_item_exceptions={("600519", 'bs.Asset.03')},
+            required_amount_ids=('bs.Asset.01', 'bs.Asset.02'),
         )
         self.assertEqual(result["checks"], [{
-            "check": "required_items", "checked": 3, "passed": False, "failed_item_ids": [1],
+            "check": "required_items", "checked": 3, "passed": False,
+            "failed_item_ids": ['bs.Asset.01'],
         }])
-        self.assertEqual(result["issues"], ["Required items missing or blank: 1"])
+        self.assertEqual(result["issues"], ["Required items missing or blank: bs.Asset.01"])
 
     def test_required_nonzero_items_support_chart_exclusions_and_alternate_cash(self):
         for alternate_cash in (Decimal("5"), Decimal("0")):
@@ -168,7 +170,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
                 state = ParsedStatement(amounts={'bs.Asset.01.02': alternate_cash})
                 result = {"pdf_hash": "test", "checks": [], "issues": []}
                 check_required_items(
-                    result, state, "600519", ('bs.Asset.01.01', 'bs.Asset.02.42', 'bs.Asset', 999999999),
+                    result, state, "600519", ('bs.Asset.01.01', 'bs.Asset.02.42', 'bs.Asset', 'bs.Asset.99.99'),
                     require_nonzero=True, excluded_ids={'bs.Asset.02.42'}, source_exceptions={'bs.Asset'},
                     chart=self.chart, alternatives={'bs.Asset.01.01': ('bs.Asset.01.02',)},
                 )

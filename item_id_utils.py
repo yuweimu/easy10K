@@ -4,7 +4,11 @@ import re
 
 
 _ITEM_BODY_RE = re.compile(r"(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|NetProfit|OCI|TCI|EPS|operating|investing|financing)(?:\.\d{2})*")
-_PREFIXED_ID_RE = re.compile(r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|NetProfit|OCI|TCI|EPS|\d{2})(?:\.\d{2})*")
+_PREFIXED_ID_RE = re.compile(
+    r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|"
+    r"NetProfit|OCI|TCI|EPS|operating|investing|financing|\d{2})"
+    r"(?:\.\d{2})*"
+)
 
 
 def _statement_prefix(item_id: str) -> str:
@@ -94,8 +98,9 @@ def item_id_child(parent_id: str, segment: str) -> str:
 
 
 def stringify_item_ids(value, key=None):
-    """Normalize canonical item IDs at JSON boundaries without touching amounts."""
+    """Normalize canonical IDs at JSON boundaries without touching amounts."""
     id_fields = {"item_id", "parent_id", "target", "k"}
+    id_maps = {"amounts", "child_amounts", "coefficients"}
     id_lists = {"children", "failed_item_ids", "missing_item_ids", "excluded_item_ids",
                 "required_terms", "excluded_ids", "derived_items", "shifted_items"}
     if key in id_fields and value is not None:
@@ -108,7 +113,12 @@ def stringify_item_ids(value, key=None):
                 try:
                     normalized_name = canonical_item_id(name)
                 except ValueError:
-                    pass
+                    if key in id_maps:
+                        raise
+            elif key in id_maps:
+                normalized_name = canonical_item_id(name)
+            elif key in id_lists:
+                normalized_name = str(name)
             normalized[normalized_name] = stringify_item_ids(child, name)
         return normalized
     if isinstance(value, (list, tuple)):
