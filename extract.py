@@ -239,15 +239,16 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[li
             end = index + 1
             # Wrapped labels can split into fragments longer than a few
             # characters (e.g. ``4.现金流量套期`` + ``损益的有效部分``).
-            # Only join a nonnumeric following row when both the existing and
-            # combined labels remain prefixes of known chart items.
-            while (end < len(rows) and can_be_item_name(label)
-                   and is_nonnumeric_row(rows[end])):
+            # A synonym can span the line break, so the first fragment alone
+            # need not prefix a normalized chart caption. An exact joined
+            # match is sufficient; partial joins still require both prefixes.
+            while end < len(rows) and is_nonnumeric_row(rows[end]):
                 continuation = rows[end]
                 merged_label = label + continuation[0]
-                if not can_be_item_name(merged_label):
-                    break
                 normalized = compact_label(merged_label)
+                if normalized not in names and not (
+                        can_be_item_name(label) and can_be_item_name(merged_label)):
+                    break
                 label = canonical_names.get(normalized, merged_label)
                 current[0] = label
                 index = end

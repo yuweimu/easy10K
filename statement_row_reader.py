@@ -46,7 +46,8 @@ def _continues_after_project_header(lines, line_index, label, names):
             continuation_index += 1
             continue
         continuation = normalize_statement_label(continuation_cells[0])
-        return any(normalize_statement_label(name) == label + continuation for name in names)
+        combined = normalize_statement_label(label + continuation)
+        return any(normalize_statement_label(name) == combined for name in names)
     return False
 
 
@@ -62,7 +63,9 @@ def _continues_in_next_row(lines, line_index, label, names):
             continue
         if any(clean_cell_text(cell) for cell in continuation_cells[1:]):
             return False
-        combined = label + continuation
+        # Normalize again after joining: synonyms can span the line break
+        # (for example 联营企业和合营企 + 业).
+        combined = normalize_statement_label(label + continuation)
         return any(normalize_statement_label(name) == combined for name in names)
     return False
 

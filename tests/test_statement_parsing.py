@@ -12,6 +12,8 @@ class NormalizeStatementLabelTests(unittest.TestCase):
             ("发放贷款及垫款(1年内)", "发放贷款和垫款(一年内)"),
             ("发放贷款和垫款(1年内)", "发放贷款和垫款(一年内)"),
             ("发放垫款和贷款(1年内)", "发放贷款和垫款(一年内)"),
+
+            ("其中:应付利息", "应付利息"),
         )
         for source, expected in cases:
             with self.subTest(source=source):
@@ -54,6 +56,60 @@ class NormalizeStatementLabelTests(unittest.TestCase):
         for source, expected in cases:
             with self.subTest(source=source):
                 self.assertEqual(normalize_statement_label(source), expected)
+
+    def test_balance_sheet_disclosure_matches_using_latest_parent(self):
+        from line_item_chart import LineItemChart
+        from statement_digestion import parse_statement
+        chart = LineItemChart()
+        state = parse_statement(
+            "| 项目 | 期末余额 | 期初余额 |\n"
+            "| 其他应收款 | 100 | |\n"
+            "| 其中：应收利息 | 5 | |\n",
+            chart, "balance_sheet",
+        )
+        item_id = "bs.Asset.Current.OtherReceivables.InterestReceivable"
+        self.assertIn(item_id, state.amounts)
+        self.assertEqual(state.original_names[item_id], "其中:应收利息")
+        self.assertEqual(state.unmapped_rows, [])
+
+    def test_matching_disclosure_prefix_does_not_bypass_ignored_rows(self):
+        from pathlib import Path
+        import tempfile
+        from line_item_chart import LineItemChart
+        from balance_sheet_item_resolver import BalanceSheetItemResolver
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "chart.txt"
+            path.write_text(
+                "bs.Asset.Current.CustomerDeposits|客户存款\n"
+                "0|其中：客户存款\n", encoding="utf-8",
+            )
+            chart = LineItemChart(path)
+            resolver = BalanceSheetItemResolver(chart)
+            self.assertEqual(resolver.resolve("其中:客户存款").item_id, "0")
+            self.assertEqual(resolver.sections.stack, ["bs"])
+            self.assertEqual(resolver.resolve("客户存款").item_id,
+                             "bs.Asset.Current.CustomerDeposits")
+
+    def test_wrapped_associate_income_preserves_first_row_amount(self):
+        from decimal import Decimal
+        from line_item_chart import LineItemChart
+        from statement_digestion import parse_statement
+        for repeated_header in ("", "| 项目 | 本期 | 上期 |\n| --- | --- | --- |\n"):
+            with self.subTest(repeated_header=bool(repeated_header)):
+                state = parse_statement(
+                    "| 项目 | 本期 | 上期 |\n"
+                    "| 营业总收入 | 200,000,000 | 150,000,000 |\n"
+                    "| 投资收益 | 127,904,281.28 | 99,738,765.09 |\n"
+                    "| 其中：对联营企业和合营企 | -4,116,070.70 | 1,923,835.45 |\n"
+                    + repeated_header +
+                    "| 业的投资收益 | | |\n"
+                    "| 营业利润 | 24,946,935,082.74 | 18,001,510,273.08 |\n",
+                    LineItemChart(), "income_statement",
+                )
+                self.assertEqual(state.amounts["is.TotalRevenue.11.01"], Decimal("-4116070.70"))
+                self.assertEqual(state.unmapped_rows, [])
+                self.assertEqual(state.issues, [])
+                self.assertIn("is.51", state.amounts)
 
 if __name__ == "__main__":
     unittest.main()
