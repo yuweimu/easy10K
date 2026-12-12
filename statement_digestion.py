@@ -7,7 +7,6 @@ from statement_parsing import (
 )
 from statement_pipeline import digest_statement
 from digest_cli import run_digest_cli
-from item_ids import OPERATING_REVENUE_ID
 from line_item_storage import LineItemStorage
 from shifted_amounts import resolve_shifted_amounts
 from statement_models import Equation, ParsedStatement
@@ -75,18 +74,18 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
     def prepare(self, state, row, chart, result, absolute_tolerance, relative_tolerance):
         statement = result["statement"]
         if (statement == "income_statement"
-                and OPERATING_REVENUE_ID in state.amounts
-                and state.amounts[OPERATING_REVENUE_ID] in (None, Decimal(0))):
+                and 'is.TotalRevenue' in state.amounts
+                and state.amounts['is.TotalRevenue'] in (None, Decimal(0))):
             revenue_children = [
                 item_id for item_id in state.amounts
-                if item_id_parent(item_id) == OPERATING_REVENUE_ID
+                if item_id_parent(item_id) == 'is.TotalRevenue'
             ]
             if revenue_children:
-                state.amounts[OPERATING_REVENUE_ID] = sum(
+                state.amounts['is.TotalRevenue'] = sum(
                     (state.amounts[item_id] or Decimal(0) for item_id in revenue_children),
                     Decimal(0),
                 )
-                state.derived_items.add(OPERATING_REVENUE_ID)
+                state.derived_items.add('is.TotalRevenue')
         equations = self.equation_builder(state, result)
         excluded_equations = set(self.source_equation_exceptions)
         if excluded_equations:

@@ -11,7 +11,7 @@ from types import TracebackType
 from typing import Literal, Self, get_args
 
 from dotenv import load_dotenv
-from item_ids import EPS_DILUTED_ID, EPS_ID, UNMAPPED_ITEM_ID, stringify_item_ids
+from item_id_utils import stringify_item_ids
 from item_id_utils import canonical_item_id
 
 
@@ -297,7 +297,7 @@ class LineItemStorage:
     ) -> None:
         """Upsert an item, excluding ignored IDs and unconfigured persistence."""
         item_id = canonical_item_id(item_id)
-        if not item_id or item_id == "0" or item_id == UNMAPPED_ITEM_ID or not self.database_url:
+        if not item_id or item_id == "0" or item_id == '99.00.00.01' or not self.database_url:
             return
         self._ensure_table()
         connection = self._connect()
@@ -783,7 +783,7 @@ class LineItemStorage:
             record["item_id"] = canonical_item_id(record["item_id"])
             record["amount_unit"] = (
                 "元/股" if statement == "income_statement"
-                and record["item_id"] in {EPS_ID, EPS_DILUTED_ID} else "元"
+                and record["item_id"] in {'is.59.01', 'is.59.03'} else "元"
             )
         return records
 

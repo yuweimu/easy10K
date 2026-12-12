@@ -3,47 +3,34 @@
 import re
 
 
-_ITEM_BODY_RE = re.compile(r"(?:Asset|Liability|Equity|TotalRevenue|\d{2})(?:\.\d{2})*")
-_PREFIXED_ID_RE = re.compile(r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|\d{2})(?:\.\d{2})*")
-_NAMED_ROOTS = {"11": "Asset", "21": "Liability", "31": "Equity", "41": "TotalRevenue"}
-
-
-def _name_root(item_id: str) -> str:
-    root, separator, descendants = item_id.partition(".")
-    named_root = _NAMED_ROOTS.get(root, root)
-    return named_root + (separator + descendants if separator else "")
+_ITEM_BODY_RE = re.compile(r"(?:Asset|Liability|Equity|TotalRevenue|operating|investing|financing)(?:\.\d{2})*")
+_PREFIXED_ID_RE = re.compile(r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|operating|investing|financing)(?:\.\d{2})*")
 
 
 def _statement_prefix(item_id: str) -> str:
     root = item_id.split(".", 1)[0]
-    if root in {"bs.Asset", "bs.Liability", "bs.Equity"}:
+    if root in {"Asset", "Liability", "Equity"}:
         return "bs"
-    if root == "TotalRevenue" or root.isdigit() and "42" <= root <= "60":
-        return "is"
-    if root.isdigit() and "81" <= root <= "87":
+    if root in {"operating", "investing", "financing"}:
         return "cf"
+    if root == "TotalRevenue":
+        return "is"
     raise ValueError(f"Invalid statement item ID: {item_id!r}")
 
 
-def canonical_item_id(value: str | int) -> str:
-    """Return a prefixed canonical ID, accepting legacy IDs for migration."""
+def canonical_item_id(value: str) -> str:
+    """Validate and return a statement-prefixed ID with a named chart root."""
     text = str(value).strip()
     if text in {"0", "99.00.00.01"}:
         return text
     if _PREFIXED_ID_RE.fullmatch(text):
         prefix, item_body = text.split(".", 1)
-        named_body = _name_root(item_body)
-        expected_prefix = _statement_prefix(named_body)
+        expected_prefix = _statement_prefix(item_body)
         if prefix != expected_prefix:
             raise ValueError(f"Statement prefix does not match item ID: {value!r}")
-        return f"{prefix}.{named_body}"
+        return text
     if _ITEM_BODY_RE.fullmatch(text):
-        named_body = _name_root(text)
-        return f"{_statement_prefix(named_body)}.{named_body}"
-    if text.isascii() and text.isdigit() and len(text) >= 2 and (len(text) - 2) % 2 == 0:
-        dotted = ".".join((text[:2], *(text[index:index + 2] for index in range(2, len(text), 2))))
-        named_body = _name_root(dotted)
-        return f"{_statement_prefix(named_body)}.{named_body}"
+        return f"{_statement_prefix(text)}.{text}"
     raise ValueError(f"Invalid statement item ID: {value!r}")
 
 
@@ -54,7 +41,7 @@ def item_id_parent(item_id: str) -> str | None:
 
 
 def item_id_family(item_id: str) -> str:
-    """Return the prefixed chart family, e.g. ``bs.Liability`` or ``is.42``."""
+    """Return the prefixed chart family, e.g. ``bs.Liability`` or ``is.TotalRevenue``."""
     segments = canonical_item_id(item_id).split(".")
     return ".".join(segments[:2]) if segments[0] in {"bs", "is", "cf"} else segments[0]
 
@@ -69,7 +56,10 @@ def item_id_sort_key(item_id: str) -> tuple[int, ...]:
     """Sort by statement, chart root, and numeric hierarchy segments."""
     segments = canonical_item_id(item_id).split(".")
     prefix_order = {"bs": 10, "is": 20, "cf": 30}
-    root_order = {"Asset": 11, "Liability": 21, "Equity": 31, "TotalRevenue": 41}
+    root_order = {
+        "Asset": 1, "Liability": 2, "Equity": 3, "TotalRevenue": 1,
+        "operating": 1, "investing": 2, "financing": 3,
+    }
     prefix = segments[0]
     root = segments[1] if prefix in prefix_order else prefix
     hierarchy = segments[2:] if prefix in prefix_order else segments[1:]
@@ -89,3 +79,28 @@ def item_id_child(parent_id: str, segment: str) -> str:
     if not segment.isascii() or not segment.isdigit() or len(segment) != 2:
         raise ValueError(f"Invalid statement item ID segment: {segment!r}")
     return f"{canonical_item_id(parent_id)}.{segment}"
+
+
+def stringify_item_ids(value, key=None):
+    """Normalize canonical item IDs at JSON boundaries without touching amounts."""
+    id_fields = {"item_id", "parent_id", "target", "k"}
+    id_lists = {"children", "failed_item_ids", "missing_item_ids", "excluded_item_ids",
+                "required_terms", "excluded_ids", "derived_items", "shifted_items"}
+    if key in id_fields and value is not None:
+        return canonical_item_id(value)
+    if isinstance(value, dict):
+        normalized = {}
+        for name, child in value.items():
+            normalized_name = name
+            if isinstance(name, str):
+                try:
+                    normalized_name = canonical_item_id(name)
+                except ValueError:
+                    pass
+            normalized[normalized_name] = stringify_item_ids(child, name)
+        return normalized
+    if isinstance(value, (list, tuple)):
+        if key in id_lists:
+            return [canonical_item_id(child) for child in value]
+        return [stringify_item_ids(child) for child in value]
+    return value

@@ -1,7 +1,6 @@
 """Statement-family policies for the shared parsing loop."""
 
 import re
-from item_ids import EPS_ID, EPS_DILUTED_ID, ROOT_ITEM_ID, UNMAPPED_ITEM_ID
 from statement_parsing import clean_cell_text, normalize_statement_label, parse_cell_amount, select_amount_column
 from statement_item_resolver import StatementItemResolver
 from statement_accumulator import StatementAccumulator, BalanceSheetAccumulator
@@ -94,12 +93,12 @@ class IncomeCashFlowParsingPolicy:
         try:
             amount = parse_cell_amount(current_amount_text)
         except ValueError:
-            if item_id in (EPS_ID, EPS_DILUTED_ID) and clean_cell_text(cells[column]) in {"不适用", "不适用。"}:
+            if item_id in ('is.59.01', 'is.59.03') and clean_cell_text(cells[column]) in {"不适用", "不适用。"}:
                 amount = None
             else:
                 raise
         if (pdf_hash == "1dc200f30e090a018619fb0c03157edb"
-                and item_id == 'cf.81.01.29'
+                and item_id == 'cf.operating.01.29'
                 and normalized_label_name == "存放同业及其他金融机构款项净额"
                 and amount == 0
                 and not self.resolver.in_operating_cash_outflows):
@@ -116,9 +115,9 @@ class IncomeCashFlowParsingPolicy:
         if self.statement_type == "cash_flow_statement" and amount is not None:
             # A populated inflow subtotal closes that block. The next row
             # can be an ambiguous first outflow without a separate heading.
-            if item_id in {'cf.81.01', 'cf.82.01', 'cf.83.01'}:
+            if item_id in {'cf.operating.01', 'cf.investing.01', 'cf.financing.01'}:
                 self.resolver.sections.observe(item_id_child(item_id_parent(item_id), "02"))
-            elif item_id in {'cf.81.02', 'cf.82.02', 'cf.83.02'}:
+            elif item_id in {'cf.operating.02', 'cf.investing.02', 'cf.financing.02'}:
                 self.resolver.sections.observe(item_id_family(item_id))
         return added
 
@@ -145,7 +144,7 @@ class BalanceSheetParsingPolicy:
         if self.resolver.last_ambiguity:
             self.state.issues.append(f"Line {row.line}: {self.resolver.last_ambiguity}")
         self.unmatched = item is None
-        return item.item_id if item is not None and item.item_id not in (0, ROOT_ITEM_ID, UNMAPPED_ITEM_ID) else None
+        return item.item_id if item is not None and item.item_id not in (0, '0', '99.00.00.01') else None
 
     def handle_unmapped(self, row):
         label = row.label

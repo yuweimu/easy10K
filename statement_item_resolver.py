@@ -4,12 +4,6 @@ import re
 from statement_item_matching import _find_statement_item
 from statement_parsing import normalize_statement_label
 from digest_cli import is_banking_company, is_insurance_company
-from item_ids import (
-    ASSET_IMPAIRMENT_LOSS_ID, OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-    OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, OPERATING_COST_ID,
-    COMPREHENSIVE_INCOME_OWNERS_ID, COMPREHENSIVE_INCOME_NONCONTROLLING_ID,
-    COMPREHENSIVE_INCOME_ID,
-)
 from line_item_chart import LineItem
 from statement_report_rules import SOURCE_CASH_FLOW_ROWS, SOURCE_INCOME_ROWS
 from statement_resolution_context import AccountingSections, ambiguity_message
@@ -69,8 +63,8 @@ class StatementItemResolver:
 
     def _context_candidates(self, candidates):
         if self.statement_type == "cash_flow_statement":
-            if self.financing_instrument == "debt" and any(item.item_id == 'cf.83.01.04' for item in candidates):
-                return [item for item in candidates if item.item_id == 'cf.83.01.04']
+            if self.financing_instrument == "debt" and any(item.item_id == 'cf.financing.01.04' for item in candidates):
+                return [item for item in candidates if item.item_id == 'cf.financing.01.04']
             return self.sections.scope(candidates)
         # Detail sections take precedence over the broad statement presentation.
         parent = self.oci_group or self.active_income_parent_id
@@ -119,7 +113,7 @@ class StatementItemResolver:
                 self.active_income_parent_id = None
                 self.oci_group = None
         if self.statement_type == "cash_flow_statement":
-            for caption, parent in (("经营活动", 'cf.81'), ("投资活动", 'cf.82'), ("筹资活动", 'cf.83')):
+            for caption, parent in (("经营活动", 'cf.operating'), ("投资活动", 'cf.investing'), ("筹资活动", 'cf.financing')):
                 if re.search(caption + r"(?:产生|使用)的现金流量", normalized_label_name):
                     self.sections.observe(parent)
                     self.financing_instrument = None
@@ -178,32 +172,32 @@ class StatementItemResolver:
             source_override = normalized_label_name in SOURCE_INCOME_ROWS.get(self.pdf_hash, {})
             if (not source_override and item_id is not None
                     and normalized_label_name == "资产减值损失" and self.in_operating_costs):
-                item_id = ASSET_IMPAIRMENT_LOSS_ID
-            if normalized_label_name.lstrip("－-–—−") == "其他" and self.oci_group in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-                                                    OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
+                item_id = 'is.42.27'
+            if normalized_label_name.lstrip("－-–—−") == "其他" and self.oci_group in ('is.57.01.01',
+                                                    'is.57.01.03'):
                 item_id = _dynamic_other_item(chart, self.oci_group)
             normalized_oci_heading = normalize_statement_label(normalized_label_name)
             if "不能重分类进损益的其他综合收益" in normalized_oci_heading:
                 # Some OCR/manual tables join an OCI subsection heading to
                 # the first detail row; retain that subsection for following
                 # context-sensitive disclosures such as shadow accounting.
-                self.oci_group = OTHER_COMPREHENSIVE_GROUP_CURRENT_ID
+                self.oci_group = 'is.57.01.01'
             elif "将重分类进损益的其他综合收益" in normalized_oci_heading:
-                self.oci_group = OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID
-            elif item_id in (OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-                             OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID):
+                self.oci_group = 'is.57.01.03'
+            elif item_id in ('is.57.01.01',
+                             'is.57.01.03'):
                 self.oci_group = item_id
             elif (self.oci_group is not None and item_id is not None
                   and not is_item_descendant(item_id, self.oci_group)):
                 self.oci_group = None
             self.in_operating_costs = item_id is not None and (
-                item_id == OPERATING_COST_ID or is_item_descendant(item_id, OPERATING_COST_ID)
+                item_id == 'is.42' or is_item_descendant(item_id, 'is.42')
             )
             self._update_income_section(item_id, normalized_label_name)
         elif item_id is not None:
             self.sections.observe(item_id, can_open=len(candidates) <= 1)
             if len(candidates) <= 1:
-                self.financing_instrument = "debt" if item_id == 'cf.83.01.04' else None
+                self.financing_instrument = "debt" if item_id == 'cf.financing.01.04' else None
         return item_id
 
     def _match_item_id(self, label, item):
@@ -223,19 +217,19 @@ class StatementItemResolver:
                 and "吸收投资收到的现金" in label):
             # A malformed Markdown row can concatenate the financing section
             # caption with its first cash inflow item.
-            item_id = 'cf.83.01.01'
+            item_id = 'cf.financing.01.01'
             self.in_financing_cash_flow_section = True
         if self.statement_type == "cash_flow_statement":
-            if item_id == 'cf.81.01':
+            if item_id == 'cf.operating.01':
                 self.in_operating_cash_outflows = True
-            elif (item_id in ('cf.81', 'cf.81.02')
+            elif (item_id in ('cf.operating', 'cf.operating.02')
                   or self.in_investing_cash_flow_section
                   or self.in_financing_cash_flow_section):
                 self.in_operating_cash_outflows = False
-            if self.in_operating_cash_outflows and item_id == 'cf.81.01.03':
+            if self.in_operating_cash_outflows and item_id == 'cf.operating.01.03':
                 # Some reports retain a net-increase deposit caption in the
                 # outflow section. Preserve its signed amount in that subtotal.
-                item_id = 'cf.81.02.21'
+                item_id = 'cf.operating.02.21'
         if (self.statement_type == "cash_flow_statement"
                 and self.in_investing_cash_flow_section
                 and not is_insurance_company(str(self.stock_code or ""))
@@ -244,24 +238,24 @@ class StatementItemResolver:
                 and not re.search(r"联营|合营", label)
                 and not re.search(r"部分少数股权", label)
                 and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
-            item_id = 'cf.82.02.07'
+            item_id = 'cf.investing.02.07'
         if (self.statement_type == "cash_flow_statement"
                 and self.in_financing_cash_flow_section
-                and 'cf.83.02.03' in chart._items_by_id
+                and 'cf.financing.02.03' in chart._items_by_id
                 and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
-            item_id = 'cf.83.02.03'
-        if item_id == COMPREHENSIVE_INCOME_ID:
+            item_id = 'cf.financing.02.03'
+        if item_id == 'is.58':
             self.in_comprehensive_income_section = True
         elif (self.in_comprehensive_income_section
               and label not in {"归属于母公司股东", "归属于少数股东"}
-              and item_id not in {COMPREHENSIVE_INCOME_OWNERS_ID,
-                                  COMPREHENSIVE_INCOME_NONCONTROLLING_ID}):
+              and item_id not in {'is.58.01',
+                                  'is.58.03'}):
             self.in_comprehensive_income_section = False
         if self.in_comprehensive_income_section:
             if label == "归属于母公司股东":
-                item_id = COMPREHENSIVE_INCOME_OWNERS_ID
+                item_id = 'is.58.01'
             elif label == "归属于少数股东":
-                item_id = COMPREHENSIVE_INCOME_NONCONTROLLING_ID
+                item_id = 'is.58.03'
         if (self.statement_type == "cash_flow_statement"
                 and label == "子公司发行永续债收到的现金"):
             # This disclosure is included in 83.01.01 in some reports, rather

@@ -12,14 +12,6 @@ from urllib.parse import quote, urlsplit
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
-from item_ids import (
-    EPS_DILUTED_ID,
-    EPS_ID,
-    OPERATING_COST_ID,
-    OPERATING_COST_DETAIL_ID,
-    OPERATING_REVENUE_DETAIL_ID,
-    OPERATING_REVENUE_ID,
-)
 from item_id_utils import canonical_item_id, item_id_parent, item_id_sort_key
 from line_item_chart import LineItemChart
 from digest_cli import is_banking_company, is_insurance_company
@@ -288,8 +280,8 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     if statement == "income_statement":
         calculated_item_labels[CALCULATED_GROSS_PROFIT_ID] = "毛利润"
         for date in dates:
-            revenue_item = latest_items.get((date, OPERATING_REVENUE_DETAIL_ID))
-            cost_item = latest_items.get((date, OPERATING_COST_DETAIL_ID))
+            revenue_item = latest_items.get((date, 'is.TotalRevenue.01'))
+            cost_item = latest_items.get((date, 'is.42.01'))
             if not revenue_item or not cost_item:
                 continue
             try:
@@ -328,8 +320,8 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             append_item(child_id, indent_level + 1)
             if (
                 statement == "income_statement"
-                and item_id == OPERATING_COST_ID
-                and child_id == OPERATING_COST_DETAIL_ID
+                and item_id == 'is.42'
+                and child_id == 'is.42.01'
                 and has_calculated_gross_profit
             ):
                 ordered_item_ids.append(CALCULATED_GROSS_PROFIT_ID)
@@ -419,9 +411,9 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             return escape(str(value))
 
     cash_flow_label_overrides = {
-        'cf.81': "一、经营活动产生的现金流量",
-        'cf.82': "二、投资活动产生的现金流量",
-        'cf.83': "三、筹资活动产生的现金流量",
+        'cf.operating': "一、经营活动产生的现金流量",
+        'cf.investing': "二、投资活动产生的现金流量",
+        'cf.financing': "三、筹资活动产生的现金流量",
         'cf.84': "四、汇率变动对现金及现金等价物的影响",
         'cf.85': "五、现金及现金等价物净增加额",
         'cf.86': "\u00a0\u00a0加：期初现金及现金等价物余额",
@@ -477,16 +469,16 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             else ""
         )
         item_language = "zh-CN"
-        per_share = statement == "income_statement" and item_id in {EPS_ID, EPS_DILUTED_ID}
+        per_share = statement == "income_statement" and item_id in {'is.59.01', 'is.59.03'}
         is_income_statement_blank_item = statement == "income_statement" and item_id in {'is.56.01', 'is.56.02', 'is.59'}
         is_income_classification_heading = statement == "income_statement" and item_id in {'is.56.01', 'is.56.02'}
         gross_margin_values: dict[str, str] = {}
         if item_id in {CALCULATED_GROSS_PROFIT_ID, 'is.51', 'is.56'}:
             for date in dates:
                 gross_profit = latest_items.get((date, item_id), {}).get("amount")
-                revenue_item = latest_items.get((date, OPERATING_REVENUE_DETAIL_ID))
+                revenue_item = latest_items.get((date, 'is.TotalRevenue.01'))
                 if revenue_item is None:
-                    revenue_item = latest_items.get((date, OPERATING_REVENUE_ID))
+                    revenue_item = latest_items.get((date, 'is.TotalRevenue'))
                 revenue = revenue_item.get("amount") if revenue_item else None
                 try:
                     if revenue is not None and Decimal(str(revenue)) != 0:
@@ -544,7 +536,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         is_other_profit_loss_group = item_id == OTHER_PROFIT_LOSS_GROUP_ID
         is_other_profit_loss_detail = item_id in other_profit_loss_detail_ids
         initially_collapsed = (
-            (statement == "cash_flow_statement" and item_id in {'cf.82', 'cf.83'})
+            (statement == "cash_flow_statement" and item_id in {'cf.investing', 'cf.financing'})
             or (statement == "income_statement" and item_id in {'is.44', 'is.56', 'is.57', 'is.58', 'is.42.25'})
             or (statement == "balance_sheet" and item_id in {'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'})
         )
@@ -586,7 +578,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         gross_profit_class = " gross-profit-row" if item_id == CALCULATED_GROSS_PROFIT_ID else ""
         hidden_attribute = " hidden" if is_other_profit_loss_detail else ""
         parent_attribute = (
-            f' data-parent-id="{OPERATING_COST_ID}"'
+            f' data-parent-id="{'is.42'}"'
             if item_id == CALCULATED_GROSS_PROFIT_ID else ""
         )
         row_html = (
@@ -1371,7 +1363,7 @@ def get_public_statement_page(
       hierarchyToggleAll.setAttribute('aria-expanded', String(allExpanded));
     }}
   }}
-  const collapsedItems = new Set({json.dumps(['cf.82', 'cf.83'] if statement == "cash_flow_statement" else ['is.44', 'is.56', 'is.57', 'is.58', 'is.42.25'] if statement == "income_statement" else ['bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
+  const collapsedItems = new Set({json.dumps(['cf.investing', 'cf.financing'] if statement == "cash_flow_statement" else ['is.44', 'is.56', 'is.57', 'is.58', 'is.42.25'] if statement == "income_statement" else ['bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
   let otherProfitLossExpanded = false;
   const otherProfitLossToggle = document.querySelector('[data-other-profit-loss-toggle]');
   hierarchyToggleAll?.addEventListener('click', () => {{

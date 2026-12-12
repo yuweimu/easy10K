@@ -201,6 +201,15 @@ BEGIN
                OR item_id ~ '^(4[2-9]|5[0-9]|60)(\.|$)'
                OR item_id ~ '^8[1-7](\.|$)'
         $migration$, item_table);
+        EXECUTE format($migration$
+            UPDATE %I
+            SET item_id = CASE
+                WHEN item_id ~ '^cf\.81(\.|$)' THEN 'cf.operating' || substr(item_id, 6)
+                WHEN item_id ~ '^cf\.82(\.|$)' THEN 'cf.investing' || substr(item_id, 6)
+                WHEN item_id ~ '^cf\.83(\.|$)' THEN 'cf.financing' || substr(item_id, 6)
+            END
+            WHERE item_id ~ '^cf\.8[1-3](\.|$)'
+        $migration$, item_table);
     END LOOP;
 END $$;
 

@@ -40,7 +40,7 @@ def gross_profit(p):
 _EQUATION_ITEMS = {
     'is.51': ("营业利润", "Operating profit"),
     'is.56': ("净利润", "Net profit"),
-    'cf.81': ("经营活动产生的现金流量净额", "Net cash from operating activities"),
+    'cf.operating': ("经营活动产生的现金流量净额", "Net cash from operating activities"),
     'bs.Asset.01': ("流动资产", "Current assets"),
     'bs.Asset.01.32': ("存货", "Inventories"),
     'bs.Asset.01.13': ("应收账款", "Accounts receivable"),
@@ -49,7 +49,7 @@ _EQUATION_ITEMS = {
     'bs.Equity': ("所有者权益", "Total equity"),
     'is.TotalRevenue.01': ("营业收入", "Revenue"),
     'is.42.01': ("营业成本", "Cost of revenue"),
-    'cf.82.02.01': ("购建长期资产支付的现金", "Cash paid for long-term assets"),
+    'cf.investing.02.01': ("购建长期资产支付的现金", "Cash paid for long-term assets"),
     'bs.Equity.10': ("归属于母公司股东权益", "bs.Equity attributable to owners"),
     'bs.Asset': ("资产总额", "Total assets"),
     'is.56.02.01': ("归属于母公司股东的净利润", "Profit attributable to owners"),
@@ -67,7 +67,7 @@ _SIMPLE_EQUATION_ITEMS = {
     "Liabilities to equity": ('bs.Liability', 'bs.Equity'),
     "bs.Asset turnover": ('is.TotalRevenue.01', ("average", 'bs.Asset')),
     "Receivable days": (("average", 'bs.Asset.01.13'), 'is.TotalRevenue.01'),
-    "Cash conversion of profit": ('cf.81', 'is.56'),
+    "Cash conversion of profit": ('cf.operating', 'is.56'),
 }
 
 
@@ -110,10 +110,10 @@ def _ratio_equation(metric, p, numerator, denominator, result, amount_scale, amo
         cost_label = _EQUATION_ITEMS['is.42.01'][lang]
         expression = f"{average_inventory} × 365 ÷ {cost_label}{cost}" if lang == 0 else f"{average_inventory} × 365 ÷ {cost_label} {cost}"
     elif metric.name[1] == "Free cash flow margin":
-        operating_cash = _equation_item(p, 'cf.81', amount_scale, amount_unit, lang)
-        reported_payment = p('cf.82.02.01')
+        operating_cash = _equation_item(p, 'cf.operating', amount_scale, amount_unit, lang)
+        reported_payment = p('cf.investing.02.01')
         long_term_assets = _equation_value(reported_payment, amount_scale, amount_unit, lang)
-        asset_label = _EQUATION_ITEMS['cf.82.02.01'][lang]
+        asset_label = _EQUATION_ITEMS['cf.investing.02.01'][lang]
         revenue = _equation_item(p, 'is.TotalRevenue.01', amount_scale, amount_unit, lang)
         payment_term = f"{asset_label}{long_term_assets}" if lang == 0 else f"{asset_label} {long_term_assets}"
         payment_expression = f"− {payment_term}" if reported_payment >= 0 else f"−（{payment_term}）" if lang == 0 else f"− ({payment_term})"
@@ -160,8 +160,8 @@ GROUPS = (
         Metric(("应收账款周转天数", "Receivable days"), ("平均应收账款 × 365 ÷ 营业收入", "Average receivables × 365 ÷ revenue"), "d", lambda p: (p.average('bs.Asset.01.13') * 365, p('is.TotalRevenue.01')), True),
     )),
     (("现金流", "Cash flow"), (
-        Metric(("净利润现金比率", "Cash conversion of profit"), ("经营现金流量净额 ÷ 净利润", "Operating cash flow ÷ net profit"), "×", lambda p: (p('cf.81'), p('is.56')), True),
-        Metric(("自由现金流率", "Free cash flow margin"), ("（经营现金流量净额 − 购建长期资产支付的现金）÷ 营业收入", "(Operating cash flow − cash paid to acquire long-term assets) ÷ revenue"), "%", lambda p: (p('cf.81') - p('cf.82.02.01'), p('is.TotalRevenue.01')), True),
+        Metric(("净利润现金比率", "Cash conversion of profit"), ("经营现金流量净额 ÷ 净利润", "Operating cash flow ÷ net profit"), "×", lambda p: (p('cf.operating'), p('is.56')), True),
+        Metric(("自由现金流率", "Free cash flow margin"), ("（经营现金流量净额 − 购建长期资产支付的现金）÷ 营业收入", "(Operating cash flow − cash paid to acquire long-term assets) ÷ revenue"), "%", lambda p: (p('cf.operating') - p('cf.investing.02.01'), p('is.TotalRevenue.01')), True),
     )),
     (("增长", "Growth"), tuple(
         Metric((zh + "同比增长率", en + " growth"), ("（本年 − 上年）÷ 上年" + zh, "Annual change ÷ prior-year " + en.lower()), "%", lambda p, item=item: p.growth(item), True)

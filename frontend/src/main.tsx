@@ -107,7 +107,10 @@ function compareItemIds(left: string, right: string): number {
   const toSegments = (itemId: string) => {
     const [statement, root, ...hierarchy] = itemId.split(".");
     const statementOrder: Record<string, number> = { bs: 10, is: 20, cf: 30 };
-    const rootOrder: Record<string, number> = { Asset: 11, Liability: 21, Equity: 31, TotalRevenue: 41 };
+    const rootOrder: Record<string, number> = {
+      Asset: 11, Liability: 21, Equity: 31, TotalRevenue: 41,
+      operating: 81, investing: 82, financing: 83,
+    };
     return [statementOrder[statement] ?? 99, rootOrder[root] ?? Number(root), ...hierarchy.map(Number)];
   };
   const leftSegments = toSegments(left);

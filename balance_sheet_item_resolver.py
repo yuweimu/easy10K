@@ -5,10 +5,6 @@ from statement_item_matching import _find_statement_item
 from statement_parsing import clean_cell_text
 from statement_resolution_context import AccountingSections, ambiguity_message
 from item_id_utils import item_id_section
-from item_ids import (
-    CURRENT_ASSETS_ID, RECEIVABLES_TOTAL_ID,
-    RECEIVABLE_NOTES_ID, RECEIVABLE_ACCOUNTS_ID,
-)
 
 
 class BalanceSheetItemResolver:
@@ -62,13 +58,13 @@ class BalanceSheetItemResolver:
                     and item.item_id == 'bs.Asset.02.17'):
                 return item
             scoped = self.sections.scope(list(candidates))
-            if (len(scoped) > 1 and CURRENT_ASSETS_ID in self.sections.stack
-                    and RECEIVABLES_TOTAL_ID not in self.sections.stack):
+            if (len(scoped) > 1 and 'bs.Asset.01' in self.sections.stack
+                    and 'bs.Asset.01.16' not in self.sections.stack):
                 # Without an active combined receivables parent, these are
                 # standalone current assets, not details of that absent row.
                 standalone_id = {
-                    "应收票据": RECEIVABLE_NOTES_ID,
-                    "应收账款": RECEIVABLE_ACCOUNTS_ID,
+                    "应收票据": 'bs.Asset.01.17',
+                    "应收账款": 'bs.Asset.01.18',
                 }.get(label)
                 standalone = [candidate for candidate in scoped
                               if candidate.item_id == standalone_id]

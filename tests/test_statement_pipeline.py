@@ -19,8 +19,8 @@ class SharedStatementPipelineTests(unittest.TestCase):
         self.chart = LineItemChart()
 
     def test_cash_flow_net_subtotals_are_not_mistaken_for_empty_headings(self):
-        for activity, item_id, amount in (("经营", 'cf.81', "100"), ("投资", 'cf.82', "-20"),
-                                          ("筹资", 'cf.83', "0")):
+        for activity, item_id, amount in (("经营", 'cf.operating', "100"), ("投资", 'cf.investing', "-20"),
+                                          ("筹资", 'cf.financing', "0")):
             with self.subTest(activity=activity):
                 header = "| 项目 | 本期 | 上期 |\n"
                 heading = f"| {activity}活动产生的现金流量 | | |\n"

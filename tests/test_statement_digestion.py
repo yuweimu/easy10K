@@ -22,10 +22,10 @@ class StatementDigestionTests(unittest.TestCase):
                        'is.56.02.01': "280", 'is.56.02.03': "20", 'is.57': "7", 'is.57.01': "6", 'is.57.01.01': "4",
                        'is.57.01.01.01': "4", 'is.57.01.03': "2", 'is.57.01.03.11': "2", 'is.57.03': "1", 'is.58': "307",
                        'is.58.01': "286", 'is.58.03': "21", 'is.59.01': "0.1256", 'is.59.03': "0.1201"}
-        self.cash = {'cf.81.01.01': "100", 'cf.81.01.25': "50", 'cf.81.01': "150", 'cf.81.02.01': "40", 'cf.81.02.19': "20",
-                     'cf.81.02': "60", 'cf.81': "90", 'cf.82.01.01': "10", 'cf.82.01': "10", 'cf.82.02.03': "20", 'cf.82.02': "20",
-                     'cf.82': "-10", 'cf.83.01.01': "30", 'cf.83.01.01.01': "10", 'cf.83.01': "30", 'cf.83.02.03': "50",
-                     'cf.83.02.03.01': "15", 'cf.83.02': "50", 'cf.83': "-20", 'cf.84': "1", 'cf.85': "61", 'cf.86': "100", 'cf.87': "161"}
+        self.cash = {'cf.operating.01.01': "100", 'cf.operating.01.25': "50", 'cf.operating.01': "150", 'cf.operating.02.01': "40", 'cf.operating.02.19': "20",
+                     'cf.operating.02': "60", 'cf.operating': "90", 'cf.investing.01.01': "10", 'cf.investing.01': "10", 'cf.investing.02.03': "20", 'cf.investing.02': "20",
+                     'cf.investing': "-10", 'cf.financing.01.01': "30", 'cf.financing.01.01.01': "10", 'cf.financing.01': "30", 'cf.financing.02.03': "50",
+                     'cf.financing.02.03.01': "15", 'cf.financing.02': "50", 'cf.financing': "-20", 'cf.84': "1", 'cf.85': "61", 'cf.86': "100", 'cf.87': "161"}
 
     def row(self, statement, values, *, notes=False, unit="元", labels=None):
         labels = labels or {}
@@ -60,11 +60,11 @@ class StatementDigestionTests(unittest.TestCase):
         )
         self.assertEqual(state.issues, [])
         self.assertEqual(state.unmapped_rows, [])
-        self.assertEqual(state.amounts['cf.82.01.09'], Decimal("14490"))
-        self.assertEqual(state.amounts['cf.82.02.09'], Decimal("-7883"))
+        self.assertEqual(state.amounts['cf.investing.01.09'], Decimal("14490"))
+        self.assertEqual(state.amounts['cf.investing.02.09'], Decimal("-7883"))
         # A different source must not acquire this report-specific alias.
         other = parse_statement(markdown, self.chart, "cash_flow_statement", pdf_hash="other")
-        self.assertNotEqual(other.amounts.get('cf.82.01.09'), Decimal("14490"))
+        self.assertNotEqual(other.amounts.get('cf.investing.01.09'), Decimal("14490"))
 
     def test_income_all_equations_and_duplicate_interest_context(self):
         for notes in (False, True):
@@ -250,16 +250,16 @@ class StatementDigestionTests(unittest.TestCase):
         for notes in (False, True):
             result = self.check(cash, "cash_flow_statement", self.cash, notes=notes)
             self.assertTrue(result["passed"], result["issues"])
-            inflows = next(check for check in result["checks"] if check.get("item_id") == 'cf.83.01')
-            self.assertEqual(inflows["children"], ['cf.83.01.01'])
+            inflows = next(check for check in result["checks"] if check.get("item_id") == 'cf.financing.01')
+            self.assertEqual(inflows["children"], ['cf.financing.01.01'])
             self.assertEqual(inflows["children_sum"], "30")
-            result = self.check(cash, "cash_flow_statement", {**self.cash, 'cf.83.01.01.01': "31"})
+            result = self.check(cash, "cash_flow_statement", {**self.cash, 'cf.financing.01.01.01': "31"})
             self.assertFalse(result["passed"])
             self.assertTrue(any("minority-interest" in issue for issue in result["issues"]))
 
     def test_600398_allows_source_report_minority_detail_exception(self):
-        values = {**self.cash, 'cf.83.01.01': "125", 'cf.83.01.01.01': "250", 'cf.83.01': "125",
-                  'cf.83.02.03': "10", 'cf.83.02.03.01': "20", 'cf.83.02': "10", 'cf.83': "115",
+        values = {**self.cash, 'cf.financing.01.01': "125", 'cf.financing.01.01.01': "250", 'cf.financing.01': "125",
+                  'cf.financing.02.03': "10", 'cf.financing.02.03.01': "20", 'cf.financing.02': "10", 'cf.financing': "115",
                   'cf.85': "196", 'cf.87': "296"}
         row = self.row("cash_flow_statement", values)
         row["stock_code"] = "600398"
@@ -268,21 +268,21 @@ class StatementDigestionTests(unittest.TestCase):
 
     def test_joint_venture_disposal_receipts_reconcile_investing_cash_flows(self):
         label = "处置合营或联营企业收到的现金"
-        values = {**self.cash, 'cf.82.01.07': "5", 'cf.82.01': "15", 'cf.82': "-5", 'cf.85': "66", 'cf.87': "166"}
+        values = {**self.cash, 'cf.investing.01.07': "5", 'cf.investing.01': "15", 'cf.investing': "-5", 'cf.85': "66", 'cf.87': "166"}
         for notes in (False, True):
             with self.subTest(notes=notes):
                 result = self.check(cash, "cash_flow_statement", values, notes=notes,
-                                    labels={'cf.82.01.07': label})
+                                    labels={'cf.investing.01.07': label})
                 self.assertTrue(result["passed"], result["issues"])
                 self.assertEqual(result["unmapped_rows"], [])
                 subtotal = next(check for check in result["checks"]
-                                if check["check"] == "children_sum" and check["item_id"] == 'cf.82.01')
-                self.assertIn('cf.82.01.07', subtotal["children"])
+                                if check["check"] == "children_sum" and check["item_id"] == 'cf.investing.01')
+                self.assertIn('cf.investing.01.07', subtotal["children"])
                 self.assertEqual(subtotal["children_sum"], "15")
 
     def test_joint_venture_and_subsidiary_disposal_receipts_are_combined(self):
         joint_venture_label = "处置合营或联营企业收到的现金"
-        subsidiary_label = self.chart._items_by_id['cf.82.01.07'].name
+        subsidiary_label = self.chart._items_by_id['cf.investing.01.07'].name
         for subsidiary_amount in ("5", "10"):
             for joint_venture_first in (False, True):
                 with self.subTest(subsidiary_amount=subsidiary_amount,
@@ -300,13 +300,13 @@ class StatementDigestionTests(unittest.TestCase):
                     state = parse_statement(markdown, self.chart, "cash_flow_statement")
                     self.assertEqual(state.issues, [])
                     self.assertEqual(state.unmapped_rows, [])
-                    self.assertEqual(state.amounts['cf.82.01.07'], total)
-                    self.assertEqual(state.amounts['cf.82.01'], total)
+                    self.assertEqual(state.amounts['cf.investing.01.07'], total)
+                    self.assertEqual(state.amounts['cf.investing.01'], total)
 
     def test_other_equity_instrument_cash_flows_and_included_interest(self):
-        values = {**self.cash, 'cf.83.01.08': "19", 'cf.83.01': "49", 'cf.83.02.03.03': "4",
-                  'cf.83.02.12': "20", 'cf.83.02': "70", 'cf.83': "-21", 'cf.85': "60", 'cf.87': "160"}
-        for labels in ({}, {'cf.83.02.03.03': "支付的其他权益工具利息", 'cf.83.02.12': "赎回永续债支付的现金"}):
+        values = {**self.cash, 'cf.financing.01.08': "19", 'cf.financing.01': "49", 'cf.financing.02.03.03': "4",
+                  'cf.financing.02.12': "20", 'cf.financing.02': "70", 'cf.financing': "-21", 'cf.85': "60", 'cf.87': "160"}
+        for labels in ({}, {'cf.financing.02.03.03': "支付的其他权益工具利息", 'cf.financing.02.12': "赎回永续债支付的现金"}):
             for notes in (False, True):
                 with self.subTest(labels=labels, notes=notes):
                     result = self.check(cash, "cash_flow_statement", values,
@@ -315,17 +315,17 @@ class StatementDigestionTests(unittest.TestCase):
                     self.assertEqual(result["unmapped_rows"], [])
                     subtotals = {check["item_id"]: check for check in result["checks"]
                                  if check["check"] == "children_sum"}
-                    self.assertIn('cf.83.01.08', subtotals['cf.83.01']["children"])
-                    self.assertEqual(subtotals['cf.83.01']["children_sum"], "49")
-                    self.assertIn('cf.83.02.12', subtotals['cf.83.02']["children"])
-                    self.assertNotIn('cf.83.02.03.03', subtotals['cf.83.02']["children"])
-                    self.assertEqual(subtotals['cf.83.02']["children_sum"], "70")
+                    self.assertIn('cf.financing.01.08', subtotals['cf.financing.01']["children"])
+                    self.assertEqual(subtotals['cf.financing.01']["children_sum"], "49")
+                    self.assertIn('cf.financing.02.12', subtotals['cf.financing.02']["children"])
+                    self.assertNotIn('cf.financing.02.03.03', subtotals['cf.financing.02']["children"])
+                    self.assertEqual(subtotals['cf.financing.02']["children_sum"], "70")
                     items = {item["item_id"]: item for item in result["items"]}
-                    self.assertEqual(items['cf.83.02.03.03']["statement_amount"], "4")
+                    self.assertEqual(items['cf.financing.02.03.03']["statement_amount"], "4")
 
     def test_300308_source_report_exception_is_limited_to_one_pdf(self):
-        values = {**self.cash, 'cf.83.01.01': "611745.51", 'cf.83.01.01.01': "35692000",
-                  'cf.83.01': "611745.51", 'cf.83': "611695.51", 'cf.85': "611776.51",
+        values = {**self.cash, 'cf.financing.01.01': "611745.51", 'cf.financing.01.01.01': "35692000",
+                  'cf.financing.01': "611745.51", 'cf.financing': "611695.51", 'cf.85': "611776.51",
                   'cf.87': "611876.51"}
         row = self.row("cash_flow_statement", values)
         row["stock_code"] = "300308"
@@ -376,11 +376,11 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertFalse(any("Unable to check report" in issue for issue in result["issues"]))
 
     def test_negative_financial_sector_cash_components_are_valid(self):
-        result = self.check(cash, "cash_flow_statement", {**self.cash, 'cf.81.01.03': "-5", 'cf.81.01.25': "55"})
+        result = self.check(cash, "cash_flow_statement", {**self.cash, 'cf.operating.01.03': "-5", 'cf.operating.01.25': "55"})
         self.assertTrue(result["passed"], result["issues"])
 
     def test_blank_financing_activity_and_zero_net_cash_are_valid(self):
-        values = {key: ("" if str(key).startswith("cf.83") else value) for key, value in self.cash.items()}
+        values = {key: ("" if str(key).startswith("cf.financing") else value) for key, value in self.cash.items()}
         values.update({'cf.85': "81", 'cf.87': "181"})
         result = self.check(cash, "cash_flow_statement", values)
         self.assertTrue(result["passed"], result["issues"])
@@ -394,7 +394,7 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertTrue(any("cannot be negative" in issue for issue in result["issues"]))
 
     def test_fx_and_cash_roll_forward_are_checked(self):
-        for item_id in ('cf.84', 'cf.85', 'cf.86', 'cf.87', 'cf.81.01', 'cf.82.02'):
+        for item_id in ('cf.84', 'cf.85', 'cf.86', 'cf.87', 'cf.operating.01', 'cf.investing.02'):
             with self.subTest(item_id=item_id):
                 result = self.check(cash, "cash_flow_statement", {**self.cash, item_id: str(Decimal(self.cash[item_id]) + 5)})
                 self.assertFalse(result["passed"])
@@ -439,9 +439,9 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertTrue(relaxed["passed"], relaxed["issues"])
 
     def test_multiple_possible_omissions_are_not_guessed(self):
-        values = {**self.cash, 'cf.82.02.05': "5", 'cf.82.02.09': "5", 'cf.82.02': "25", 'cf.82': "-15", 'cf.85': "56", 'cf.87': "156"}
+        values = {**self.cash, 'cf.investing.02.05': "5", 'cf.investing.02.09': "5", 'cf.investing.02': "25", 'cf.investing': "-15", 'cf.85': "56", 'cf.87': "156"}
         row = self.row("cash_flow_statement", values, notes=True)
-        for item_id in ('cf.82.02.05', 'cf.82.02.09'):
+        for item_id in ('cf.investing.02.05', 'cf.investing.02.09'):
             name = self.chart._items_by_id[item_id].name
             row["cash_flow_statement"] = row["cash_flow_statement"].replace(
                 f"| {name} | 六、1 | 5 | 99999 |", f"| {name} | | 5.00 | |")
@@ -451,7 +451,7 @@ class StatementDigestionTests(unittest.TestCase):
             result = cash.check_report(row, self.chart)
         self.assertFalse(result["passed"])
         self.assertNotIn("column_adjustments", result)
-        self.assertTrue(all(any(item["item_id"] == item_id for item in result["items"]) for item_id in ('cf.82.02.05', 'cf.82.02.09')))
+        self.assertTrue(all(any(item["item_id"] == item_id for item in result["items"]) for item_id in ('cf.investing.02.05', 'cf.investing.02.09')))
 
     def test_empty_required_income_totals_and_empty_closing_cash_fail(self):
         values = {'is.TotalRevenue': "0", 'is.TotalRevenue.01': "0", 'is.42': "0", 'is.42.01': "0", 'is.51': "", 'is.54': "", 'is.55': "0", 'is.56': ""}
@@ -461,7 +461,7 @@ class StatementDigestionTests(unittest.TestCase):
     def test_shifted_current_amount_and_ambiguous_prior_period_are_resolved(self):
         for module, field, original, extra_id, parent_id in (
                 (income, "income_statement", self.income, 'is.42.05', 'is.42'),
-                (cash, "cash_flow_statement", self.cash, 'cf.82.02.05', 'cf.82.02')):
+                (cash, "cash_flow_statement", self.cash, 'cf.investing.02.05', 'cf.investing.02')):
             for shifted, keep, extra in ((True, False, "5"), (False, True, "5"), (True, True, "0")):
                 with self.subTest(field=field, shifted=shifted, extra=extra):
                     row = self.row(field, {**original, extra_id: extra}, notes=True)

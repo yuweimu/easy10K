@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from item_ids import stringify_item_ids
+from item_id_utils import stringify_item_ids
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
 from statement_models import Equation, ParsedStatement
@@ -12,12 +12,13 @@ from statement_resolution_context import AccountingSections
 
 
 class StringItemIdTests(unittest.TestCase):
-    def test_chart_normalizes_legacy_ids_to_statement_prefixed_ids(self):
+    def test_chart_accepts_named_statement_prefixed_ids(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "chart.txt"
             path.write_text(
-                "420001|保留前导零\n1101|流动资产\n110101|货币资金\n"
-                "210101|短期借款\n31100203|示例项目\n4101|营业收入\n"
+                "is.42.00.01|保留前导零\nbs.Asset.01|流动资产\nbs.Asset.01.01|货币资金\n"
+                "bs.Liability.01.01|短期借款\nbs.Equity.10.02.03|示例项目\n"
+                "is.TotalRevenue.01|营业收入\n"
             )
             chart = LineItemChart(path)
             self.assertEqual(chart.get_item_id("保留前导零"), "is.42.00.01")
@@ -33,7 +34,7 @@ class StringItemIdTests(unittest.TestCase):
         for statement, label, expected in (
                 ("balance_sheet", "货币资金", "bs.Asset.01.01"),
                 ("income_statement", "营业总收入", "is.TotalRevenue"),
-                ("cash_flow_statement", "经营活动产生的现金流量净额", "cf.81")):
+                ("cash_flow_statement", "经营活动产生的现金流量净额", "cf.operating")):
             with self.subTest(statement=statement):
                 state = parse_statement(f"| 项目 | 本期 | 上期 |\n| {label} | 12.50 | |", chart, statement)
                 self.assertEqual(state.amounts, {expected: Decimal("12.50")})
@@ -44,24 +45,25 @@ class StringItemIdTests(unittest.TestCase):
         sections = AccountingSections(chart)
         sections.observe("bs.Asset.01.01")
         self.assertEqual(sections.stack, ["bs.Asset", "bs.Asset.01"])
-        state = ParsedStatement(amounts={"cf.81": Decimal("3"), "cf.81.01": Decimal("5"), "cf.81.02": Decimal("2")})
-        equation = Equation("net_cash_flow", "cf.81", (("cf.81.01", 1), ("cf.81.02", -1)))
+        state = ParsedStatement(amounts={"cf.operating": Decimal("3"), "cf.operating.01": Decimal("5"), "cf.operating.02": Decimal("2")})
+        equation = Equation("net_cash_flow", "cf.operating", (("cf.operating.01", 1), ("cf.operating.02", -1)))
         check = evaluate_equation(equation, state, Decimal("0.01"), Decimal("0.00001"))
         self.assertTrue(check["passed"])
-        self.assertEqual(check["item_id"], "cf.81")
+        self.assertEqual(check["item_id"], "cf.operating")
         self.assertEqual(check["terms"][1]["coefficient"], -1)
 
-    def test_historical_json_converts_only_identifier_fields(self):
-        old = {"checks": [{"item_id": '8101', "children": ['810101', '810102'],
-                           "terms": [{"item_id": '810102', "coefficient": -1, "amount": 10}],
-                           "failed_item_ids": ['8101'], "amounts": {'810101': 10}, "tolerance": 3}], "checked": 2}
-        new = stringify_item_ids(old)
-        self.assertEqual(new["checks"][0]["item_id"], "cf.81.01")
-        self.assertEqual(new["checks"][0]["children"], ["cf.81.01.01", "cf.81.01.02"])
-        self.assertEqual(new["checks"][0]["terms"], [{"item_id": "cf.81.01.02", "coefficient": -1, "amount": 10}])
-        self.assertEqual(new["checks"][0]["amounts"], {"cf.81.01.01": 10})
+    def test_json_preserves_named_ids_and_numeric_amounts(self):
+        report = {"checks": [{"item_id": 'cf.operating.01', "children": ['cf.operating.01.01', 'cf.operating.01.02'],
+                              "terms": [{"item_id": 'cf.operating.01.02', "coefficient": -1, "amount": 10}],
+                              "failed_item_ids": ['cf.operating.01'],
+                              "amounts": {'cf.operating.01.01': 10}, "tolerance": 3}], "checked": 2}
+        new = stringify_item_ids(report)
+        self.assertEqual(new["checks"][0]["item_id"], "cf.operating.01")
+        self.assertEqual(new["checks"][0]["children"], ["cf.operating.01.01", "cf.operating.01.02"])
+        self.assertEqual(new["checks"][0]["terms"], [{"item_id": "cf.operating.01.02", "coefficient": -1, "amount": 10}])
+        self.assertEqual(new["checks"][0]["amounts"], {"cf.operating.01.01": 10})
         self.assertEqual(new["checked"], 2)
-        self.assertEqual(old["checks"][0]["item_id"], '8101')
+        self.assertEqual(report["checks"][0]["item_id"], 'cf.operating.01')
 
 
 if __name__ == "__main__":
