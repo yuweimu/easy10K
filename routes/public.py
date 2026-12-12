@@ -82,10 +82,10 @@ PUBLIC_STATEMENTS = {
     "cash-flow-statement": ("cash_flow_statement", "Cash Flow Statement", "现金流量表"),
 }
 PUBLIC_AMOUNT_UNITS = {"元": 1, "千元": 1_000, "万元": 10_000, "百万元": 1_000_000, "亿元": 100_000_000}
-HIDDEN_BALANCE_SHEET_ITEM_IDS = {'Asset.01.08', 'Asset.01.10', 'Liability.01.08', 'Liability.01.10'}
-CALCULATED_GROSS_PROFIT_ID = "60.00.00"
-OTHER_PROFIT_LOSS_GROUP_ID = "60.00.01"
-OTHER_PROFIT_LOSS_SOURCE_IDS = {str(item_id) for item_id in range(43, 51)} | {'42.27'}
+HIDDEN_BALANCE_SHEET_ITEM_IDS = {'bs.Asset.01.08', 'bs.Asset.01.10', 'bs.Liability.01.08', 'bs.Liability.01.10'}
+CALCULATED_GROSS_PROFIT_ID = "is.60.00.00"
+OTHER_PROFIT_LOSS_GROUP_ID = "is.60.00.01"
+OTHER_PROFIT_LOSS_SOURCE_IDS = {f'is.{item_id}' for item_id in range(43, 51)} | {'is.42.27'}
 
 # 2. Define the structure of the data we expect (Pydantic Model)
 class WordInput(BaseModel):
@@ -240,11 +240,11 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     for item in items:
         latest_items[(str(item["reporting_date"]), str(item["item_id"]))] = item
     if statement == "balance_sheet":
-        # Older chart items Asset.01.08 and Liability.01.08 describe the same display rows
-        # as Asset.01.07 and 21.01.07. Use them only when the current item is absent,
+        # Older chart items bs.Asset.01.08 and bs.Liability.01.08 describe the same display rows
+        # as bs.Asset.01.07 and bs.Liability.01.07. Use them only when the current item is absent,
         # blank, or zero, and always hide the legacy item IDs in the response.
         for date in dates:
-            for display_id, legacy_id in (('Asset.01.07', 'Asset.01.08'), ('Liability.01.07', 'Liability.01.08')):
+            for display_id, legacy_id in (('bs.Asset.01.07', 'bs.Asset.01.08'), ('bs.Liability.01.07', 'bs.Liability.01.08')):
                 legacy_item = latest_items.pop((date, legacy_id), None)
                 if legacy_item is None:
                     continue
@@ -260,28 +260,28 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
                 if use_legacy and legacy_amount is not None and str(legacy_amount).strip() != "":
                     latest_items[(date, display_id)] = {**legacy_item, "item_id": display_id}
     if statement == "income_statement":
-        # Older extracted reports may use 4227 for the standalone asset
-        # impairment line now represented by item 49. Normalize only when the
+        # Older extracted reports may use is.42.27 for the standalone asset
+        # impairment line now represented by is.49. Normalize only when the
         # same reporting period does not already contain item 49.
         for date in dates:
-            legacy_item = latest_items.pop((date, '42.27'), None)
-            if legacy_item is not None and (date, '49') not in latest_items:
-                legacy_item = {**legacy_item, "item_id": '49'}
-                latest_items[(date, '49')] = legacy_item
+            legacy_item = latest_items.pop((date, 'is.42.27'), None)
+            if legacy_item is not None and (date, 'is.49') not in latest_items:
+                legacy_item = {**legacy_item, "item_id": 'is.49'}
+                latest_items[(date, 'is.49')] = legacy_item
             elif legacy_item is not None:
-                latest_items[(date, '42.27')] = legacy_item
+                latest_items[(date, 'is.42.27')] = legacy_item
         # Keep the classification headings and earnings-per-share group
         # visible even when extraction omitted them; these rows are display-only.
         for date in dates:
-            for item_id in ('56.01', '56.02', '59'):
+            for item_id in ('is.56.01', 'is.56.02', 'is.59'):
                 latest_items[(date, item_id)] = {
                     "amount": None,
                     "item_id": item_id,
                     "reporting_date": date,
                 }
-            latest_items.setdefault((date, '56.01.03'), {
+            latest_items.setdefault((date, 'is.56.01.03'), {
                 "amount": None,
-                "item_id": '56.01.03',
+                "item_id": 'is.56.01.03',
                 "reporting_date": date,
             })
     calculated_item_labels: dict[str, str] = {}
@@ -419,30 +419,30 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             return escape(str(value))
 
     cash_flow_label_overrides = {
-        '81': "一、经营活动产生的现金流量",
-        '82': "二、投资活动产生的现金流量",
-        '83': "三、筹资活动产生的现金流量",
-        '84': "四、汇率变动对现金及现金等价物的影响",
-        '85': "五、现金及现金等价物净增加额",
-        '86': "\u00a0\u00a0加：期初现金及现金等价物余额",
-        '87': "六、期末现金及现金等价物余额",
+        'cf.81': "一、经营活动产生的现金流量",
+        'cf.82': "二、投资活动产生的现金流量",
+        'cf.83': "三、筹资活动产生的现金流量",
+        'cf.84': "四、汇率变动对现金及现金等价物的影响",
+        'cf.85': "五、现金及现金等价物净增加额",
+        'cf.86': "\u00a0\u00a0加：期初现金及现金等价物余额",
+        'cf.87': "六、期末现金及现金等价物余额",
     }
     income_statement_label_overrides = {
-        'TotalRevenue': "一、营业总收入",
-        '42': "二、营业总成本",
-        '51': "三、营业利润",
-        '52': "\u00a0加：营业外收入",
-        '53': "\u00a0减：营业外支出",
-        '54': "四、利润总额",
-        '55': "\u00a0减：所得税费用",
-        '56': "五、净利润",
-        '56.01': "(一)按经营持续性分类",
-        '56.02': "(二)按所有权归属分类",
-        '57': "六、其他综合收益的税后净额",
-        '58': "七、综合收益总额",
-        '59': "八、每股收益",
-        '59.01': "(一)基本每股收益(元/股)",
-	    '59.03': "(二)稀释每股收益(元/股)",
+        'is.TotalRevenue': "一、营业总收入",
+        'is.42': "二、营业总成本",
+        'is.51': "三、营业利润",
+        'is.52': "\u00a0加：营业外收入",
+        'is.53': "\u00a0减：营业外支出",
+        'is.54': "四、利润总额",
+        'is.55': "\u00a0减：所得税费用",
+        'is.56': "五、净利润",
+        'is.56.01': "(一)按经营持续性分类",
+        'is.56.02': "(二)按所有权归属分类",
+        'is.57': "六、其他综合收益的税后净额",
+        'is.58': "七、综合收益总额",
+        'is.59': "八、每股收益",
+        'is.59.01': "(一)基本每股收益(元/股)",
+	    'is.59.03': "(二)稀释每股收益(元/股)",
     }
     rows = []
     for item_id in ordered_item_ids:
@@ -457,7 +457,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             except (InvalidOperation, ValueError):
                 has_unparseable_value = True
                 break
-        if (item_id not in {OTHER_PROFIT_LOSS_GROUP_ID, '56.01.03'} and numeric_values
+        if (item_id not in {OTHER_PROFIT_LOSS_GROUP_ID, 'is.56.01.03'} and numeric_values
                 and not has_unparseable_value and all(value == 0 for value in numeric_values)):
             continue
         if item_id in calculated_item_labels:
@@ -478,10 +478,10 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         )
         item_language = "zh-CN"
         per_share = statement == "income_statement" and item_id in {EPS_ID, EPS_DILUTED_ID}
-        is_income_statement_blank_item = statement == "income_statement" and item_id in {'56.01', '56.02', '59'}
-        is_income_classification_heading = statement == "income_statement" and item_id in {'56.01', '56.02'}
+        is_income_statement_blank_item = statement == "income_statement" and item_id in {'is.56.01', 'is.56.02', 'is.59'}
+        is_income_classification_heading = statement == "income_statement" and item_id in {'is.56.01', 'is.56.02'}
         gross_margin_values: dict[str, str] = {}
-        if item_id in {CALCULATED_GROSS_PROFIT_ID, '51', '56'}:
+        if item_id in {CALCULATED_GROSS_PROFIT_ID, 'is.51', 'is.56'}:
             for date in dates:
                 gross_profit = latest_items.get((date, item_id), {}).get("amount")
                 revenue_item = latest_items.get((date, OPERATING_REVENUE_DETAIL_ID))
@@ -544,9 +544,9 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         is_other_profit_loss_group = item_id == OTHER_PROFIT_LOSS_GROUP_ID
         is_other_profit_loss_detail = item_id in other_profit_loss_detail_ids
         initially_collapsed = (
-            (statement == "cash_flow_statement" and item_id in {'82', '83'})
-            or (statement == "income_statement" and item_id in {'44', '56', '57', '58', '42.25'})
-            or (statement == "balance_sheet" and item_id in {'Asset.01.28', 'Asset.02', 'Liability', 'Equity'})
+            (statement == "cash_flow_statement" and item_id in {'cf.82', 'cf.83'})
+            or (statement == "income_statement" and item_id in {'is.44', 'is.56', 'is.57', 'is.58', 'is.42.25'})
+            or (statement == "balance_sheet" and item_id in {'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'})
         )
         toggle = (
             f'<button type="button" class="item-toggle" data-other-profit-loss-toggle '
@@ -576,7 +576,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             not is_other_profit_loss_group
             and (
                 is_first_level_parent
-                or (statement == "income_statement" and item_id in {'51', '54'})
+                or (statement == "income_statement" and item_id in {'is.51', 'is.54'})
             )
         )
         group_class = " item-row-group" if is_highlighted_statement_row else ""
@@ -669,9 +669,9 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         actual_equations.append((parent_cn, parent_en, f"{result_with_unit} =" + "".join(terms_cn), f"{result_with_unit} =" + "".join(terms_en)))
 
     if statement == "income_statement":
-        net_profit_value = equation_number(latest_items.get((latest_date, '56'), {}).get("amount"))
-        net_profit_cn, net_profit_en = item_label('56')
-        for child_ids in (('56.01.01', '56.01.03'), ('56.02.01', '56.02.03')):
+        net_profit_value = equation_number(latest_items.get((latest_date, 'is.56'), {}).get("amount"))
+        net_profit_cn, net_profit_en = item_label('is.56')
+        for child_ids in (('is.56.01.01', 'is.56.01.03'), ('is.56.02.01', 'is.56.02.03')):
             child_values = [
                 equation_number(latest_items.get((latest_date, child_id), {}).get("amount"))
                 for child_id in child_ids
@@ -792,19 +792,19 @@ def _add_missing_balance_sheet_subtotals(items: list[dict], stock_code: str = ""
 
     calculated = list(items)
     for reporting_date, period_items in items_by_date.items():
-        for parent_id in ('Asset.01', 'Asset.02', 'Liability.01', 'Liability.02'):
+        for parent_id in ('bs.Asset.01', 'bs.Asset.02', 'bs.Liability.01', 'bs.Liability.02'):
             if parent_id in period_items:
                 continue
             child_ids = [
                 item_id for item_id in period_items
                 if item_id_parent(item_id) == parent_id
             ]
-            # Asset.01.10 is a legacy aggregate for notes and accounts receivable;
+            # bs.Asset.01.10 is a legacy aggregate for notes and accounts receivable;
             # do not count its component rows again when both forms exist.
-            if parent_id == 'Asset.01' and 'Asset.01.10' in child_ids:
-                child_ids = [item_id for item_id in child_ids if item_id not in {'Asset.01.11', 'Asset.01.13'}]
-            if parent_id == 'Liability.01' and 'Liability.01.08' in child_ids and 'Liability.01.07' in child_ids:
-                child_ids.remove('Liability.01.08')
+            if parent_id == 'bs.Asset.01' and 'bs.Asset.01.10' in child_ids:
+                child_ids = [item_id for item_id in child_ids if item_id not in {'bs.Asset.01.11', 'bs.Asset.01.13'}]
+            if parent_id == 'bs.Liability.01' and 'bs.Liability.01.08' in child_ids and 'bs.Liability.01.07' in child_ids:
+                child_ids.remove('bs.Liability.01.08')
             amounts = []
             for item_id in child_ids:
                 amount = period_items[item_id].get("amount")
@@ -1345,7 +1345,7 @@ def get_public_statement_page(
         return;
       }}
       let parentId = (row.dataset.parentId || row.dataset.itemId.slice(0, -2));
-      const alwaysVisible = row.dataset.itemId === '59';
+      const alwaysVisible = row.dataset.itemId === 'is.59';
       let hidden = allVisibleAmountsEmpty && !alwaysVisible;
       while (parentId !== '') {{
         if (collapsedItems.has(parentId)) {{
@@ -1371,7 +1371,7 @@ def get_public_statement_page(
       hierarchyToggleAll.setAttribute('aria-expanded', String(allExpanded));
     }}
   }}
-  const collapsedItems = new Set({json.dumps(['82', '83'] if statement == "cash_flow_statement" else ['44', '56', '57', '58', '42.25'] if statement == "income_statement" else ['Asset.01.28', 'Asset.02', 'Liability', 'Equity'] if statement == "balance_sheet" else [])});
+  const collapsedItems = new Set({json.dumps(['cf.82', 'cf.83'] if statement == "cash_flow_statement" else ['is.44', 'is.56', 'is.57', 'is.58', 'is.42.25'] if statement == "income_statement" else ['bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
   let otherProfitLossExpanded = false;
   const otherProfitLossToggle = document.querySelector('[data-other-profit-loss-toggle]');
   hierarchyToggleAll?.addEventListener('click', () => {{
@@ -1516,8 +1516,8 @@ def get_public_statement_page(
     const unit = isRatioChart ? (svg.dataset.trendUnit || '') : perShare ? '元/股' : unitSelect.value;
     const showDecimals = decimalsToggle.checked;
     const isGrossProfit = itemId === '{CALCULATED_GROSS_PROFIT_ID}';
-    const isNetProfit = itemId === '56';
-    const isOperatingProfit = itemId === '51';
+    const isNetProfit = itemId === 'is.56';
+    const isOperatingProfit = itemId === 'is.51';
     const hasMarginSeries = isGrossProfit || isNetProfit || isOperatingProfit;
     const width = 1075;
     const height = 320;

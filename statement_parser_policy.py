@@ -67,7 +67,7 @@ class IncomeCashFlowParsingPolicy:
         cells, normalized_label_name = row.cells, row.label
         statement_type, pdf_hash = self.statement_type, self.pdf_hash
         current_amount_text = _statement_amount_text(cells, column, normalized_label_name, statement_type)
-        if (item_id == '57.01.03.03'
+        if (item_id == 'is.57.01.03.03'
                 and normalized_label_name in {"可供出售金融资产公允价值变动损益",
                               "可供出售金融资产公允价值变动"}
                 and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
@@ -76,7 +76,7 @@ class IncomeCashFlowParsingPolicy:
             # When the legacy row is explicitly not applicable, it must not
             # override or conflict with the current-schema amount.
             return SKIP_ROW
-        if (item_id == '57.01.03.05'
+        if (item_id == 'is.57.01.03.05'
                 and pdf_hash in {"a46ca96e6e0d9da29bb63307a1d502bc",
                                  "de6c601a996aa46079fb9deb8596c572",
                                  "bc1f07a260e88050a555931b2f3bd621"}
@@ -85,7 +85,7 @@ class IncomeCashFlowParsingPolicy:
             # comparative presentation; retain it in Markdown but do not
             # treat its non-applicable current-period cell as a duplicate zero.
             return SKIP_ROW
-        if (item_id == '42.27' and pdf_hash == "bc1f07a260e88050a555931b2f3bd621"
+        if (item_id == 'is.42.27' and pdf_hash == "bc1f07a260e88050a555931b2f3bd621"
                 and normalized_label_name == "资产减值损失"
                 and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
             # The 2023 comparative uses the former aggregate impairment row;
@@ -99,7 +99,7 @@ class IncomeCashFlowParsingPolicy:
             else:
                 raise
         if (pdf_hash == "1dc200f30e090a018619fb0c03157edb"
-                and item_id == '81.01.29'
+                and item_id == 'cf.81.01.29'
                 and normalized_label_name == "存放同业及其他金融机构款项净额"
                 and amount == 0
                 and not self.resolver.in_operating_cash_outflows):
@@ -116,9 +116,9 @@ class IncomeCashFlowParsingPolicy:
         if self.statement_type == "cash_flow_statement" and amount is not None:
             # A populated inflow subtotal closes that block. The next row
             # can be an ambiguous first outflow without a separate heading.
-            if item_id in {'81.01', '82.01', '83.01'}:
+            if item_id in {'cf.81.01', 'cf.82.01', 'cf.83.01'}:
                 self.resolver.sections.observe(item_id_child(item_id_parent(item_id), "02"))
-            elif item_id in {'81.02', '82.02', '83.02'}:
+            elif item_id in {'cf.81.02', 'cf.82.02', 'cf.83.02'}:
                 self.resolver.sections.observe(item_id_family(item_id))
         return added
 

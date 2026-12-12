@@ -30,14 +30,14 @@ class BalanceSheetReceivablesTests(unittest.TestCase):
     def test_required_item_errors_include_current_chart_name(self):
         for require_nonzero in (False, True):
             with self.subTest(require_nonzero=require_nonzero):
-                state = ParsedStatement(amounts={'Asset.01.37': Decimal("1140133")})
+                state = ParsedStatement(amounts={'bs.Asset.01.37': Decimal("1140133")})
                 result = {"issues": [], "checks": []}
-                check_required_items(result, state, "000333", ('Asset.01.28',),
+                check_required_items(result, state, "000333", ('bs.Asset.01.28',),
                                      require_nonzero=require_nonzero, chart=self.chart)
                 prefix = ("Required items missing, empty, or zero: " if require_nonzero
                           else "Required items missing or blank: ")
-                self.assertEqual(result["issues"], [prefix + "Asset.01.28(应收分保合同准备金)"])
-                self.assertEqual(result["checks"][0]["failed_item_ids"], ['Asset.01.28'])
+                self.assertEqual(result["issues"], [prefix + "bs.Asset.01.28(应收分保合同准备金)"])
+                self.assertEqual(result["checks"][0]["failed_item_ids"], ['bs.Asset.01.28'])
 
     def test_current_assets_use_standalone_receivables(self):
         self.resolver.update_sections("流动资产")

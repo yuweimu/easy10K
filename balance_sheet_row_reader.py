@@ -123,7 +123,7 @@ def read_balance_sheet_rows(markdown, resolver, issues):
                           "负债和股东权益", "负债和股东权益(续)")
                 and all(clean_cell_text(cell) in ("", "-", "--", "/")
                         for cell in cells[1:])):
-            # Equity section headings can contain dash placeholders without
+            # bs.Equity section headings can contain dash placeholders without
             # a trailing colon. Leave item 31 for the populated total row.
             continue
         if line_label in ("流动负债", "非流动负债"):

@@ -187,6 +187,20 @@ BEGIN
                OR item_id = '31' OR item_id LIKE '31.%%'
                OR item_id = '41' OR item_id LIKE '41.%%'
         $migration$, item_table);
+        EXECUTE format($migration$
+            UPDATE %I
+            SET item_id = CASE
+                WHEN item_id ~ '^Asset(\.|$)' THEN 'bs.' || item_id
+                WHEN item_id ~ '^Liability(\.|$)' THEN 'bs.' || item_id
+                WHEN item_id ~ '^Equity(\.|$)' THEN 'bs.' || item_id
+                WHEN item_id ~ '^TotalRevenue(\.|$)' THEN 'is.' || item_id
+                WHEN item_id ~ '^(4[2-9]|5[0-9]|60)(\.|$)' THEN 'is.' || item_id
+                WHEN item_id ~ '^8[1-7](\.|$)' THEN 'cf.' || item_id
+            END
+            WHERE item_id ~ '^(Asset|Liability|Equity|TotalRevenue)(\.|$)'
+               OR item_id ~ '^(4[2-9]|5[0-9]|60)(\.|$)'
+               OR item_id ~ '^8[1-7](\.|$)'
+        $migration$, item_table);
     END LOOP;
 END $$;
 

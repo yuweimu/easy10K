@@ -41,10 +41,10 @@ MINORITY_INTEREST_REPORT_EXCEPTIONS = {
      MINORITY_INTEREST_FINANCING_PARENT_ID),
     # This report's subsidiary minority-interest receipt disclosure exceeds
     # the corresponding parent receipt amount in the source statement.
-    ("852d32f9a0b399b2380b09f334ad0123", '83.01.01.01', '83.01.01'),
+    ("852d32f9a0b399b2380b09f334ad0123", 'cf.83.01.01.01', 'cf.83.01.01'),
     # This report discloses subsidiary minority-investor receipts as an
     # included detail; the disclosed detail may exceed the parent line.
-    ("fa87f679f56715635c5aad826f4930ad", '83.01.01.01', '83.01.01'),
+    ("fa87f679f56715635c5aad826f4930ad", 'cf.83.01.01.01', 'cf.83.01.01'),
 }
 # The original 2023 annual report prints investing outflows 10,000.00 above
 # the sum of its three populated detail rows. Preserve the source amounts
@@ -54,68 +54,68 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # outflows that has no matching chart detail, and prints financing/net-
     # increase subtotals that differ by 90 million. Preserve source amounts.
     "de6d39993d3e3388fd33262b456eeabc": {
-        ("children_sum", '81.02'), ("children_sum", '83.02.03'),
-        ("net_cash_flow", '83'), ("net_increase_in_cash", '85'),
+        ("children_sum", 'cf.81.02'), ("children_sum", 'cf.83.02.03'),
+        ("net_cash_flow", 'cf.83'), ("net_increase_in_cash", 'cf.85'),
     },
     # CITIC Securities 2022 H1 prints financing cash inflow of 77,103,924,559.94,
     # while its disclosed detail rows sum to 77,103,924,759.94. Preserve the
     # source subtotal and amounts; omit only this source-inconsistent detail sum.
-    "a7ec8f36b50d490c7bc693e57bcc5386": {("children_sum", '83.01')},
+    "a7ec8f36b50d490c7bc693e57bcc5386": {("children_sum", 'cf.83.01')},
     # CITIC Securities 2021 H1 reports investing outflow subtotal as a
     # negative amount and net investing cash flow using that negative as a
     # deduction from inflows; retain the source signs and omit only the
     # generic net-flow equation for this presentation.
-    "b93a057e271eff8afb6a6adcb7ca7293": {("net_cash_flow", '82')},
+    "b93a057e271eff8afb6a6adcb7ca7293": {("net_cash_flow", 'cf.82')},
     # CITIC Securities 2021 Q1 prints investing outflows as negative amounts;
     # the source net flow is inflow minus the signed outflow subtotal.
-    "6636dd29e93ffc65dc7e8dee4c2e0a76": {("net_cash_flow", '82')},
-    "e1fef0f044ad65649890b7c2ff382720": {("children_sum", '82.02')},
+    "6636dd29e93ffc65dc7e8dee4c2e0a76": {("net_cash_flow", 'cf.82')},
+    "e1fef0f044ad65649890b7c2ff382720": {("children_sum", 'cf.82.02')},
     # CITIC Securities 2020 Q1 reports an acquisition cash receipt as a
     # negative amount within investing outflows, making the signed outflow
     # subtotal negative while the printed investing net cash flow is positive.
-    "757ade6391dbc76afb0c2cd5a64fccff": {("net_cash_flow", '82')},
+    "757ade6391dbc76afb0c2cd5a64fccff": {("net_cash_flow", 'cf.82')},
 }
 # These source rows are included details of their printed parent line. Keep
 # their chart items, but do not add them a second time to the parent subtotal.
 SOURCE_INCLUDED_DETAIL_EXCEPTIONS = {
     # CITIC Securities 2023 Q1 shows distributions to other equity holders
     # as an included detail of dividend and interest payments.
-    "796a1f0181b21327f97fa67344a983e9": {'83.02.18': ('83.02', '83.02.03')},
+    "796a1f0181b21327f97fa67344a983e9": {'cf.83.02.18': ('cf.83.02', 'cf.83.02.03')},
     # CITIC Securities 2021 Q3 reports perpetual-bond proceeds as an included
     # detail of the capital-contribution cash receipt.
-    "fb18485fa8b13fd9b0c4da235ab49b47": {'83.01.01.02': ('83.01', '83.01.01')},
+    "fb18485fa8b13fd9b0c4da235ab49b47": {'cf.83.01.01.02': ('cf.83.01', 'cf.83.01.01')},
     # CITIC Securities 2022 Q1 reports perpetual-debt proceeds as included in
     # the broader investment-receipt line; validate against that line without
     # counting the detail again in financing cash inflows.
-    "9847ef5c95a2942d520c1cde99bbfccb": {'83.01.01.02': ('83.01', '83.01.01')},
+    "9847ef5c95a2942d520c1cde99bbfccb": {'cf.83.01.01.02': ('cf.83.01', 'cf.83.01.01')},
     # CITIC Securities 2026 Q1 reports distributions to other equity holders
     # as included detail of dividend and interest payments.
-    "95be1ce039c19d215d931753c285af96": {'83.02.18': ('83.02', '83.02.03')},
+    "95be1ce039c19d215d931753c285af96": {'cf.83.02.18': ('cf.83.02', 'cf.83.02.03')},
     # CITIC Securities 2025 Q1 discloses other-equity distributions as a
     # detail included in dividend and interest payments.
-    "2ecf33359fc0c049d66e0131fb389a74": {'83.02.18': ('83.02', '83.02.03')},
+    "2ecf33359fc0c049d66e0131fb389a74": {'cf.83.02.18': ('cf.83.02', 'cf.83.02.03')},
     # CITIC Securities 2024 Q3 discloses payments to other equity holders
     # as a detail included in dividend and interest payments.
-    "d9ec8639ba7865ce965e2bd5ae017751": {'83.02.18': ('83.02', '83.02.03')},
+    "d9ec8639ba7865ce965e2bd5ae017751": {'cf.83.02.18': ('cf.83.02', 'cf.83.02.03')},
     # item_id: (cash-flow subtotal to omit from, detailed parent to validate against)
-    "0f544ec30d918594b4871618fb836398": {'83.02.18': ('83.02', '83.02.03')},
+    "0f544ec30d918594b4871618fb836398": {'cf.83.02.18': ('cf.83.02', 'cf.83.02.03')},
     # CITIC Securities 2025 Q3 reports this distribution as a detail included
     # in dividend and interest payments; validate it against that parent but
     # do not add it again to financing cash outflows.
-    "1705e1f016a90f0fff043f1ebb5ad311": {'83.02.18': ('83.02', '83.02.03')},
+    "1705e1f016a90f0fff043f1ebb5ad311": {'cf.83.02.18': ('cf.83.02', 'cf.83.02.03')},
     # CITIC Securities 2022 Q3 reports this distribution as included detail
     # of dividend and interest payments.
-    "e6e6f9997b7489d9d1d47cbdfaac331d": {'83.02.18': ('83.02', '83.02.03')},
+    "e6e6f9997b7489d9d1d47cbdfaac331d": {'cf.83.02.18': ('cf.83.02', 'cf.83.02.03')},
     # The Q3 statement presents the other-equity-instrument distribution as
     # an included detail of dividend and interest payments.
-    "ff34519c799300e89c901163b1de49c9": {'83.02.18': ('83.02', '83.02.03')},
+    "ff34519c799300e89c901163b1de49c9": {'cf.83.02.18': ('cf.83.02', 'cf.83.02.03')},
 }
 
 
 def accounting_equations(state, result):
     values, equations = state.amounts, []
     reclassified_operating_outflows = (
-        {'81.01.45'} if result["pdf_hash"] == "de6d39993d3e3388fd33262b456eeabc" else set())
+        {'cf.81.01.45'} if result["pdf_hash"] == "de6d39993d3e3388fd33262b456eeabc" else set())
     for parent in CASH_FLOW_DETAIL_PARENTS:
         if parent not in values:
             continue
@@ -126,10 +126,10 @@ def accounting_equations(state, result):
         }
         children = [(item_id, 1) for item_id in values if item_id_parent(item_id) == parent
                     and item_id not in included_children]
-        if parent == '81.01':
+        if parent == 'cf.81.01':
             children = [(item_id, coefficient) for item_id, coefficient in children
                         if item_id not in reclassified_operating_outflows]
-        elif parent == '81.02':
+        elif parent == 'cf.81.02':
             children.extend((item_id, 1) for item_id in reclassified_operating_outflows
                             if item_id in values)
         equations.append(Equation("children_sum", parent, tuple(children)))
@@ -165,7 +165,7 @@ def accounting_equations(state, result):
             # (positive outflows) presentations. Match the source subtotal.
             outflow_amount = values.get(outflow)
             outflow_coefficient = 1 if outflow_amount is not None and outflow_amount < 0 else -1
-            if result["pdf_hash"] == "fb18485fa8b13fd9b0c4da235ab49b47" and parent == '82':
+            if result["pdf_hash"] == "fb18485fa8b13fd9b0c4da235ab49b47" and parent == 'cf.82':
                 # This report subtracts its negative signed investing-outflow
                 # subtotal when deriving net investing cash flow.
                 outflow_coefficient = -1

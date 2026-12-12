@@ -10,13 +10,13 @@ from item_ids import (
 
 
 CASH_RECEIPT_PATTERNS = {
-    '82.01.11': re.compile(
+    'cf.82.01.11': re.compile(
         r"处置(?:联营及合营|合营或联营|联营|合营)(?:企业)?收到的现金(?:净额)?"
     ),
-    '82.01.07': re.compile(
+    'cf.82.01.07': re.compile(
         r"(?:购买|取得|处置)(?!联营|合营).{0,10}(?:单位|企业|公司)收到的现金(?:净额)?"
     ),
-    '83.01.04': re.compile(r"发行.{0,10}收到的现金(?:净额)?"),
+    'cf.83.01.04': re.compile(r"发行.{0,10}收到的现金(?:净额)?"),
 }
 
 
@@ -105,8 +105,8 @@ class LineItemChart:
 
     def get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
         """Return every exact normalized-caption match in this chart's statement family."""
-        ranges = {"balance_sheet": None, "income_statement": ('42', '59'),
-                  "cash_flow_statement": ('81', '87')}
+        ranges = {"balance_sheet": None, "income_statement": ('is.42', 'is.59'),
+                  "cash_flow_statement": ('cf.81', 'cf.87')}
         if statement not in ranges:
             return ()
         if statement not in self._candidate_indexes:
@@ -117,11 +117,10 @@ class LineItemChart:
                 candidates = index.setdefault(normalized, [])
                 for item_id in item_ids:
                     family = item_id_family(item_id)
-                    in_family = (
-                        family in {"Asset", "Liability", "Equity"}
-                        if statement == "balance_sheet"
-                        else family == "TotalRevenue" or start <= family <= end
-                    )
+                    if statement == "balance_sheet":
+                        in_family = family in {"bs.Asset", "bs.Liability", "bs.Equity"}
+                    else:
+                        in_family = family == "is.TotalRevenue" or start <= family <= end
                     if in_family and item_id not in candidates:
                         candidates.append(item_id)
             self._candidate_indexes[statement] = index
@@ -174,7 +173,7 @@ class LineItemChart:
             start = end = ""
         elif statement == "income_statement" or "利润表" in statement:
             statement = "income_statement"
-            start, end = "42", item_id_family(PER_SHARE_ITEMS_ID)
+            start, end = "is.42", item_id_family(PER_SHARE_ITEMS_ID)
         elif statement == "cash_flow_statement" or "现金流量表" in statement:
             statement = "cash_flow_statement"
             start = item_id_family(CASH_FLOW_NET_PARENTS[0])
@@ -185,10 +184,10 @@ class LineItemChart:
         def belongs_to_statement(item_id: str) -> bool:
             family = item_id_family(item_id)
             if statement == "balance_sheet":
-                return family in {"Asset", "Liability", "Equity"}
+                return family in {"bs.Asset", "bs.Liability", "bs.Equity"}
             if statement == "income_statement":
-                return family == "TotalRevenue" or "42" <= family <= "59"
-            return "81" <= family <= "87"
+                return family == "is.TotalRevenue" or "is.42" <= family <= "is.59"
+            return "cf.81" <= family <= "cf.87"
 
         canonical_items = [
             item for item in self._items_by_id.values()
