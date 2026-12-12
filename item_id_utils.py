@@ -4,7 +4,7 @@ import re
 
 
 _ITEM_BODY_RE = re.compile(r"(?:Asset|Liability|Equity|TotalRevenue|operating|investing|financing)(?:\.\d{2})*")
-_PREFIXED_ID_RE = re.compile(r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|operating|investing|financing)(?:\.\d{2})*")
+_PREFIXED_ID_RE = re.compile(r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|operating|investing|financing|\d{2})(?:\.\d{2})*")
 
 
 def _statement_prefix(item_id: str) -> str:
@@ -15,11 +15,15 @@ def _statement_prefix(item_id: str) -> str:
         return "cf"
     if root == "TotalRevenue":
         return "is"
+    if root.isdigit() and "42" <= root <= "60":
+        return "is"
+    if root.isdigit() and "84" <= root <= "87":
+        return "cf"
     raise ValueError(f"Invalid statement item ID: {item_id!r}")
 
 
 def canonical_item_id(value: str) -> str:
-    """Validate and return a statement-prefixed ID with a named chart root."""
+    """Validate and return a statement-prefixed canonical ID."""
     text = str(value).strip()
     if text in {"0", "99.00.00.01"}:
         return text
