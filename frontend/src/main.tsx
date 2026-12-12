@@ -95,7 +95,7 @@ type Language = "en" | "zh";
 // costs as item 4227. Keep that storage identity for digestion, but render it
 // under the established item 49 in the dashboard.
 const DISPLAY_ITEM_ID_ALIASES: Record<string, string> = { "is.TotalCosts.27": "is.49" };
-const HIDDEN_DISPLAY_ITEM_IDS = new Set(["is.52.01", "is.53.01", "bs.Asset.01.08", "bs.Asset.01.10", "bs.Liability.01.08"]);
+const HIDDEN_DISPLAY_ITEM_IDS = new Set(["is.52.01", "is.53.01", "bs.Asset.Current.08", "bs.Asset.Current.10", "bs.Liability.Current.08"]);
 
 function parentItemId(itemId: string): string | null {
   const separator = itemId.lastIndexOf(".");
@@ -424,7 +424,7 @@ function App() {
     return recentSearches.filter((value) => !query || value.includes(query));
   }, [recentSearches, stockCode]);
   const [collapsedItemIds, setCollapsedItemIds] = useState<Set<string>>(
-    () => new Set(activeTab === "Balance Sheet" ? ["bs.Asset.01.28", "bs.Asset.02", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.NetProfit"] : []),
+    () => new Set(activeTab === "Balance Sheet" ? ["bs.Asset.Current.28", "bs.Asset.NonCurrent", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.NetProfit"] : []),
   );
   const allReportingDates = useMemo(
     () => Array.from(new Set(report.map((item) => item.reporting_date))).sort().reverse(),
@@ -555,7 +555,7 @@ function App() {
 
     setLoading(true);
     setReport([]);
-    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? ["bs.Asset.01.28", "bs.Asset.02", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.NetProfit"] : []));
+    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? ["bs.Asset.Current.28", "bs.Asset.NonCurrent", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.NetProfit"] : []));
     setSourceSelection(null);
     setExpandedTrendId(null);
     setError(null);

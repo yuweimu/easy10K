@@ -35,40 +35,40 @@ from statement_accumulator import (
 )
 
 
-REQUIRED_IDS = ('bs.Asset', 'bs.Asset.01', 'bs.Asset.01.01', 'bs.Asset.01.37',
-                'bs.Asset.02', 'bs.Asset.02.31',
-                'bs.Asset.02.42', 'bs.Liability',
-                'bs.Liability.01', 'bs.Equity', 'bs.Equity.10',
+REQUIRED_IDS = ('bs.Asset', 'bs.Asset.Current', 'bs.Asset.Current.01', 'bs.Asset.Current.37',
+                'bs.Asset.NonCurrent', 'bs.Asset.NonCurrent.31',
+                'bs.Asset.NonCurrent.42', 'bs.Liability',
+                'bs.Liability.Current', 'bs.Equity', 'bs.Equity.10',
                 'bs.Equity.10.01', 'bs.Equity.10.04', 'bs.Equity.10.08')
-OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {'bs.Asset.02.42'}}
+OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {'bs.Asset.NonCurrent.42'}}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     # ICBC's Q1 2023 consolidated banking statement reports "其他资产" as one
     # aggregate and does not publish a separate intangible-assets line.
-    "15a9e5f0ec1085002db5cc0c251c9d70": {'bs.Asset.02.42'},
+    "15a9e5f0ec1085002db5cc0c251c9d70": {'bs.Asset.NonCurrent.42'},
     # These ICBC reports aggregate the remaining non-current assets and do
     # not disclose a separate intangible-assets line. Do not infer a value.
-    "00d06c439d8eba1313214bf8a73a8b7d": {'bs.Asset.02.42'},
-    "3a572f178a1796103c316817dd5240d5": {'bs.Asset.02.42'},
-    "d278b3a3cf31ad41f9e1e8e12e24c25c": {'bs.Asset.02.42'},
-    "f6c8521d7431f387de79df7185f8720f": {'bs.Asset.02.42'},
-    "2244f5d22959a543d08692e503bdb4fc": {'bs.Asset.02.42'},
-    "0ceddfb0e332c9273d497f44586486aa": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
-    "ea04cb94a8842b731ed324612e7031d0": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
-    "125144b6d444e210c37cfd8259e1a2de": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
-    "a929872bd8cde10e8207b3b9ed51474b": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
+    "00d06c439d8eba1313214bf8a73a8b7d": {'bs.Asset.NonCurrent.42'},
+    "3a572f178a1796103c316817dd5240d5": {'bs.Asset.NonCurrent.42'},
+    "d278b3a3cf31ad41f9e1e8e12e24c25c": {'bs.Asset.NonCurrent.42'},
+    "f6c8521d7431f387de79df7185f8720f": {'bs.Asset.NonCurrent.42'},
+    "2244f5d22959a543d08692e503bdb4fc": {'bs.Asset.NonCurrent.42'},
+    "0ceddfb0e332c9273d497f44586486aa": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "ea04cb94a8842b731ed324612e7031d0": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "125144b6d444e210c37cfd8259e1a2de": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "a929872bd8cde10e8207b3b9ed51474b": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
     # China Life's quarterly/interim insurer format does not split assets or
     # liabilities into current and non-current sections, so those industrial
     # template requirements do not apply. The reported assets = liabilities +
     # equity equation and all printed totals remain checked.
-    "21f511dbbc6d8c4313464a9bdbda13c4": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
-    "f5dd26741a3327c8b2688a4abaf81a49": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
-    "e8a067286700b89d453edfdc51f836bb": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
+    "21f511dbbc6d8c4313464a9bdbda13c4": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "f5dd26741a3327c8b2688a4abaf81a49": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "e8a067286700b89d453edfdc51f836bb": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
     # China Life's 2024 quarterly/interim insurer statements do not split
     # assets or liabilities into current/non-current sections.
-    "a46ca96e6e0d9da29bb63307a1d502bc": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
-    "de6c601a996aa46079fb9deb8596c572": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
-    "bc1f07a260e88050a555931b2f3bd621": {'bs.Asset.01', 'bs.Asset.02', 'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability.01'},
+    "a46ca96e6e0d9da29bb63307a1d502bc": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "de6c601a996aa46079fb9deb8596c572": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "bc1f07a260e88050a555931b2f3bd621": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
     # The Ping An Bank statement reports a single shareholder-equity total;
     # it has no separate parent-attributable equity line.
     "9431cab1e1cc5c35c4a36fd6fff2200f": {'bs.Equity.10'},
@@ -85,24 +85,24 @@ SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     # This bank-format balance sheet combines cash with central-bank deposits
     # and omits an intangible-assets line, so the generic nonzero requirements
     # for those two industrial-company line items do not apply.
-    "721cf2bf3ebc5dbff53650dd00b98e48": {'bs.Asset.02.42'},
+    "721cf2bf3ebc5dbff53650dd00b98e48": {'bs.Asset.NonCurrent.42'},
     # The 2026 half-year bank format uses the same combined cash line and
     # includes intangible assets within the aggregated other-assets row.
-    "3cffaaf7631b67b1464fec2f7b6c9fcb": {'bs.Asset.02.42'},
+    "3cffaaf7631b67b1464fec2f7b6c9fcb": {'bs.Asset.NonCurrent.42'},
     # Intangible assets are included in this bank report's aggregated other-assets row.
-    "281d5699d7de61e8474f0af8680dbf47": {'bs.Asset.02.42'},
+    "281d5699d7de61e8474f0af8680dbf47": {'bs.Asset.NonCurrent.42'},
     # ICBC 2024 Q1 reports a single aggregated other-assets line, without a
     # separate current-asset other-detail row.
-    "de6d39993d3e3388fd33262b456eeabc": {'bs.Asset.02.42'},
+    "de6d39993d3e3388fd33262b456eeabc": {'bs.Asset.NonCurrent.42'},
     # ICBC 2025 Q1 reports a single aggregated other-assets line and omits a
     # separate intangible-assets row; preserve the reported aggregate.
-    "339b1e2903dab478cd89dc84e69b6126": {'bs.Asset.02.42'},
+    "339b1e2903dab478cd89dc84e69b6126": {'bs.Asset.NonCurrent.42'},
 }
 # The source report prints fixed assets high enough that its non-current-asset
 # detail exceeds the reported subtotal, while the total-assets equation still
 # reconciles. Preserve the source amounts and exempt only this subtotal check.
 SOURCE_PARENT_SUM_EXCEPTIONS = {
-    "7ddc332bf19c859ca25d8ae75a56f915": {'bs.Asset.02'},
+    "7ddc332bf19c859ca25d8ae75a56f915": {'bs.Asset.NonCurrent'},
     # Postal Savings Bank reports present perpetual debt as a separate equity
     # instrument (mapped below 31.10.02.02); the chart's immediate-child subtotal
     # for 3110 omits that nested detail. Preserve the printed equity totals and
@@ -143,11 +143,11 @@ def parse_balance_sheet(markdown: str, item_chart: LineItemChart, pdf_hash: str 
 
 def has_nonzero_receivables_subtotal(amounts: dict[str, Decimal]) -> bool:
     return all(item_id in amounts and amounts[item_id] != 0
-               for item_id in ('bs.Asset.01.16', *('bs.Asset.01.17', 'bs.Asset.01.18')))
+               for item_id in ('bs.Asset.Current.16', *('bs.Asset.Current.17', 'bs.Asset.Current.18')))
 
 
-PAYABLES_TOTAL_ID = 'bs.Liability.01.10'
-PAYABLE_COMPONENT_IDS = ('bs.Liability.01.11', 'bs.Liability.01.13')
+PAYABLES_TOTAL_ID = 'bs.Liability.Current.10'
+PAYABLE_COMPONENT_IDS = ('bs.Liability.Current.11', 'bs.Liability.Current.13')
 
 
 def has_nonzero_payables_subtotal(amounts: dict[str, Decimal]) -> bool:
@@ -159,19 +159,19 @@ def subtotal_children(parent_id: str, amounts: dict[str, Decimal],
                       reporting_date: str | date | None, *,
                       present_items: set[str] | None = None) -> list[str]:
     """Select subtotal children using the hierarchy for the report's period."""
-    if parent_id == 'bs.Asset.01.16':
+    if parent_id == 'bs.Asset.Current.16':
         if not has_nonzero_receivables_subtotal(amounts):
             return []
-        return [item_id for item_id in ('bs.Asset.01.17', 'bs.Asset.01.18') if item_id in amounts]
+        return [item_id for item_id in ('bs.Asset.Current.17', 'bs.Asset.Current.18') if item_id in amounts]
     if parent_id == PAYABLES_TOTAL_ID:
         if not has_nonzero_payables_subtotal(amounts):
             return []
         return [item_id for item_id in PAYABLE_COMPONENT_IDS if item_id in amounts]
     children = [item_id for item_id in amounts if item_id_parent(item_id) == parent_id]
-    if parent_id == 'bs.Asset.01' and 'bs.Asset.01.16' in (
+    if parent_id == 'bs.Asset.Current' and 'bs.Asset.Current.16' in (
             present_items if present_items is not None else amounts):
-        children = [item_id for item_id in children if item_id not in ('bs.Asset.01.17', 'bs.Asset.01.18')]
-    if parent_id == 'bs.Liability.01' and PAYABLES_TOTAL_ID in (
+        children = [item_id for item_id in children if item_id not in ('bs.Asset.Current.17', 'bs.Asset.Current.18')]
+    if parent_id == 'bs.Liability.Current' and PAYABLES_TOTAL_ID in (
             present_items if present_items is not None else amounts):
         children = [item_id for item_id in children if item_id not in PAYABLE_COMPONENT_IDS]
     return children
@@ -182,8 +182,8 @@ def subtotal_child_options(parent_id: str, amounts: dict[str, Decimal],
     """Try both placements of interest/dividends receivable or payable."""
     children = subtotal_children(parent_id, amounts, reporting_date, present_items=present_items)
     options = [children]
-    ambiguous_items = {'bs.Asset.01': ('bs.Asset.01.28.01', 'bs.Asset.01.28.02'),
-                       'bs.Liability.01': ('bs.Liability.01.35.01', 'bs.Liability.01.35.02')}
+    ambiguous_items = {'bs.Asset.Current': ('bs.Asset.Current.28.01', 'bs.Asset.Current.28.02'),
+                       'bs.Liability.Current': ('bs.Liability.Current.35.01', 'bs.Liability.Current.35.02')}
     additional_children = [item_id for item_id in ambiguous_items.get(parent_id, ()) if item_id in amounts]
     if additional_children:
         options.append(children + additional_children)
@@ -249,9 +249,9 @@ def accounting_equations(state, result, row, absolute_tolerance, relative_tolera
     evaluation_state = _equation_state(state)
     # A blank combined row is a zero placeholder when its components are
     # also blank or zero. Nonzero components still require a stated subtotal.
-    if ('bs.Asset.01.16' in state.amounts and 'bs.Asset.01.16' not in amounts
-            and any(amounts.get(item_id) for item_id in ('bs.Asset.01.17', 'bs.Asset.01.18'))):
-        issues.append(f"Item {'bs.Asset.01.16'}: missing amount for 应收票据及应收账款")
+    if ('bs.Asset.Current.16' in state.amounts and 'bs.Asset.Current.16' not in amounts
+            and any(amounts.get(item_id) for item_id in ('bs.Asset.Current.17', 'bs.Asset.Current.18'))):
+        issues.append(f"Item {'bs.Asset.Current.16'}: missing amount for 应收票据及应收账款")
     for parent_id, parent_amount in amounts.items():
         if parent_id in SOURCE_PARENT_SUM_EXCEPTIONS.get(row["pdf_hash"], set()):
             print_skipped_subtotal(row["pdf_hash"], parent_id,
@@ -261,7 +261,7 @@ def accounting_equations(state, result, row, absolute_tolerance, relative_tolera
                            "pdf_hash": row["pdf_hash"], "item_id": parent_id,
                            "amount": str(parent_amount), "passed": True})
             continue
-        if parent_id == 'bs.Asset.01.16' and not has_nonzero_receivables_subtotal(amounts):
+        if parent_id == 'bs.Asset.Current.16' and not has_nonzero_receivables_subtotal(amounts):
             print_skipped_subtotal(row["pdf_hash"], parent_id,
                                    "receivable components are not all nonzero",
                                    original_names.get(parent_id, state.labels[parent_id]))
@@ -278,7 +278,7 @@ def accounting_equations(state, result, row, absolute_tolerance, relative_tolera
                                       relative_tolerance, preserve_zero_scale=True)
             return (not check["passed"], Decimal(check["difference"]))
         children = min(options, key=option_difference)
-        if not children and parent_id not in ('bs.Asset.01.16', PAYABLES_TOTAL_ID):
+        if not children and parent_id not in ('bs.Asset.Current.16', PAYABLES_TOTAL_ID):
             print_skipped_subtotal(row["pdf_hash"], parent_id,
                                    "no mapped child items are available",
                                    original_names.get(parent_id, state.labels[parent_id]))
@@ -322,7 +322,7 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
             result, state, stock_code, REQUIRED_IDS, require_nonzero=True,
             excluded_ids=OPTIONAL_REQUIRED_ITEMS_BY_STOCK.get(stock_code, ()),
             source_exceptions=SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()),
-            chart=chart, alternatives={'bs.Asset.01.01': ('bs.Asset.01.02',)},
+            chart=chart, alternatives={'bs.Asset.Current.01': ('bs.Asset.Current.02',)},
         )
 
     def equation_values(self, state):

@@ -60,14 +60,14 @@ class SharedStatementPipelineTests(unittest.TestCase):
     def test_provisions_follow_liability_section_with_per_report_state(self):
         resolver = BalanceSheetItemResolver(self.chart)
         resolver.update_sections("流动负债")
-        self.assertEqual(resolver.resolve("预计负债").item_id, 'bs.Liability.01.46')
+        self.assertEqual(resolver.resolve("预计负债").item_id, 'bs.Liability.Current.46')
         resolver.update_sections("非流动负债")
-        self.assertEqual(resolver.resolve("预计负债").item_id, 'bs.Liability.02.21')
+        self.assertEqual(resolver.resolve("预计负债").item_id, 'bs.Liability.NonCurrent.21')
 
         fresh = BalanceSheetItemResolver(self.chart)
         self.assertIsNone(fresh.liability_section)
         fresh.update_sections("流动负债")
-        self.assertEqual(fresh.resolve("预计负债").item_id, 'bs.Liability.01.46')
+        self.assertEqual(fresh.resolve("预计负债").item_id, 'bs.Liability.Current.46')
 
     def test_ascii_colon_normalization_preserves_disclosure_matching(self):
         self.assertEqual(clean_cell_text("其中：优先股"), "其中:优先股")
@@ -113,7 +113,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
             "| 项目 | 期末 | 期初 |\n| 一、（一）货币资金 | 123.45 | 100 |",
             self.chart, "balance_sheet",
         )
-        self.assertEqual(state.amounts, {'bs.Asset.01.01': Decimal("123.45")})
+        self.assertEqual(state.amounts, {'bs.Asset.Current.01': Decimal("123.45")})
         self.assertEqual(state.unmapped_rows, [])
 
     def test_parent_totals_default_policy_records_signed_equation_failures(self):
@@ -135,7 +135,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
 
     def test_balance_sheet_subtotal_issues_include_chinese_item_name(self):
         state = ParsedStatement(amounts={
-            'bs.Asset.01': Decimal("120621320"), 'bs.Asset.01.01': Decimal("119886137"),
+            'bs.Asset.Current': Decimal("120621320"), 'bs.Asset.Current.01': Decimal("119886137"),
         })
         state.labels = {item_id: self.chart._items_by_id[item_id].name for item_id in state.amounts}
         result = {"issues": [], "checks": []}
@@ -146,33 +146,33 @@ class SharedStatementPipelineTests(unittest.TestCase):
                 policy=digest_bs.BalanceSheetDigestionPolicy(),
             )
         self.assertIn(
-            "Item bs.Asset.01(流动资产): 120621320 differs from immediate children sum 119886137",
+            "Item bs.Asset.Current(流动资产): 120621320 differs from immediate children sum 119886137",
             result["issues"],
         )
 
     def test_required_items_distinguish_blank_numeric_values_from_valid_zeros(self):
-        state = ParsedStatement(amounts={'bs.Asset.01': None, 'bs.Asset.02': Decimal("0")})
+        state = ParsedStatement(amounts={'bs.Asset.Current': None, 'bs.Asset.NonCurrent': Decimal("0")})
         result = {"checks": [], "issues": []}
         check_required_items(
-            result, state, "600519", ('bs.Asset.01', 'bs.Asset.02', 'bs.Asset.03'),
+            result, state, "600519", ('bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.03'),
             required_item_exceptions={("600519", 'bs.Asset.03')},
-            required_amount_ids=('bs.Asset.01', 'bs.Asset.02'),
+            required_amount_ids=('bs.Asset.Current', 'bs.Asset.NonCurrent'),
         )
         self.assertEqual(result["checks"], [{
             "check": "required_items", "checked": 3, "passed": False,
-            "failed_item_ids": ['bs.Asset.01'],
+            "failed_item_ids": ['bs.Asset.Current'],
         }])
-        self.assertEqual(result["issues"], ["Required items missing or blank: bs.Asset.01"])
+        self.assertEqual(result["issues"], ["Required items missing or blank: bs.Asset.Current"])
 
     def test_required_nonzero_items_support_chart_exclusions_and_alternate_cash(self):
         for alternate_cash in (Decimal("5"), Decimal("0")):
             with self.subTest(alternate_cash=alternate_cash):
-                state = ParsedStatement(amounts={'bs.Asset.01.02': alternate_cash})
+                state = ParsedStatement(amounts={'bs.Asset.Current.02': alternate_cash})
                 result = {"pdf_hash": "test", "checks": [], "issues": []}
                 check_required_items(
-                    result, state, "600519", ('bs.Asset.01.01', 'bs.Asset.02.42', 'bs.Asset', 'bs.Asset.99.99'),
-                    require_nonzero=True, excluded_ids={'bs.Asset.02.42'}, source_exceptions={'bs.Asset'},
-                    chart=self.chart, alternatives={'bs.Asset.01.01': ('bs.Asset.01.02',)},
+                    result, state, "600519", ('bs.Asset.Current.01', 'bs.Asset.NonCurrent.42', 'bs.Asset', 'bs.Asset.99.99'),
+                    require_nonzero=True, excluded_ids={'bs.Asset.NonCurrent.42'}, source_exceptions={'bs.Asset'},
+                    chart=self.chart, alternatives={'bs.Asset.Current.01': ('bs.Asset.Current.02',)},
                 )
                 self.assertEqual(result["checks"][0], {
                     "check": "source_report_required_item_exception", "pdf_hash": "test",
@@ -181,7 +181,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
                 summary = result["checks"][1]
                 self.assertEqual(summary["check"], "required_nonzero")
                 self.assertEqual(summary["checked"], 1)
-                self.assertEqual(summary["failed_item_ids"], [] if alternate_cash else ['bs.Asset.01.01'])
+                self.assertEqual(summary["failed_item_ids"], [] if alternate_cash else ['bs.Asset.Current.01'])
                 self.assertEqual(summary["passed"], bool(alternate_cash))
 
     def test_shared_equations_deduct_treasury_stock_without_changing_stored_sign(self):
@@ -212,7 +212,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
     def test_balance_sheet_checks_preserve_reported_zero_scale(self):
         state = ParsedStatement(amounts={
             item_id: Decimal("0.00")
-            for item_id in ('bs.Asset', 'bs.Asset.01', 'bs.Asset.02', 'bs.Liability', 'bs.Equity')
+            for item_id in ('bs.Asset', 'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Liability', 'bs.Equity')
         })
         state.labels = {item_id: self.chart._items_by_id[item_id].name
                         for item_id in state.amounts}
@@ -225,7 +225,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
             )
         subtotal = next(check for check in result["checks"] if check["check"] == "parent_sum")
         self.assertEqual(subtotal["amount"], "0.00")
-        self.assertEqual(subtotal["child_amounts"]["bs.Asset.01"], "0.00")
+        self.assertEqual(subtotal["child_amounts"]["bs.Asset.Current"], "0.00")
         self.assertEqual(subtotal["children_sum"], "0.00")
         self.assertEqual(result["checks"][-1]["amount"], "0.00")
 
@@ -235,8 +235,8 @@ class SharedStatementPipelineTests(unittest.TestCase):
             "| 货币资金1,234.002,345.00 | | |",
         ))
         state = parse_statement(packed, self.chart, "balance_sheet")
-        self.assertEqual(state.amounts['bs.Asset.01.01'], Decimal("1234.00"))
-        self.assertEqual(state.original_names['bs.Asset.01.01'], "货币资金")
+        self.assertEqual(state.amounts['bs.Asset.Current.01'], Decimal("1234.00"))
+        self.assertEqual(state.original_names['bs.Asset.Current.01'], "货币资金")
         self.assertEqual(state.issues, [])
 
         shifted = "\n".join((
@@ -244,8 +244,8 @@ class SharedStatementPipelineTests(unittest.TestCase):
             "| 货币资金 | 12.34 | 56.78 | |",
         ))
         state = parse_statement(shifted, self.chart, "balance_sheet")
-        self.assertEqual(state.amounts['bs.Asset.01.01'], Decimal("12.34"))
-        self.assertEqual(state.shifted_items, {'bs.Asset.01.01'})
+        self.assertEqual(state.amounts['bs.Asset.Current.01'], Decimal("12.34"))
+        self.assertEqual(state.shifted_items, {'bs.Asset.Current.01'})
         self.assertEqual(state.issues, [])
 
     def test_balance_sheet_entry_point_returns_the_shared_model(self):
@@ -255,16 +255,16 @@ class SharedStatementPipelineTests(unittest.TestCase):
         ))
         state = digest_bs.parse_balance_sheet(markdown, self.chart)
         self.assertIsInstance(state, ParsedStatement)
-        self.assertEqual(state.amounts, {'bs.Asset.01.01': Decimal("12.34")})
-        self.assertEqual(state.original_names, {'bs.Asset.01.01': "货币资金"})
-        self.assertEqual(state.shifted_items, {'bs.Asset.01.01'})
+        self.assertEqual(state.amounts, {'bs.Asset.Current.01': Decimal("12.34")})
+        self.assertEqual(state.original_names, {'bs.Asset.Current.01': "货币资金"})
+        self.assertEqual(state.shifted_items, {'bs.Asset.Current.01'})
         self.assertEqual(state.issues, [])
 
         other = digest_bs.parse_balance_sheet("", self.chart)
-        other.amounts['bs.Asset.01.01'] = Decimal("999")
+        other.amounts['bs.Asset.Current.01'] = Decimal("999")
         other.shifted_items.add('bs.Asset')
-        self.assertEqual(state.amounts['bs.Asset.01.01'], Decimal("12.34"))
-        self.assertEqual(state.shifted_items, {'bs.Asset.01.01'})
+        self.assertEqual(state.amounts['bs.Asset.Current.01'], Decimal("12.34"))
+        self.assertEqual(state.shifted_items, {'bs.Asset.Current.01'})
 
     def test_common_parser_stops_at_balance_sheet_final_total(self):
         markdown = "\n".join((
@@ -284,7 +284,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
         from line_item_chart import LineItem
         from statement_accumulator import BalanceSheetAccumulator
         # Exercise the legacy duplicate rule independently of chart renumbering.
-        item_id = "bs.Asset.01.07"
+        item_id = "bs.Asset.Current.07"
         chart = SimpleNamespace(_items_by_id={item_id: LineItem("交易性金融资产", item_id)})
         state = ParsedStatement()
         accumulator = BalanceSheetAccumulator(state, chart)

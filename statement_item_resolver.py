@@ -63,8 +63,8 @@ class StatementItemResolver:
 
     def _context_candidates(self, candidates):
         if self.statement_type == "cash_flow_statement":
-            if self.financing_instrument == "debt" and any(item.item_id == 'cf.financing.01.04' for item in candidates):
-                return [item for item in candidates if item.item_id == 'cf.financing.01.04']
+            if self.financing_instrument == "debt" and any(item.item_id == 'cf.financing.Inflow.04' for item in candidates):
+                return [item for item in candidates if item.item_id == 'cf.financing.Inflow.04']
             return self.sections.scope(candidates)
         # Detail sections take precedence over the broad statement presentation.
         parent = self.oci_group or self.active_income_parent_id
@@ -197,7 +197,7 @@ class StatementItemResolver:
         elif item_id is not None:
             self.sections.observe(item_id, can_open=len(candidates) <= 1)
             if len(candidates) <= 1:
-                self.financing_instrument = "debt" if item_id == 'cf.financing.01.04' else None
+                self.financing_instrument = "debt" if item_id == 'cf.financing.Inflow.04' else None
         return item_id
 
     def _match_item_id(self, label, item):
@@ -217,19 +217,19 @@ class StatementItemResolver:
                 and "吸收投资收到的现金" in label):
             # A malformed Markdown row can concatenate the financing section
             # caption with its first cash inflow item.
-            item_id = 'cf.financing.01.01'
+            item_id = 'cf.financing.Inflow.01'
             self.in_financing_cash_flow_section = True
         if self.statement_type == "cash_flow_statement":
-            if item_id == 'cf.operating.01':
+            if item_id == 'cf.operating.Inflow':
                 self.in_operating_cash_outflows = True
-            elif (item_id in ('cf.operating', 'cf.operating.02')
+            elif (item_id in ('cf.operating', 'cf.operating.Outflow')
                   or self.in_investing_cash_flow_section
                   or self.in_financing_cash_flow_section):
                 self.in_operating_cash_outflows = False
-            if self.in_operating_cash_outflows and item_id == 'cf.operating.01.03':
+            if self.in_operating_cash_outflows and item_id == 'cf.operating.Inflow.03':
                 # Some reports retain a net-increase deposit caption in the
                 # outflow section. Preserve its signed amount in that subtotal.
-                item_id = 'cf.operating.02.21'
+                item_id = 'cf.operating.Outflow.21'
         if (self.statement_type == "cash_flow_statement"
                 and self.in_investing_cash_flow_section
                 and not is_insurance_company(str(self.stock_code or ""))
@@ -238,12 +238,12 @@ class StatementItemResolver:
                 and not re.search(r"联营|合营", label)
                 and not re.search(r"部分少数股权", label)
                 and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
-            item_id = 'cf.investing.02.07'
+            item_id = 'cf.investing.Outflow.07'
         if (self.statement_type == "cash_flow_statement"
                 and self.in_financing_cash_flow_section
-                and 'cf.financing.02.03' in chart._items_by_id
+                and 'cf.financing.Outflow.03' in chart._items_by_id
                 and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
-            item_id = 'cf.financing.02.03'
+            item_id = 'cf.financing.Outflow.03'
         if item_id == 'is.TCI':
             self.in_comprehensive_income_section = True
         elif (self.in_comprehensive_income_section

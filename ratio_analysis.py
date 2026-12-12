@@ -41,15 +41,15 @@ _EQUATION_ITEMS = {
     'is.51': ("营业利润", "Operating profit"),
     'is.NetProfit': ("净利润", "Net profit"),
     'cf.operating': ("经营活动产生的现金流量净额", "Net cash from operating activities"),
-    'bs.Asset.01': ("流动资产", "Current assets"),
-    'bs.Asset.01.32': ("存货", "Inventories"),
-    'bs.Asset.01.13': ("应收账款", "Accounts receivable"),
-    'bs.Liability.01': ("流动负债", "Current liabilities"),
+    'bs.Asset.Current': ("流动资产", "Current assets"),
+    'bs.Asset.Current.32': ("存货", "Inventories"),
+    'bs.Asset.Current.13': ("应收账款", "Accounts receivable"),
+    'bs.Liability.Current': ("流动负债", "Current liabilities"),
     'bs.Liability': ("负债总额", "Total liabilities"),
     'bs.Equity': ("所有者权益", "Total equity"),
     'is.TotalRevenue.01': ("营业收入", "Revenue"),
     'is.TotalCosts.01': ("营业成本", "Cost of revenue"),
-    'cf.investing.02.01': ("购建长期资产支付的现金", "Cash paid for long-term assets"),
+    'cf.investing.Outflow.01': ("购建长期资产支付的现金", "Cash paid for long-term assets"),
     'bs.Equity.10': ("归属于母公司股东权益", "bs.Equity attributable to owners"),
     'bs.Asset': ("资产总额", "Total assets"),
     'is.NetProfit.02.01': ("归属于母公司股东的净利润", "Profit attributable to owners"),
@@ -62,11 +62,11 @@ _SIMPLE_EQUATION_ITEMS = {
     "Net margin": ('is.NetProfit', 'is.TotalRevenue.01'),
     "Return on equity": ('is.NetProfit.02.01', ("average", 'bs.Equity.10')),
     "Return on assets": ('is.NetProfit', ("average", 'bs.Asset')),
-    "Current ratio": ('bs.Asset.01', 'bs.Liability.01'),
+    "Current ratio": ('bs.Asset.Current', 'bs.Liability.Current'),
     "Liabilities to assets": ('bs.Liability', 'bs.Asset'),
     "Liabilities to equity": ('bs.Liability', 'bs.Equity'),
     "bs.Asset turnover": ('is.TotalRevenue.01', ("average", 'bs.Asset')),
-    "Receivable days": (("average", 'bs.Asset.01.13'), 'is.TotalRevenue.01'),
+    "Receivable days": (("average", 'bs.Asset.Current.13'), 'is.TotalRevenue.01'),
     "Cash conversion of profit": ('cf.operating', 'is.NetProfit'),
 }
 
@@ -100,20 +100,20 @@ def _ratio_equation(metric, p, numerator, denominator, result, amount_scale, amo
         else:
             expression = f"({left} − {cost_term}) ÷ {left} × 100%"
     elif metric.name[1] == "Quick ratio (simplified)":
-        current = _equation_item(p, 'bs.Asset.01', amount_scale, amount_unit, lang)
-        inventory = _equation_item(p, 'bs.Asset.01.32', amount_scale, amount_unit, lang)
-        liabilities = _equation_item(p, 'bs.Liability.01', amount_scale, amount_unit, lang)
+        current = _equation_item(p, 'bs.Asset.Current', amount_scale, amount_unit, lang)
+        inventory = _equation_item(p, 'bs.Asset.Current.32', amount_scale, amount_unit, lang)
+        liabilities = _equation_item(p, 'bs.Liability.Current', amount_scale, amount_unit, lang)
         expression = f"（{current} − {inventory}）÷ {liabilities}" if lang == 0 else f"({current} − {inventory}) ÷ {liabilities}"
     elif metric.name[1] == "Inventory days":
-        average_inventory = _equation_item(p, ("average", 'bs.Asset.01.32'), amount_scale, amount_unit, lang)
+        average_inventory = _equation_item(p, ("average", 'bs.Asset.Current.32'), amount_scale, amount_unit, lang)
         cost = _equation_value(abs(p('is.TotalCosts.01')), amount_scale, amount_unit, lang)
         cost_label = _EQUATION_ITEMS['is.TotalCosts.01'][lang]
         expression = f"{average_inventory} × 365 ÷ {cost_label}{cost}" if lang == 0 else f"{average_inventory} × 365 ÷ {cost_label} {cost}"
     elif metric.name[1] == "Free cash flow margin":
         operating_cash = _equation_item(p, 'cf.operating', amount_scale, amount_unit, lang)
-        reported_payment = p('cf.investing.02.01')
+        reported_payment = p('cf.investing.Outflow.01')
         long_term_assets = _equation_value(reported_payment, amount_scale, amount_unit, lang)
-        asset_label = _EQUATION_ITEMS['cf.investing.02.01'][lang]
+        asset_label = _EQUATION_ITEMS['cf.investing.Outflow.01'][lang]
         revenue = _equation_item(p, 'is.TotalRevenue.01', amount_scale, amount_unit, lang)
         payment_term = f"{asset_label}{long_term_assets}" if lang == 0 else f"{asset_label} {long_term_assets}"
         payment_expression = f"− {payment_term}" if reported_payment >= 0 else f"−（{payment_term}）" if lang == 0 else f"− ({payment_term})"
@@ -147,8 +147,8 @@ GROUPS = (
         Metric(("总资产收益率", "Return on assets"), ("净利润 ÷ 平均总资产", "Net profit ÷ average total assets"), "%", lambda p: (p('is.NetProfit'), p.average('bs.Asset')), True),
     )),
     (("流动性", "Liquidity"), (
-        Metric(("流动比率", "Current ratio"), ("流动资产 ÷ 流动负债", "Current assets ÷ current liabilities"), "×", lambda p: (p('bs.Asset.01'), p('bs.Liability.01'))),
-        Metric(("速动比率（简式）", "Quick ratio (simplified)"), ("（流动资产 − 存货）÷ 流动负债", "(Current assets − inventories) ÷ current liabilities"), "×", lambda p: (p('bs.Asset.01') - p('bs.Asset.01.32'), p('bs.Liability.01'))),
+        Metric(("流动比率", "Current ratio"), ("流动资产 ÷ 流动负债", "Current assets ÷ current liabilities"), "×", lambda p: (p('bs.Asset.Current'), p('bs.Liability.Current'))),
+        Metric(("速动比率（简式）", "Quick ratio (simplified)"), ("（流动资产 − 存货）÷ 流动负债", "(Current assets − inventories) ÷ current liabilities"), "×", lambda p: (p('bs.Asset.Current') - p('bs.Asset.Current.32'), p('bs.Liability.Current'))),
     )),
     (("资本结构", "Leverage"), (
         Metric(("资产负债率", "Liabilities to assets"), ("总负债 ÷ 总资产", "Total liabilities ÷ total assets"), "%", lambda p: (p('bs.Liability'), p('bs.Asset'))),
@@ -156,12 +156,12 @@ GROUPS = (
     )),
     (("营运效率", "Efficiency"), (
         Metric(("总资产周转率", "bs.Asset turnover"), ("营业收入 ÷ 平均总资产", "Revenue ÷ average total assets"), "×", lambda p: (p('is.TotalRevenue.01'), p.average('bs.Asset')), True),
-        Metric(("存货周转天数", "Inventory days"), ("平均存货 × 365 ÷ 营业成本", "Average inventories × 365 ÷ cost of revenue"), "d", lambda p: (p.average('bs.Asset.01.32') * 365, p('is.TotalCosts.01')), True),
-        Metric(("应收账款周转天数", "Receivable days"), ("平均应收账款 × 365 ÷ 营业收入", "Average receivables × 365 ÷ revenue"), "d", lambda p: (p.average('bs.Asset.01.13') * 365, p('is.TotalRevenue.01')), True),
+        Metric(("存货周转天数", "Inventory days"), ("平均存货 × 365 ÷ 营业成本", "Average inventories × 365 ÷ cost of revenue"), "d", lambda p: (p.average('bs.Asset.Current.32') * 365, p('is.TotalCosts.01')), True),
+        Metric(("应收账款周转天数", "Receivable days"), ("平均应收账款 × 365 ÷ 营业收入", "Average receivables × 365 ÷ revenue"), "d", lambda p: (p.average('bs.Asset.Current.13') * 365, p('is.TotalRevenue.01')), True),
     )),
     (("现金流", "Cash flow"), (
         Metric(("净利润现金比率", "Cash conversion of profit"), ("经营现金流量净额 ÷ 净利润", "Operating cash flow ÷ net profit"), "×", lambda p: (p('cf.operating'), p('is.NetProfit')), True),
-        Metric(("自由现金流率", "Free cash flow margin"), ("（经营现金流量净额 − 购建长期资产支付的现金）÷ 营业收入", "(Operating cash flow − cash paid to acquire long-term assets) ÷ revenue"), "%", lambda p: (p('cf.operating') - p('cf.investing.02.01'), p('is.TotalRevenue.01')), True),
+        Metric(("自由现金流率", "Free cash flow margin"), ("（经营现金流量净额 − 购建长期资产支付的现金）÷ 营业收入", "(Operating cash flow − cash paid to acquire long-term assets) ÷ revenue"), "%", lambda p: (p('cf.operating') - p('cf.investing.Outflow.01'), p('is.TotalRevenue.01')), True),
     )),
     (("增长", "Growth"), tuple(
         Metric((zh + "同比增长率", en + " growth"), ("（本年 − 上年）÷ 上年" + zh, "Annual change ÷ prior-year " + en.lower()), "%", lambda p, item=item: p.growth(item), True)

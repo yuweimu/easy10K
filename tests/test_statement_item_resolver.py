@@ -102,12 +102,12 @@ class StatementItemResolverTests(unittest.TestCase):
 
     def test_all_duplicate_groups_have_explicit_context_policy(self):
         cases = {
-            "可供出售金融资产": ("非流动资产", 'bs.Asset.02.04'),
-            "衍生金融资产": ("非流动资产", 'bs.Asset.02.02'),
-            "应付债券": ("非流动负债", 'bs.Liability.02.03'),
-            "衍生金融负债": ("非流动负债", 'bs.Liability.02.02'),
-            "预计负债": ("非流动负债", 'bs.Liability.02.21'),
-            "租赁负债": ("非流动负债", 'bs.Liability.02.05'),
+            "可供出售金融资产": ("非流动资产", 'bs.Asset.NonCurrent.04'),
+            "衍生金融资产": ("非流动资产", 'bs.Asset.NonCurrent.02'),
+            "应付债券": ("非流动负债", 'bs.Liability.NonCurrent.03'),
+            "衍生金融负债": ("非流动负债", 'bs.Liability.NonCurrent.02'),
+            "预计负债": ("非流动负债", 'bs.Liability.NonCurrent.21'),
+            "租赁负债": ("非流动负债", 'bs.Liability.NonCurrent.05'),
             "优先股": ("其他权益工具", 'bs.Equity.10.02.01'),
             "其中:优先股": ("其他权益工具", 'bs.Equity.10.02.01'),
             "永续债": ("其他权益工具", 'bs.Equity.10.02.02'),
@@ -128,10 +128,10 @@ class StatementItemResolverTests(unittest.TestCase):
                 self.chart._items_by_id['is.OCI.01.01'].name, 'is.OCI.01.01.05'),
             "影子会计调整": (self.chart._items_by_id['is.OCI.01.03'].name, 'is.OCI.01.03.25'),
             "其他": (self.chart._items_by_id['is.OCI.01.01'].name, 'is.OCI.01.01.99'),
-            "处置可供出售金融资产净减少额": (self.chart._items_by_id['cf.operating.02'].name, 'cf.operating.02.53'),
-            "银行业务及证券业务拆借资金净减少额": (self.chart._items_by_id['cf.operating.01'].name, 'cf.operating.01.31'),
-            "发行债券收到的现金": (self.chart._items_by_id['cf.financing.01.01'].name, 'cf.financing.01.01.03'),
-            "发行永续债收到的现金": (self.chart._items_by_id['cf.financing.01.01'].name, 'cf.financing.01.01.02'),
+            "处置可供出售金融资产净减少额": (self.chart._items_by_id['cf.operating.Outflow'].name, 'cf.operating.Outflow.53'),
+            "银行业务及证券业务拆借资金净减少额": (self.chart._items_by_id['cf.operating.Inflow'].name, 'cf.operating.Inflow.31'),
+            "发行债券收到的现金": (self.chart._items_by_id['cf.financing.Inflow.01'].name, 'cf.financing.Inflow.01.03'),
+            "发行永续债收到的现金": (self.chart._items_by_id['cf.financing.Inflow.01'].name, 'cf.financing.Inflow.01.02'),
         }
         self.assertEqual({label for _, label in self.duplicate_groups()}, set(cases))
         for (statement, label) in self.duplicate_groups():
@@ -177,12 +177,12 @@ class StatementItemResolverTests(unittest.TestCase):
 
     def test_balance_sheet_classification_and_equity_boundaries(self):
         for label, current, noncurrent in (
-                ("可供出售金融资产", 'bs.Asset.01.06', 'bs.Asset.02.04'),
-                ("衍生金融资产", 'bs.Asset.01.09', 'bs.Asset.02.02'),
-                ("应付债券", 'bs.Liability.01.06', 'bs.Liability.02.03'),
-                ("衍生金融负债", 'bs.Liability.01.09', 'bs.Liability.02.02'),
-                ("预计负债", 'bs.Liability.01.46', 'bs.Liability.02.21'),
-                ("租赁负债", 'bs.Liability.01.48', 'bs.Liability.02.05')):
+                ("可供出售金融资产", 'bs.Asset.Current.06', 'bs.Asset.NonCurrent.04'),
+                ("衍生金融资产", 'bs.Asset.Current.09', 'bs.Asset.NonCurrent.02'),
+                ("应付债券", 'bs.Liability.Current.06', 'bs.Liability.NonCurrent.03'),
+                ("衍生金融负债", 'bs.Liability.Current.09', 'bs.Liability.NonCurrent.02'),
+                ("预计负债", 'bs.Liability.Current.46', 'bs.Liability.NonCurrent.21'),
+                ("租赁负债", 'bs.Liability.Current.48', 'bs.Liability.NonCurrent.05')):
             resolver = BalanceSheetItemResolver(self.chart)
             kind = "资产" if str(current).startswith("bs.Asset") else "负债"
             for heading, expected in (("流动" + kind, current), ("非流动" + kind, noncurrent)):
@@ -192,8 +192,8 @@ class StatementItemResolverTests(unittest.TestCase):
         resolver = BalanceSheetItemResolver(self.chart)
         resolver.update_sections("非流动负债")
         resolver.resolve("应付债券")
-        self.assertEqual(resolver.resolve("优先股").item_id, 'bs.Liability.02.03.01')
-        self.assertEqual(resolver.resolve("永续债").item_id, 'bs.Liability.02.03.02')
+        self.assertEqual(resolver.resolve("优先股").item_id, 'bs.Liability.NonCurrent.03.01')
+        self.assertEqual(resolver.resolve("永续债").item_id, 'bs.Liability.NonCurrent.03.02')
         resolver.resolve("其他权益工具")
         self.assertEqual(resolver.resolve("永续债").item_id, 'bs.Equity.10.02.02')
         resolver.resolve("资本公积")
@@ -223,8 +223,8 @@ class StatementItemResolverTests(unittest.TestCase):
 
     def test_cash_flow_inflow_outflow_and_financing_instrument(self):
         for label, inflow, outflow in (
-                ("处置可供出售金融资产净减少额", 'cf.operating.01.24', 'cf.operating.02.53'),
-                ("银行业务及证券业务拆借资金净减少额", 'cf.operating.01.31', 'cf.operating.02.31')):
+                ("处置可供出售金融资产净减少额", 'cf.operating.Inflow.24', 'cf.operating.Outflow.53'),
+                ("银行业务及证券业务拆借资金净减少额", 'cf.operating.Inflow.31', 'cf.operating.Outflow.31')):
             resolver = StatementItemResolver(self.chart, "cash_flow_statement")
             resolver.resolve_item_id("销售商品、提供劳务收到的现金")
             with self.subTest(label=label):
@@ -232,9 +232,9 @@ class StatementItemResolverTests(unittest.TestCase):
                 resolver.resolve_item_id("购买商品、接受劳务支付的现金")
                 self.assertEqual(resolver.resolve_item_id(label), outflow)
         resolver = StatementItemResolver(self.chart, "cash_flow_statement")
-        resolver.resolve_item_id(self.chart._items_by_id['cf.financing.01.04'].name)
-        self.assertEqual(resolver.resolve_item_id("发行债券收到的现金"), 'cf.financing.01.04')
-        self.assertEqual(resolver.resolve_item_id("发行永续债收到的现金"), 'cf.financing.01.04')
+        resolver.resolve_item_id(self.chart._items_by_id['cf.financing.Inflow.04'].name)
+        self.assertEqual(resolver.resolve_item_id("发行债券收到的现金"), 'cf.financing.Inflow.04')
+        self.assertEqual(resolver.resolve_item_id("发行永续债收到的现金"), 'cf.financing.Inflow.04')
         resolver.observe_sections("投资活动产生的现金流量")
         self.assertIsNone(resolver.resolve_item_id("发行债券收到的现金"))
 
@@ -243,15 +243,15 @@ class StatementItemResolverTests(unittest.TestCase):
             "| 项目 | 本期 | 上期 |", "| 经营活动现金流入小计 | 10 | |",
             "| 处置可供出售金融资产净减少额 | 2 | |",
         ]), self.chart, "cash_flow_statement")
-        self.assertEqual(state.amounts['cf.operating.02.53'], Decimal("2"))
+        self.assertEqual(state.amounts['cf.operating.Outflow.53'], Decimal("2"))
         self.assertEqual(state.issues, [])
 
     def test_cash_flow_report_override_precedes_context(self):
         with patch.dict("statement_item_resolver.SOURCE_CASH_FLOW_ROWS", {
-                "report": {"发行债券收到的现金": 'cf.financing.01.04'}}):
+                "report": {"发行债券收到的现金": 'cf.financing.Inflow.04'}}):
             resolver = StatementItemResolver(self.chart, "cash_flow_statement", pdf_hash="report")
-            resolver.resolve_item_id(self.chart._items_by_id['cf.financing.01.01'].name)
-            self.assertEqual(resolver.resolve_item_id("发行债券收到的现金"), 'cf.financing.01.04')
+            resolver.resolve_item_id(self.chart._items_by_id['cf.financing.Inflow.01'].name)
+            self.assertEqual(resolver.resolve_item_id("发行债券收到的现金"), 'cf.financing.Inflow.04')
 
     def test_explicit_business_headings_switch_presentation(self):
         self.assertEqual(self.resolve_rows(self.chart, [

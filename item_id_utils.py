@@ -59,7 +59,7 @@ def item_id_family(item_id: str) -> str:
 
 
 def item_id_section(item_id: str) -> str | None:
-    """Return the first child section (e.g. ``bs.Liability.01``) when present."""
+    """Return the first child section (e.g. ``bs.Liability.Current``) when present."""
     segments = canonical_item_id(item_id).split(".")
     return ".".join(segments[:3]) if len(segments) > 2 else None
 

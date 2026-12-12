@@ -98,7 +98,7 @@ class IncomeCashFlowParsingPolicy:
             else:
                 raise
         if (pdf_hash == "1dc200f30e090a018619fb0c03157edb"
-                and item_id == 'cf.operating.01.29'
+                and item_id == 'cf.operating.Inflow.29'
                 and normalized_label_name == "存放同业及其他金融机构款项净额"
                 and amount == 0
                 and not self.resolver.in_operating_cash_outflows):
@@ -115,9 +115,9 @@ class IncomeCashFlowParsingPolicy:
         if self.statement_type == "cash_flow_statement" and amount is not None:
             # A populated inflow subtotal closes that block. The next row
             # can be an ambiguous first outflow without a separate heading.
-            if item_id in {'cf.operating.01', 'cf.investing.01', 'cf.financing.01'}:
+            if item_id in {'cf.operating.Inflow', 'cf.investing.Inflow', 'cf.financing.Inflow'}:
                 self.resolver.sections.observe(item_id_child(item_id_parent(item_id), "02"))
-            elif item_id in {'cf.operating.02', 'cf.investing.02', 'cf.financing.02'}:
+            elif item_id in {'cf.operating.Outflow', 'cf.investing.Outflow', 'cf.financing.Outflow'}:
                 self.resolver.sections.observe(item_id_family(item_id))
         return added
 

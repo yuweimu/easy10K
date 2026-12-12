@@ -21,7 +21,7 @@ def _resolve_duplicate_item(
         state.labels[item_id] = f"{state.labels[item_id]}、{label}"
         state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
         return True
-    if item_id == 'cf.investing.02.02' and amount is not None:
+    if item_id == 'cf.investing.Outflow.02' and amount is not None:
         development_label = "购建开发支出支付的现金"
         previous_label = state.labels.get(item_id, "")
         if ((label == development_label and development_label not in previous_label)
@@ -46,7 +46,7 @@ def _resolve_duplicate_item(
     )
     if amount is not None and (amount != state.amounts[item_id] or separate_receipt):
         dividend_payment_pattern = r"分配.{0,16}股利.{0,12}支付的现金"
-        if (item_id == 'cf.financing.02.03'
+        if (item_id == 'cf.financing.Outflow.03'
                 and in_financing_cash_flow_section
                 and label != state.labels.get(item_id)
                 and (re.search(dividend_payment_pattern, label)
@@ -64,10 +64,10 @@ def _resolve_duplicate_item(
         # the reported non-zero amount instead of treating zero as
         # a conflicting duplicate.
         if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
-                and item_id == 'cf.operating.01.27' and amount == 0):
+                and item_id == 'cf.operating.Inflow.27' and amount == 0):
             return True
         if (pdf_hash == "e9a18038b660f40e14f65d1a9a404831"
-                and item_id == 'cf.operating.01.27' and state.amounts[item_id] == 0):
+                and item_id == 'cf.operating.Inflow.27' and state.amounts[item_id] == 0):
             state.amounts[item_id], state.labels[item_id] = amount, label
             state.original_names[item_id] = raw
             return True
@@ -90,13 +90,13 @@ def _resolve_duplicate_item(
             state.original_names[item_id] = raw
             return True
         if (pdf_hash == "e9d5799e4d801e8715e1b7d30bc26aca"
-                and item_id == 'bs.Asset.01.07' and amount == 0):
+                and item_id == 'bs.Asset.Current.07' and amount == 0):
             # The comparative fair-value category is shown as a dash
             # beside the current-year trading-financial-assets row.
             return True
-        if item_id in ('cf.investing.01.07', 'cf.investing.02.07', 'cf.financing.01.04') and amount == 0:
+        if item_id in ('cf.investing.Inflow.07', 'cf.investing.Outflow.07', 'cf.financing.Inflow.04') and amount == 0:
             return True
-        if item_id in ('cf.investing.01.07', 'cf.investing.02.07', 'cf.financing.01.04') and state.amounts[item_id] == 0:
+        if item_id in ('cf.investing.Inflow.07', 'cf.investing.Outflow.07', 'cf.financing.Inflow.04') and state.amounts[item_id] == 0:
             state.amounts[item_id], state.labels[item_id] = amount, label
             state.original_names[item_id] = raw
             if item_id in cash_receipt_labels:
@@ -117,7 +117,7 @@ def _resolve_duplicate_item(
             state.original_names[item_id] = raw
             return True
         if (pdf_hash == "721cf2bf3ebc5dbff53650dd00b98e48"
-                and item_id == 'cf.investing.02.01' and "在建工程" in label):
+                and item_id == 'cf.investing.Outflow.01' and "在建工程" in label):
             # ICBC separately reports construction-in-progress spend
             # alongside its fixed-asset construction payments.
             state.amounts[item_id] += amount
@@ -125,7 +125,7 @@ def _resolve_duplicate_item(
             state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
             return True
         if (pdf_hash == "37a853a5c9a2ba57c52ec7b005cc2640"
-                and item_id == 'cf.investing.02.07'
+                and item_id == 'cf.investing.Outflow.07'
                 and label != state.labels.get(item_id)):
             # SAIC 2016 reports acquisition and disposal as separate
             # subsidiary cash-payment details under combined item 82.02.07.
@@ -134,19 +134,19 @@ def _resolve_duplicate_item(
             state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
             return True
         if (pdf_hash == "25adfef7f624057fb755889a67f86ac2"
-                and item_id == 'cf.investing.02.07'
+                and item_id == 'cf.investing.Outflow.07'
                 and label != state.labels.get(item_id)):
             state.amounts[item_id] += amount
             state.labels[item_id] = f"{state.labels[item_id]}、{label}"
             state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
             return True
         aggregate_rows = {
-            'cf.financing.02.10': {
+            'cf.financing.Outflow.10': {
                 "偿还债券支付的现金",
                 "偿还超短期融资券支付的现金",
                 "偿还债券和超短期融资券支付的现金",
             },
-            'cf.investing.02.09': {
+            'cf.investing.Outflow.09': {
                 "存放于金融机构的定期存款",
                 "存放于金融机构的限制用途资金",
                 "存放于金融机构的限制用途资金的净额",
@@ -154,23 +154,23 @@ def _resolve_duplicate_item(
                 "支付其他与投资活动有关的现金",
                 "支付的其他与投资活动有关的现金",
             },
-            'cf.investing.02.07': {
+            'cf.investing.Outflow.07': {
                 "取得子公司及其他营业单位支付的现金净额",
                 "处置子公司及其他业务单位支付的现金净额",
                 "处置子公司支付的现金净额",
                 "取得子公司支付的现金净额",
                 "购买子公司及其他经营单位支付的现金净额",
             },
-            'cf.investing.02.01': {
+            'cf.investing.Outflow.01': {
                 "购建固定资产、无形资产和其他长期资产支付的现金",
                 "增加在建工程支付的现金",
                 "增加在建工程所支付的现金",
             },
-            'cf.operating.02.05': {
+            'cf.operating.Outflow.05': {
                 "存放同业及其他金融机构款项净额",
                 "存放中央银行款项净额",
             },
-            'cf.investing.01.09': {
+            'cf.investing.Inflow.09': {
                 "收到已到期于金融机构的定期存款",
                 "三个月以上到期的未做抵押/质押且未被限制使用的定期存款的减少",
                 "收到其他与投资活动有关的现金",
@@ -182,22 +182,22 @@ def _resolve_duplicate_item(
                 name for name, mapped_id in SOURCE_CASH_FLOW_ROWS.get(pdf_hash, {}).items()
                 if mapped_id == item_id
             )
-            if item_id == 'cf.financing.01.03' and pdf_hash in {
+            if item_id == 'cf.financing.Inflow.03' and pdf_hash in {
                 "f8aa8b1a647dd27c38f2498789492a09",
                 "37d982f91ab164a2c4594246a0a80cac",
                 "84b7db5e17b151dc3b1ac406fb4ecf32",
             }:
                 allowed_aggregate_labels.add("取得借款收到的现金")
-            if (item_id == 'cf.investing.02.03'
+            if (item_id == 'cf.investing.Outflow.03'
                     and pdf_hash == "8809746b5de3116440da40406b1ff3b4"):
                 allowed_aggregate_labels.add("投资支付的现金")
-            if (item_id == 'cf.investing.02.03'
+            if (item_id == 'cf.investing.Outflow.03'
                     and pdf_hash == "fe85f1f53e362305035ac397a7065c35"):
                 allowed_aggregate_labels.add("投资支付的现金")
-            if (item_id == 'cf.financing.02.05'
+            if (item_id == 'cf.financing.Outflow.05'
                     and pdf_hash == "8b1992fc42da8606389e4ba0b9f65eed"):
                 allowed_aggregate_labels.add("支付其他与筹资活动有关的现金")
-            if (item_id == 'cf.financing.02.05' and pdf_hash in {
+            if (item_id == 'cf.financing.Outflow.05' and pdf_hash in {
                     "868e9605b06b975572af4661da816a0b",
                     "f3780df764a49249639762e9f86ab9c0",
                     "ab184eda0c6f6ef4e2379c81fdaa17d5",
@@ -218,7 +218,7 @@ def _resolve_duplicate_item(
                              "eebd969017e800e968cd64b7d5927725",
                              "2244f5d22959a543d08692e503bdb4fc",
                              "339b1e2903dab478cd89dc84e69b6126"}
-            and item_id == 'cf.investing.02.01'
+            and item_id == 'cf.investing.Outflow.01'
             and label in {"增加在建工程支付的现金", "增加在建工程所支付的现金"}
             and state.labels[item_id] == "购建固定资产、无形资产和其他长期资产支付的现金"
         )
@@ -293,7 +293,7 @@ class BalanceSheetAccumulator:
     def add(self, item_id, amount, label, raw):
         previous = self.state.amounts.get(item_id)
         if previous is not None:
-            if item_id in ('bs.Asset.01.07', 'bs.Asset.02.17'):
+            if item_id in ('bs.Asset.Current.07', 'bs.Asset.NonCurrent.17'):
                 # Legacy asset captions may repeat a populated row with a zero placeholder.
                 if amount == 0 and previous != 0:
                     return False

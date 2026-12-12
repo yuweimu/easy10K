@@ -7,13 +7,13 @@ from item_id_utils import canonical_item_id, item_id_family
 
 
 CASH_RECEIPT_PATTERNS = {
-    'cf.investing.01.11': re.compile(
+    'cf.investing.Inflow.11': re.compile(
         r"处置(?:联营及合营|合营或联营|联营|合营)(?:企业)?收到的现金(?:净额)?"
     ),
-    'cf.investing.01.07': re.compile(
+    'cf.investing.Inflow.07': re.compile(
         r"(?:购买|取得|处置)(?!联营|合营).{0,10}(?:单位|企业|公司)收到的现金(?:净额)?"
     ),
-    'cf.financing.01.04': re.compile(r"发行.{0,10}收到的现金(?:净额)?"),
+    'cf.financing.Inflow.04': re.compile(r"发行.{0,10}收到的现金(?:净额)?"),
 }
 
 

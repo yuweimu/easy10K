@@ -74,7 +74,7 @@ PUBLIC_STATEMENTS = {
     "cash-flow-statement": ("cash_flow_statement", "Cash Flow Statement", "现金流量表"),
 }
 PUBLIC_AMOUNT_UNITS = {"元": 1, "千元": 1_000, "万元": 10_000, "百万元": 1_000_000, "亿元": 100_000_000}
-HIDDEN_BALANCE_SHEET_ITEM_IDS = {'bs.Asset.01.08', 'bs.Asset.01.10', 'bs.Liability.01.08', 'bs.Liability.01.10'}
+HIDDEN_BALANCE_SHEET_ITEM_IDS = {'bs.Asset.Current.08', 'bs.Asset.Current.10', 'bs.Liability.Current.08', 'bs.Liability.Current.10'}
 CALCULATED_GROSS_PROFIT_ID = "is.60.00.00"
 OTHER_PROFIT_LOSS_GROUP_ID = "is.60.00.01"
 OTHER_PROFIT_LOSS_SOURCE_IDS = {f'is.{item_id}' for item_id in range(43, 51)} | {'is.TotalCosts.27'}
@@ -232,11 +232,11 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     for item in items:
         latest_items[(str(item["reporting_date"]), str(item["item_id"]))] = item
     if statement == "balance_sheet":
-        # Older chart items bs.Asset.01.08 and bs.Liability.01.08 describe the same display rows
-        # as bs.Asset.01.07 and bs.Liability.01.07. Use them only when the current item is absent,
+        # Older chart items bs.Asset.Current.08 and bs.Liability.Current.08 describe the same display rows
+        # as bs.Asset.Current.07 and bs.Liability.Current.07. Use them only when the current item is absent,
         # blank, or zero, and always hide the legacy item IDs in the response.
         for date in dates:
-            for display_id, legacy_id in (('bs.Asset.01.07', 'bs.Asset.01.08'), ('bs.Liability.01.07', 'bs.Liability.01.08')):
+            for display_id, legacy_id in (('bs.Asset.Current.07', 'bs.Asset.Current.08'), ('bs.Liability.Current.07', 'bs.Liability.Current.08')):
                 legacy_item = latest_items.pop((date, legacy_id), None)
                 if legacy_item is None:
                     continue
@@ -538,7 +538,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         initially_collapsed = (
             (statement == "cash_flow_statement" and item_id in {'cf.investing', 'cf.financing'})
             or (statement == "income_statement" and item_id in {'is.44', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'})
-            or (statement == "balance_sheet" and item_id in {'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'})
+            or (statement == "balance_sheet" and item_id in {'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability', 'bs.Equity'})
         )
         toggle = (
             f'<button type="button" class="item-toggle" data-other-profit-loss-toggle '
@@ -784,19 +784,19 @@ def _add_missing_balance_sheet_subtotals(items: list[dict], stock_code: str = ""
 
     calculated = list(items)
     for reporting_date, period_items in items_by_date.items():
-        for parent_id in ('bs.Asset.01', 'bs.Asset.02', 'bs.Liability.01', 'bs.Liability.02'):
+        for parent_id in ('bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Liability.Current', 'bs.Liability.NonCurrent'):
             if parent_id in period_items:
                 continue
             child_ids = [
                 item_id for item_id in period_items
                 if item_id_parent(item_id) == parent_id
             ]
-            # bs.Asset.01.10 is a legacy aggregate for notes and accounts receivable;
+            # bs.Asset.Current.10 is a legacy aggregate for notes and accounts receivable;
             # do not count its component rows again when both forms exist.
-            if parent_id == 'bs.Asset.01' and 'bs.Asset.01.10' in child_ids:
-                child_ids = [item_id for item_id in child_ids if item_id not in {'bs.Asset.01.11', 'bs.Asset.01.13'}]
-            if parent_id == 'bs.Liability.01' and 'bs.Liability.01.08' in child_ids and 'bs.Liability.01.07' in child_ids:
-                child_ids.remove('bs.Liability.01.08')
+            if parent_id == 'bs.Asset.Current' and 'bs.Asset.Current.10' in child_ids:
+                child_ids = [item_id for item_id in child_ids if item_id not in {'bs.Asset.Current.11', 'bs.Asset.Current.13'}]
+            if parent_id == 'bs.Liability.Current' and 'bs.Liability.Current.08' in child_ids and 'bs.Liability.Current.07' in child_ids:
+                child_ids.remove('bs.Liability.Current.08')
             amounts = []
             for item_id in child_ids:
                 amount = period_items[item_id].get("amount")
@@ -1363,7 +1363,7 @@ def get_public_statement_page(
       hierarchyToggleAll.setAttribute('aria-expanded', String(allExpanded));
     }}
   }}
-  const collapsedItems = new Set({json.dumps(['cf.investing', 'cf.financing'] if statement == "cash_flow_statement" else ['is.44', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'] if statement == "income_statement" else ['bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
+  const collapsedItems = new Set({json.dumps(['cf.investing', 'cf.financing'] if statement == "cash_flow_statement" else ['is.44', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'] if statement == "income_statement" else ['bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
   let otherProfitLossExpanded = false;
   const otherProfitLossToggle = document.querySelector('[data-other-profit-loss-toggle]');
   hierarchyToggleAll?.addEventListener('click', () => {{

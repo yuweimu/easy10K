@@ -3,7 +3,7 @@ bs.Asset|资产
 0|其中：存放财务公司款项
 0|其中：已完工尚未结算
 0|其中：已结算尚未完工
-bs.Asset.02|现金及存放中央银行款项
+bs.Asset.NonCurrent|现金及存放中央银行款项
 bs.Asset.05|存放同业款项
 bs.Asset.08|贵金属
 bs.Asset.11|拆出资金
@@ -30,7 +30,7 @@ bs.Asset.80|其他资产
 bs.Asset|资产总计
 
 bs.Liability|负债
-bs.Liability.01|向中央银行借款
+bs.Liability.Current|向中央银行借款
 bs.Liability.04|同业及其他金融机构存放款项
 bs.Liability.07|拆入资金
 bs.Liability.11|交易性金融负债
@@ -114,65 +114,65 @@ is.EPS.01|基本每股收益
 is.EPS.03|稀释每股收益
 
 cf.operating|经营活动产生的现金流量净额
-cf.operating.01|经营活动现金流入小计
-cf.operating.01.01|客户存款和同业存放款项净增加额
-cf.operating.01.05|向中央银行借款净增加额
+cf.operating.Inflow|经营活动现金流入小计
+cf.operating.Inflow.01|客户存款和同业存放款项净增加额
+cf.operating.Inflow.05|向中央银行借款净增加额
 
 
-cf.operating.01.09|存放中央银行和同业款项净减少额
-cf.operating.01.13|拆入资金净增加额
-cf.operating.01.13|向其他金融机构拆入资金净增加额
-cf.operating.01.14|拆出资金净减少额
-cf.operating.01.14|向其他金融机构拆出资金净减少额
-cf.operating.01.28|卖出回购金融资产款净增加额
-cf.operating.01.33|为交易目的而持有的金融资产净减少额
-cf.operating.01.19|收取利息、手续费及佣金的现金
-cf.operating.01.34|收到其他与经营活动有关的现金
+cf.operating.Inflow.09|存放中央银行和同业款项净减少额
+cf.operating.Inflow.13|拆入资金净增加额
+cf.operating.Inflow.13|向其他金融机构拆入资金净增加额
+cf.operating.Inflow.14|拆出资金净减少额
+cf.operating.Inflow.14|向其他金融机构拆出资金净减少额
+cf.operating.Inflow.28|卖出回购金融资产款净增加额
+cf.operating.Inflow.33|为交易目的而持有的金融资产净减少额
+cf.operating.Inflow.19|收取利息、手续费及佣金的现金
+cf.operating.Inflow.34|收到其他与经营活动有关的现金
 
-cf.operating.02|经营活动现金流出小计
-cf.operating.02.01|客户贷款及垫款净增加额
-cf.operating.02.05|向中央银行借款净减少额
-cf.operating.02.09|存放中央银行和同业款项净增加额
-cf.operating.02.13|拆出资金净增加额
-cf.operating.02.14|拆入资金净减少额
+cf.operating.Outflow|经营活动现金流出小计
+cf.operating.Outflow.01|客户贷款及垫款净增加额
+cf.operating.Outflow.05|向中央银行借款净减少额
+cf.operating.Outflow.09|存放中央银行和同业款项净增加额
+cf.operating.Outflow.13|拆出资金净增加额
+cf.operating.Outflow.14|拆入资金净减少额
 
-cf.operating.02.17|回购业务资金净减少额
-cf.operating.02.17|卖出回购金融资产款净减少额
-cf.operating.02.21|为交易目的而持有的金融资产净增加额
-cf.operating.02.25|支付利息、手续费及佣金的现金
-cf.operating.02.29|支付给职工及为职工支付的现金
-cf.operating.02.29|支付给职工以及为职工支付的现金
-cf.operating.02.33|支付的各项税费
-cf.operating.02.68|支付其他与经营活动有关的现金
+cf.operating.Outflow.17|回购业务资金净减少额
+cf.operating.Outflow.17|卖出回购金融资产款净减少额
+cf.operating.Outflow.21|为交易目的而持有的金融资产净增加额
+cf.operating.Outflow.25|支付利息、手续费及佣金的现金
+cf.operating.Outflow.29|支付给职工及为职工支付的现金
+cf.operating.Outflow.29|支付给职工以及为职工支付的现金
+cf.operating.Outflow.33|支付的各项税费
+cf.operating.Outflow.68|支付其他与经营活动有关的现金
 
 cf.operating|经营活动产生的现金流量
 
 cf.investing|投资活动产生的现金流量净额
-cf.investing.01|投资活动现金流入小计
-cf.investing.01.01|收回投资收到的现金
-cf.investing.01.06|取得投资收益收到的现金
-cf.investing.01.11|处置固定资产、无形资产和其他长期资产收回的现金
-cf.investing.01.11|处置固定资产、无形资产和其他长期资产收回的现金净额
-cf.investing.01.11|处置固定资产、无形资产和其他长期资产支付的现金
-cf.investing.02|投资活动现金流出小计
-cf.investing.02.01|投资支付的现金
-cf.investing.02.04|购建固定资产、无形资产和其他长期资产支付的现金
-cf.investing.02.04|购建固定资产、无形资产和其他长期资产支付的现金净额
+cf.investing.Inflow|投资活动现金流入小计
+cf.investing.Inflow.01|收回投资收到的现金
+cf.investing.Inflow.06|取得投资收益收到的现金
+cf.investing.Inflow.11|处置固定资产、无形资产和其他长期资产收回的现金
+cf.investing.Inflow.11|处置固定资产、无形资产和其他长期资产收回的现金净额
+cf.investing.Inflow.11|处置固定资产、无形资产和其他长期资产支付的现金
+cf.investing.Outflow|投资活动现金流出小计
+cf.investing.Outflow.01|投资支付的现金
+cf.investing.Outflow.04|购建固定资产、无形资产和其他长期资产支付的现金
+cf.investing.Outflow.04|购建固定资产、无形资产和其他长期资产支付的现金净额
 cf.investing|投资活动使用的现金流量
 cf.investing|投资活动使用的现金流量净额
 
 
 cf.financing|筹资活动产生的现金流量净额
-cf.financing.01|筹资活动现金流入小计
-cf.financing.01.01|吸收投资所收到的现金
-cf.financing.01.04|发行债券所收到的现金
-cf.financing.02|筹资活动现金流出小计
-cf.financing.02.01|偿还债务支付的现金
-cf.financing.02.04|偿还租赁负债支付的现金
-cf.financing.02.07|分配股利、利润或偿付利息支付的现金
-cf.financing.02.15|赎回其他权益工具支付的现金
+cf.financing.Inflow|筹资活动现金流入小计
+cf.financing.Inflow.01|吸收投资所收到的现金
+cf.financing.Inflow.04|发行债券所收到的现金
+cf.financing.Outflow|筹资活动现金流出小计
+cf.financing.Outflow.01|偿还债务支付的现金
+cf.financing.Outflow.04|偿还租赁负债支付的现金
+cf.financing.Outflow.07|分配股利、利润或偿付利息支付的现金
+cf.financing.Outflow.15|赎回其他权益工具支付的现金
 
-cf.financing.02.52|支付其他与筹资活动有关的现金
+cf.financing.Outflow.52|支付其他与筹资活动有关的现金
 cf.financing|筹资活动产生的现金流量
 cf.financing|筹资活动产生/(使用)的现金流量净额
 cf.financing|筹资活动（使用）/产生的现金流量净额
