@@ -49,7 +49,8 @@ class StatementItemResolver:
         overrides = (SOURCE_INCOME_ROWS if self.statement_type == "income_statement"
                      else SOURCE_CASH_FLOW_ROWS).get(self.pdf_hash, {})
         if label in overrides:
-            return self.chart._items_by_id.get(overrides[label])
+            item = self.chart._items_by_id.get(overrides[label])
+            return item if item and self.sections.scope([item]) else None
         item, _, _ = _find_statement_item(
             label, self.chart, self.statement_type, self.names,
             pdf_hash=self.pdf_hash, oci_group=self.oci_group,
@@ -57,8 +58,8 @@ class StatementItemResolver:
         )
         candidates = self.chart.get_candidates(label, self.statement_type)
         if len(candidates) < 2:
-            return item
-        selected = self._context_candidates(list(candidates))
+            return item if item and self.sections.scope([item]) else None
+        selected = self._context_candidates(self.sections.scope(list(candidates)))
         return selected[0] if len(selected) == 1 else None
 
     def _context_candidates(self, candidates):
@@ -162,6 +163,12 @@ class StatementItemResolver:
         self.last_ambiguity = None
         item = self.find(normalized_label_name)
         item_id = self._match_item_id(normalized_label_name, item)
+        # Apply the same gate after report-specific and heuristic remapping.
+        # Overrides may choose an ID, but cannot open its parent implicitly.
+        if item_id is not None:
+            resolved = chart._items_by_id.get(item_id)
+            if resolved is None or not self.sections.scope([resolved]):
+                item_id = None
         candidates = chart.get_candidates(normalized_label_name, self.statement_type)
         if len(candidates) > 1 and item_id is None:
             self.last_ambiguity = ambiguity_message(normalized_label_name, candidates, {
@@ -176,6 +183,8 @@ class StatementItemResolver:
             if normalized_label_name.lstrip("－-–—−") == "其他" and self.oci_group in ('is.OCI.01.01',
                                                     'is.OCI.01.03'):
                 item_id = _dynamic_other_item(chart, self.oci_group)
+                if not self.sections.scope([chart._items_by_id[item_id]]):
+                    item_id = None
             normalized_oci_heading = normalize_statement_label(normalized_label_name)
             if "不能重分类进损益的其他综合收益" in normalized_oci_heading:
                 # Some OCR/manual tables join an OCI subsection heading to
@@ -193,6 +202,8 @@ class StatementItemResolver:
             self.in_operating_costs = item_id is not None and (
                 item_id == 'is.TotalCosts' or is_item_descendant(item_id, 'is.TotalCosts')
             )
+            if item_id is not None and not self.sections.scope([chart._items_by_id[item_id]]):
+                item_id = None
             self._update_income_section(item_id, normalized_label_name)
         elif item_id is not None:
             self.sections.observe(item_id, can_open=len(candidates) <= 1)

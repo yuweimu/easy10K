@@ -7,7 +7,7 @@ from statement_accumulator import StatementAccumulator, BalanceSheetAccumulator
 from statement_row_reader import read_statement_rows, _statement_amount_text
 from balance_sheet_item_resolver import BalanceSheetItemResolver
 from balance_sheet_row_reader import read_balance_sheet_rows
-from item_id_utils import item_id_child, item_id_family, item_id_parent
+from item_id_utils import item_id_family, item_id_parent
 
 
 SKIP_ROW = object()
@@ -116,7 +116,7 @@ class IncomeCashFlowParsingPolicy:
             # A populated inflow subtotal closes that block. The next row
             # can be an ambiguous first outflow without a separate heading.
             if item_id in {'cf.operating.Inflow', 'cf.investing.Inflow', 'cf.financing.Inflow'}:
-                self.resolver.sections.observe(item_id_child(item_id_parent(item_id), "02"))
+                self.resolver.sections.observe(item_id_parent(item_id) + ".Outflow")
             elif item_id in {'cf.operating.Outflow', 'cf.investing.Outflow', 'cf.financing.Outflow'}:
                 self.resolver.sections.observe(item_id_family(item_id))
         return added

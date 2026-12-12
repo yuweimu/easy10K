@@ -25,15 +25,14 @@ class BalanceSheetItemResolver:
         elif label.startswith("非流动资产") and "合计" not in label:
             self.asset_section = "noncurrent"
         elif label.startswith("流动资产") and "合计" in label:
-            # A current-assets subtotal also separates current from non-current rows.
-            self.asset_section = "noncurrent"
+            self.asset_section = "current"
 
         if label.startswith("流动负债") and "合计" not in label:
             self.liability_section = "current"
         elif label.startswith("非流动负债") and "合计" not in label:
             self.liability_section = "noncurrent"
         elif label.startswith("流动负债") and "合计" in label:
-            self.liability_section = "noncurrent"
+            self.liability_section = "current"
         if label.startswith(("所有者权益", "股东权益")):
             self.sections.observe('bs.Equity')
             self.liability_section = None
@@ -51,12 +50,15 @@ class BalanceSheetItemResolver:
             asset_section=self.asset_section,
         )
         candidates = self.item_chart.get_candidates(label, "balance_sheet")
+        if item is not None and not self.sections.scope([item]):
+            item = None
         if len(candidates) > 1:
             # This source-classification rule predates the candidate resolver:
             # noncurrent FVTPL assets have their own explicit chart item.
             if (self.asset_section == "noncurrent" and item is not None
                     and item.item_id == 'bs.Asset.NonCurrent.17'):
-                return item
+                if self.sections.scope([item]):
+                    return item
             scoped = self.sections.scope(list(candidates))
             if (len(scoped) > 1 and 'bs.Asset.Current' in self.sections.stack
                     and 'bs.Asset.Current.16' not in self.sections.stack):

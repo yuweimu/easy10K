@@ -28,12 +28,22 @@ class AccountingSections:
             )
 
     def scope(self, candidates):
-        for parent in reversed(self.stack):
-            scoped = [item for item in candidates
-                      if is_item_descendant(item.item_id, parent)]
-            if scoped:
-                return scoped
-        return candidates
+        """Require the immediate parent, including for unique caption matches.
+
+        Root rows start a new statement section. An already-open section can
+        also match its closing subtotal; neither case permits an unrelated
+        detail row to infer or switch its own parent.
+        """
+        active = self.stack[-1] if self.stack else None
+        scoped = [item for item in candidates
+                  if item.item_id == "0"
+                  or item_id_parent(item.item_id) is None
+                  or item.item_id in self.stack
+                  or item_id_parent(item.item_id) == active
+                  or item_id_parent(item.item_id) in self.stack]
+        direct = [item for item in scoped
+                  if active is not None and item_id_parent(item.item_id) == active]
+        return direct or scoped
 
 
 def ambiguity_message(label, candidates, context):
