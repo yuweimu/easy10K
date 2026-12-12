@@ -17,6 +17,7 @@ from statement_parsing import clean_cell_text, parse_cell_amount
 from statement_metadata import UNITS
 from digest_cli import is_banking_company, is_insurance_company
 from line_item_chart import LineItemChart
+from item_id_utils import canonical_item_id
 
 
 def normalized_bbox(page, bbox):
@@ -106,6 +107,7 @@ def _source_rows(path, statement, pdf_hash, cache_dir):
 
 def locate_source(record, item_id, path, cache_dir):
     """Require a unique row matching both the chart item and stored amount."""
+    item_id = canonical_item_id(item_id)
     verify_pdf(path, record["pdf_hash"])
     extraction = json.loads(record.get("extraction_report") or "{}")
     statement = extraction.get("balance_sheet") or {}

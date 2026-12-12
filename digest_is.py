@@ -28,6 +28,7 @@ from item_ids import (
 from statement_digestion import Equation, check_statement, run_cli
 from digest_cli import print_skipped_subtotal
 from statement_tolerance import subtotal_tolerance
+from item_id_utils import item_id_parent
 
 
 REQUIRED_IDS = (OPERATING_PROFIT_ID, PROFIT_BEFORE_TAX_ID, NET_PROFIT_ID)
@@ -110,8 +111,8 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # Sinopec 2020 H1 leaves minority OCI undisclosed; its reported minority
     # comprehensive income therefore cannot be reconciled from the printed rows.
     "a9c5681027c8013b66700cc552647ee4": {
-        ("comprehensive_income_by_ownership", '5801'),
-        ("comprehensive_income_by_ownership", '5803'),
+        ("comprehensive_income_by_ownership", '58.01'),
+        ("comprehensive_income_by_ownership", '58.03'),
     },
     # Sinopec's 2022 annual income statement reports consolidated OCI and
     # parent/minority comprehensive-income totals, but no parent/minority OCI
@@ -201,7 +202,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # The source reports the 570101 subtotal but has no component values for
     # its child rows, so their parsed zero placeholders cannot reconcile it.
     "64b518f828cafb0daf7bff46ea9b4d58": {
-        ("children_sum", '570101'),
+        ("children_sum", '57.01.01'),
     },
     "09f90159437d97d2effb0d1fbc11f424": {
         ("children_sum", COMPREHENSIVE_INCOME_ID),
@@ -466,8 +467,7 @@ def accounting_equations(state, result):
             and values[OPERATING_REVENUE_ID] in (None, Decimal(0))):
         revenue_children = [
             item_id for item_id in values
-            if str(item_id).startswith(str(OPERATING_REVENUE_ID))
-            and len(str(item_id)) == len(str(OPERATING_REVENUE_ID)) + 2
+            if item_id_parent(item_id) == OPERATING_REVENUE_ID
         ]
         if revenue_children:
             values[OPERATING_REVENUE_ID] = sum(
@@ -485,12 +485,10 @@ def accounting_equations(state, result):
     # children have themselves been derived from their reported components.
     for parent in sorted((OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID,
                           OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, '570102',
+                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, '57.01.02',
                           OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
                          key=lambda item_id: len(str(item_id)), reverse=True):
-        children = [item_id for item_id in values
-                    if str(item_id).startswith(str(parent))
-                    and len(str(item_id)) == len(str(parent)) + 2]
+        children = [item_id for item_id in values if item_id_parent(item_id) == parent]
         if (parent not in values or values[parent] is None) and children:
             values[parent] = sum((values[item_id] or Decimal(0) for item_id in children), Decimal(0))
 
@@ -514,8 +512,7 @@ def accounting_equations(state, result):
                    OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
                    OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, OTHER_COMPREHENSIVE_TOTAL_ID,
                    COMPREHENSIVE_INCOME_ID):
-        children = [item_id for item_id in values if str(item_id).startswith(str(parent))
-                    and len(str(item_id)) == len(str(parent)) + 2]
+        children = [item_id for item_id in values if item_id_parent(item_id) == parent]
         if (parent == OPERATING_COST_ID and OPERATING_COST_ID in values
                 and CREDIT_IMPAIRMENT_ID in values
                 and values[OPERATING_COST_ID] is not None
@@ -529,7 +526,7 @@ def accounting_equations(state, result):
         if children:
             # Investment income from associates and joint ventures (4401) is
             # disclosed as a component already included in the 44 total.
-            if parent == INVESTMENT_INCOME_ID and '4401' in children:
+            if parent == INVESTMENT_INCOME_ID and '44.01' in children:
                 print_skipped_subtotal(result["pdf_hash"], parent,
                                        "associate and joint-venture income is already included")
                 continue
@@ -560,8 +557,7 @@ def accounting_equations(state, result):
                  and values[FINANCE_INCOME_ID] < 0))
     )
     cost_ids = ([OPERATING_COST_ID] if OPERATING_COST_ID in values else [item_id for item_id in values
-                if str(item_id).startswith(str(OPERATING_COST_ID))
-                and len(str(item_id)) == 4
+                if item_id_parent(item_id) == OPERATING_COST_ID
                 and not (finance_net_income and item_id == FINANCE_INCOME_ID)])
     # Some statements report all expenses as negative amounts. Identify that
     # convention from the overall cost rows so one net finance gain or other

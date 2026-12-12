@@ -41,8 +41,8 @@ class LineItemChartItemNamesTests(unittest.TestCase):
             with self.subTest(title=title):
                 names = self.chart.item_names(title)
 
-                self.assertEqual(names["货币资金"].item_id, '110101')
-                self.assertEqual(names["现金"].item_id, '110101')
+                self.assertEqual(names["货币资金"].item_id, '11.01.01')
+                self.assertEqual(names["现金"].item_id, '11.01.01')
                 self.assertEqual(names["负债和股东权益总计"].item_id, "0")
                 self.assertLess(list(names).index("货币资金"), list(names).index("现金"))
                 self.assertNotIn("营业收入", names)
@@ -86,7 +86,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
                 (RECEIVABLE_ACCOUNTS_ID, "应收账款")):
             with self.subTest(item_id=item_id):
                 self.assertEqual(chart._items_by_id[item_id].name, name)
-        self.assertEqual(RECEIVABLE_COMPONENT_IDS, ('110117', '110118'))
+        self.assertEqual(RECEIVABLE_COMPONENT_IDS, ('11.01.17', '11.01.18'))
 
     def test_prefixes_and_unlisted_receipt_wording_are_not_automatic_matches(self):
         path = Path(self.temp_dir.name, "strict.txt")
@@ -98,7 +98,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
         self.assertIsNone(chart.get("发行某种新证券收到的现金", statement_type="cash_flow_statement"))
         self.assertIsNone(chart.get("存放中央银行款项净减少额", statement_type="balance_sheet"))
         self.assertEqual(chart.get("存放中央银行款项净减少额",
-                                   statement_type="cash_flow_statement").item_id, '810129')
+                                   statement_type="cash_flow_statement").item_id, '81.01.29')
         from statement_item_matching import _find_statement_item
         self.assertIsNone(_find_statement_item("发行某种新证券收到的现金", chart,
                                                "cash_flow_statement")[0])
@@ -111,14 +111,14 @@ class LineItemChartItemNamesTests(unittest.TestCase):
                         "4103|利息收入\n422503|利息收入\n", encoding="utf-8")
         chart = LineItemChart(path)
         self.assertIsNone(chart.get("同名项目"))
-        self.assertEqual(chart.get("同名项目", statement_type="balance_sheet").item_id, '110103')
-        self.assertEqual(chart.get("同名项目", statement_type="cash_flow_statement").item_id, '810129')
+        self.assertEqual(chart.get("同名项目", statement_type="balance_sheet").item_id, '11.01.03')
+        self.assertEqual(chart.get("同名项目", statement_type="cash_flow_statement").item_id, '81.01.29')
         self.assertIsNone(chart.get("利息收入", statement_type="income_statement"))
         self.assertIsNone(chart.get("同名项目", statement_type="income_statement"))
 
     def test_explicit_aliases_and_normalized_captions_still_match(self):
-        self.assertEqual(self.chart.get("现金", statement_type="balance_sheet").item_id, '110101')
-        self.assertEqual(self.chart.get("（一）货币资金", statement_type="balance_sheet").item_id, '110101')
+        self.assertEqual(self.chart.get("现金", statement_type="balance_sheet").item_id, '11.01.01')
+        self.assertEqual(self.chart.get("（一）货币资金", statement_type="balance_sheet").item_id, '11.01.01')
         self.assertIsNone(self.chart.get("其中:营业收入", statement_type="income_statement"))
         self.assertEqual(self.chart.get("经营活动产生的现金流量",
                                        statement_type="cash_flow_statement").item_id, '81')
@@ -130,7 +130,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
         movement = chart.get("存放中央银行款项净减少额", statement_type="cash_flow_statement")
         self.assertIsNotNone(deposit)
         self.assertIsNotNone(movement)
-        self.assertTrue(str(deposit.item_id).startswith("1101"))
+        self.assertTrue(str(deposit.item_id).startswith("11.01"))
         self.assertTrue(str(movement.item_id).startswith("81"))
         self.assertNotEqual(deposit.item_id, movement.item_id)
 
@@ -152,13 +152,13 @@ class LineItemChartItemNamesTests(unittest.TestCase):
         path.write_text("# 资产类\n11|资产\n\t\t# 借款类\n830120|取得借款收到的现金 # 来源 | 备注\n"
                         "  #830125|注释中的项目\n830125|发行债券收到的现金\n", encoding="utf-8")
         chart = LineItemChart(path)
-        self.assertEqual(set(chart._items_by_id), {'11', '830120', '830125'})
-        self.assertEqual(chart.get_item_id("取得借款收到的现金"), '830120')
-        self.assertEqual(chart.get_item_id("发行债券收到的现金"), '830125')
+        self.assertEqual(set(chart._items_by_id), {'11', '83.01.20', '83.01.25'})
+        self.assertEqual(chart.get_item_id("取得借款收到的现金"), '83.01.20')
+        self.assertEqual(chart.get_item_id("发行债券收到的现金"), '83.01.25')
         self.assertNotIn("注释中的项目", chart.items)
 
     def test_serialized_items_use_chinese_names_only(self):
-        items = serialize_items({'110101': Decimal("12")}, self.chart._items_by_id, {}, Decimal("1"))
+        items = serialize_items({'11.01.01': Decimal("12")}, self.chart._items_by_id, {}, Decimal("1"))
         self.assertEqual(items[0]["matched_name"], "货币资金")
         self.assertEqual(items[0]["original_name"], "货币资金")
         self.assertNotIn("english_name", items[0])
@@ -175,7 +175,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
     def test_public_statement_items_remain_chinese_in_both_languages(self):
         from routes.public import _statement_content
 
-        items = [{"reporting_date": "2025-12-31", "item_id": '311004', "amount": "100"}]
+        items = [{"reporting_date": "2025-12-31", "item_id": '31.10.04', "amount": "100"}]
         for language in ("zh", "en"):
             with self.subTest(language=language):
                 rows, _, _ = _statement_content(items, ["2025-12-31"], "balance_sheet",

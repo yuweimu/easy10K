@@ -16,17 +16,17 @@ class ReportPageTests(unittest.TestCase):
         storage = storage_class.return_value.__enter__.return_value
         storage.database_url = "postgresql://test"
         storage.get_statement_items.return_value = [
-            {"reporting_date": "2025-12-31", "item_id": '3110', "amount": "2000.00",
+            {"reporting_date": "2025-12-31", "item_id": '31.10', "amount": "2000.00",
              "report_creation_time": "created", "amount_unit": "元"},
-            {"reporting_date": "2025-12-31", "item_id": '311001', "amount": "100.00",
+            {"reporting_date": "2025-12-31", "item_id": '31.10.01', "amount": "100.00",
              "report_creation_time": "created", "amount_unit": "元"},
-            {"reporting_date": "2025-12-31", "item_id": '110110', "amount": "50.00",
+            {"reporting_date": "2025-12-31", "item_id": '11.01.10', "amount": "50.00",
              "report_creation_time": "created", "amount_unit": "元"},
-            {"reporting_date": "2025-12-31", "item_id": '210108', "amount": "60.00",
+            {"reporting_date": "2025-12-31", "item_id": '21.01.08', "amount": "60.00",
              "report_creation_time": "created", "amount_unit": "元"},
-            {"reporting_date": "2025-12-31", "item_id": '311004', "amount": "1234.50",
+            {"reporting_date": "2025-12-31", "item_id": '31.10.04', "amount": "1234.50",
              "report_creation_time": "created", "amount_unit": "元"},
-            {"reporting_date": "2024-12-31", "item_id": '311004', "amount": "1000.00",
+            {"reporting_date": "2024-12-31", "item_id": '31.10.04', "amount": "1000.00",
              "report_creation_time": "created", "amount_unit": "元"},
         ]
         storage.get_statement_stock_codes.return_value = [
@@ -84,11 +84,11 @@ class ReportPageTests(unittest.TestCase):
         self.assertIn('data-period-ending="03-31" aria-pressed="false">一季报</button>', html)
         self.assertIn('data-period-ending="09-30" aria-pressed="false">三季报</button>', html)
         self.assertIn('function renderPeriods(ending)', html)
-        self.assertIn('data-item-id="3110"', html)
-        self.assertIn('data-item-toggle="3110"', html)
-        self.assertIn('data-trend-toggle="3110"', html)
+        self.assertIn('data-item-id="31.10"', html)
+        self.assertIn('data-item-toggle="31.10"', html)
+        self.assertIn('data-trend-toggle="31.10"', html)
         self.assertIn('class="trend-detail-row"', html)
-        self.assertIn('data-trend-chart="3110"', html)
+        self.assertIn('data-trend-chart="31.10"', html)
         self.assertIn("function renderTrendChart(itemId)", html)
         self.assertIn("filter((cell) => !cell.hidden)", html)
         self.assertIn(".filter((cell) => !cell.hidden).reverse()", html)

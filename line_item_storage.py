@@ -12,6 +12,7 @@ from typing import Literal, Self, get_args
 
 from dotenv import load_dotenv
 from item_ids import EPS_DILUTED_ID, EPS_ID, UNMAPPED_ITEM_ID, stringify_item_ids
+from item_id_utils import canonical_item_id
 
 
 # Resolve beside the program, independently of the working directory.
@@ -38,8 +39,8 @@ def _has_missing_quarters(reporting_dates: list[date]) -> bool:
     return any(
         first <= quarter_end <= last and quarter_end not in available
         for year in range(first.year, last.year + 1)
-        for quarter_end in (date(year, 3, 31), date(year, 6, 30),
-                            date(year, 9, 30), date(year, 12, 31))
+        for quarter_end in (date(year, 3, '31'), date(year, 6, 30),
+                            date(year, 9, 30), date(year, 12, '31'))
     )
 
 
@@ -295,6 +296,7 @@ class LineItemStorage:
         amount: str | float | Decimal,
     ) -> None:
         """Upsert an item, excluding ignored IDs and unconfigured persistence."""
+        item_id = canonical_item_id(item_id)
         if not item_id or item_id == "0" or item_id == UNMAPPED_ITEM_ID or not self.database_url:
             return
         self._ensure_table()
@@ -778,7 +780,7 @@ class LineItemStorage:
             )
             records = [dict(zip(fields, row)) for row in cursor.fetchall()]
         for record in records:
-            record["item_id"] = str(record["item_id"])
+            record["item_id"] = canonical_item_id(record["item_id"])
             record["amount_unit"] = (
                 "元/股" if statement == "income_statement"
                 and record["item_id"] in {EPS_ID, EPS_DILUTED_ID} else "元"
@@ -799,9 +801,10 @@ class LineItemStorage:
                 (stock_code,),
             )
             rows = cursor.fetchall()
-        return [{"reporting_date": row[0], "item_id": str(row[1]), "amount": row[2]} for row in rows]
+        return [{"reporting_date": row[0], "item_id": canonical_item_id(row[1]), "amount": row[2]} for row in rows]
 
     def get_balance_sheet_source(self, stock_code, reporting_date, item_id):
+        item_id = canonical_item_id(item_id)
         """Resolve the unique registered PDF for a stock, date, and statement item."""
         fields = ("pdf_hash", "local_path", "extraction_report", "balance_sheet", "amount", "pdf_creation_date", "download_url")
         with self._connect().cursor() as cursor:

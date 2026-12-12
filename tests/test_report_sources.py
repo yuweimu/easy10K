@@ -49,7 +49,7 @@ class ReportSourceTests(unittest.TestCase):
         row = next(row for row in rows if "货币资金" in row["cells"][0])
         self.assertEqual(row["page_number"], 1)
         self.assertTrue(all(0 <= value <= 1 for value in row["bbox"]))
-        source = locate_source(self.record, '110101', self.path, self.cache)
+        source = locate_source(self.record, '11.01.01', self.path, self.cache)
         self.assertEqual(source["bbox"], row["bbox"])
         self.assertEqual(source["amount_unit"], "万元")
         self.assertEqual(source["statement_amount"], "2500.00")
@@ -57,22 +57,22 @@ class ReportSourceTests(unittest.TestCase):
     def test_legacy_source_rows_are_indexed_once(self):
         self.extraction["balance_sheet"].pop("source_rows")
         self.record["extraction_report"] = json.dumps(self.extraction)
-        source = locate_source(self.record, '110101', self.path, self.cache)
+        source = locate_source(self.record, '11.01.01', self.path, self.cache)
         self.assertEqual(source["page_number"], 1)
         self.assertTrue((self.cache / self.pdf_hash / "balance-sheet-rows.json").is_file())
         with patch("report_sources.pymupdf.open", side_effect=AssertionError("Cache should avoid reparsing")):
-            self.assertEqual(locate_source(self.record, '110101', self.path, self.cache), source)
+            self.assertEqual(locate_source(self.record, '11.01.01', self.path, self.cache), source)
 
     def test_missing_or_ambiguous_sources_never_guess(self):
-        self.record["amount"] = "999999"
+        self.record["amount"] = "99.99.99"
         with self.assertRaisesRegex(ValueError, "not uniquely located"):
-            locate_source(self.record, '110101', self.path, self.cache)
+            locate_source(self.record, '11.01.01', self.path, self.cache)
         self.record["amount"] = "25000000.00"
         row = next(row for row in self.extraction["balance_sheet"]["source_rows"] if "货币资金" in row["cells"][0])
         self.extraction["balance_sheet"]["source_rows"].append({**row, "page_number": 2})
         self.record["extraction_report"] = json.dumps(self.extraction)
         with self.assertRaisesRegex(ValueError, "not uniquely located"):
-            locate_source(self.record, '110101', self.path, self.cache)
+            locate_source(self.record, '11.01.01', self.path, self.cache)
 
     def test_page_and_excerpt_images_are_cached(self):
         full = render_page(self.path, self.pdf_hash, 1, self.cache)
@@ -104,10 +104,10 @@ class ReportSourceTests(unittest.TestCase):
             storage.get_balance_sheet_source.return_value = self.record
             storage.get_digestion_pdf_path.return_value = str(self.path)
             client = TestClient(main.app)
-            response = client.get("/balance_sheet_items/300750/2025-12-31/110101/source",
+            response = client.get("/balance_sheet_items/300750/2025-12-31/11.01.01/source",
                                   params={"report_creation_time": "created"})
             self.assertEqual(response.status_code, 200, response.text)
-            storage.get_balance_sheet_source.assert_called_once_with("300750", "2025-12-31", '110101', "created")
+            storage.get_balance_sheet_source.assert_called_once_with("300750", "2025-12-31", '11.01.01', "created")
             source = response.json()
             self.assertEqual(source["download_url"], self.record["download_url"])
             image = client.get(source["image_url"] + "&width=1600")
@@ -123,7 +123,7 @@ class ReportSourceTests(unittest.TestCase):
         with patch.object(main, "PROJECT_DIR", self.root), patch("main.LineItemStorage") as factory:
             storage = factory.return_value.__enter__.return_value
             storage.get_balance_sheet_source.return_value = {**self.record, "amount": "99999"}
-            response = TestClient(main.app).get("/balance_sheet_items/300750/2025-12-31/110101/source",
+            response = TestClient(main.app).get("/balance_sheet_items/300750/2025-12-31/11.01.01/source",
                                                 params={"report_creation_time": "created"})
             self.assertEqual(response.status_code, 409)
             self.assertEqual(response.json()["detail"]["pdf_hash"], self.pdf_hash)
@@ -134,12 +134,12 @@ class ReportSourceTests(unittest.TestCase):
             storage = factory.return_value.__enter__.return_value
             client = TestClient(main.app)
             storage.get_balance_sheet_source.return_value = {**self.record, "local_path": None}
-            response = client.get("/balance_sheet_items/300750/2025-12-31/110101/source",
+            response = client.get("/balance_sheet_items/300750/2025-12-31/11.01.01/source",
                                   params={"report_creation_time": "created"})
             self.assertEqual(response.status_code, 404)
             self.assertEqual(response.json()["detail"]["download_url"], self.record["download_url"])
             storage.get_balance_sheet_source.return_value = {**self.record, "download_url": "javascript:alert(1)"}
-            response = client.get("/balance_sheet_items/300750/2025-12-31/110101/source",
+            response = client.get("/balance_sheet_items/300750/2025-12-31/11.01.01/source",
                                   params={"report_creation_time": "created"})
             self.assertEqual(response.status_code, 200)
             self.assertIsNone(response.json()["download_url"])

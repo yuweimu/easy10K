@@ -15,8 +15,8 @@ class ReportRegistryAPITests(unittest.TestCase):
         from datetime import date, datetime, timezone
         storage = storage_class.return_value.__enter__.return_value
         storage.get_report_registry.return_value = {
-            "items": [{"reporting_date": date(2025, 12, 31), "updated_at": datetime(2026, 1, 1, tzinfo=timezone.utc)}],
-            "page": 2, "page_size": 10, "total": 11, "total_pages": 2,
+            "items": [{"reporting_date": date(2025, 12, '31'), "updated_at": datetime(2026, 1, 1, tzinfo=timezone.utc)}],
+            "page": 2, "page_size": 10, "total": '11', "total_pages": 2,
         }
         response = TestClient(main.app).get("/report-registry?page=2&page_size=10")
         self.assertEqual(response.status_code, 200)

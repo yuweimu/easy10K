@@ -93,6 +93,7 @@ DO $$ BEGIN
                 'OR (a.report_creation_time = b.report_creation_time AND a.ctid > b.ctid))';
     END IF;
 END $$;
+
 ALTER TABLE balance_sheet_items DROP COLUMN IF EXISTS report_creation_time CASCADE;
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'balance_sheet_items'::regclass
@@ -138,7 +139,7 @@ CREATE TABLE IF NOT EXISTS cash_flow_statement_items (
         UNIQUE (stock_code, reporting_date, item_id)
 );
 
--- Item IDs are opaque identifiers, not numbers. Preserve existing values.
+-- Item IDs are opaque identifiers, not numbers; store them as text.
 DO $$
 DECLARE item_table TEXT;
 BEGIN
@@ -151,6 +152,25 @@ BEGIN
         ) THEN
             EXECUTE format('ALTER TABLE %I ALTER COLUMN item_id TYPE TEXT USING item_id::text', item_table);
         END IF;
+    END LOOP;
+END $$;
+
+-- Canonical item IDs are dotted two-digit hierarchy segments (11.01.01).
+-- Convert existing undotted IDs in place; amounts and other identifiers are untouched.
+DO $$
+DECLARE item_table TEXT;
+BEGIN
+    FOREACH item_table IN ARRAY ARRAY['balance_sheet_items', 'income_statement_items', 'cash_flow_statement_items']
+    LOOP
+        EXECUTE format($migration$
+            UPDATE %I AS item
+            SET item_id = (
+                SELECT string_agg(substr(item.item_id, position, 2), '.' ORDER BY position)
+                FROM generate_series(1, length(item.item_id), 2) AS positions(position)
+            )
+            WHERE item.item_id ~ '^[0-9]{4,}$'
+              AND (length(item.item_id) - 2) %% 2 = 0
+        $migration$, item_table);
     END LOOP;
 END $$;
 

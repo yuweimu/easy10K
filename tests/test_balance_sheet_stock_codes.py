@@ -13,7 +13,7 @@ class BalanceSheetStockCodesTests(unittest.TestCase):
         client = TestClient(main.app)
         for statement in ("income_statement", "cash_flow_statement"):
             storage.get_statement_stock_codes.return_value = [{"stock_code": "300750", "report_count": 2}]
-            storage.get_statement_items.return_value = [{"reporting_date": "2025-12-31", "item_id": '5901',
+            storage.get_statement_items.return_value = [{"reporting_date": "2025-12-31", "item_id": '59.01',
                                                         "amount": "0.1256", "report_creation_time": "created", "amount_unit": "元/股"}]
             response = client.get(f"/{statement}_items")
             self.assertEqual(response.status_code, 200)

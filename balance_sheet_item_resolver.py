@@ -41,9 +41,9 @@ class BalanceSheetItemResolver:
             self.sections.observe('31')
             self.liability_section = None
         elif label.startswith(("流动负债", "非流动负债")):
-            self.sections.observe('2101' if self.liability_section == "current" else '2102')
+            self.sections.observe('21.01' if self.liability_section == "current" else '21.02')
         elif label.startswith(("流动资产", "非流动资产")):
-            self.sections.observe('1101' if self.asset_section == "current" else '1102')
+            self.sections.observe('11.01' if self.asset_section == "current" else '11.02')
 
     def resolve(self, label):
         """Return the contextually correct item and update row-sequence state."""
@@ -58,7 +58,7 @@ class BalanceSheetItemResolver:
             # This source-classification rule predates the candidate resolver:
             # noncurrent FVTPL assets have their own explicit chart item.
             if (self.asset_section == "noncurrent" and item is not None
-                    and item.item_id == '110217'):
+                    and item.item_id == '11.02.17'):
                 return item
             scoped = self.sections.scope(list(candidates))
             if (len(scoped) > 1 and CURRENT_ASSETS_ID in self.sections.stack
@@ -80,14 +80,14 @@ class BalanceSheetItemResolver:
             self.sections.observe(item.item_id, can_open=len(candidates) <= 1)
             if len(candidates) <= 1:
                 prefix = str(item.item_id)[:4]
-                if prefix in {"1101", "1102"}:
-                    self.asset_section = "current" if prefix == "1101" else "noncurrent"
-                elif prefix in {"2101", "2102"}:
-                    self.liability_section = "current" if prefix == "2101" else "noncurrent"
+                if prefix in {"11.01", "11.02"}:
+                    self.asset_section = "current" if prefix == "11.01" else "noncurrent"
+                elif prefix in {"21.01", "21.02"}:
+                    self.liability_section = "current" if prefix == "21.01" else "noncurrent"
             if label.startswith("流动资产") and "合计" in label:
                 self.asset_section = "noncurrent"
-                self.sections.observe('1102')
+                self.sections.observe('11.02')
             elif label.startswith("流动负债") and "合计" in label:
                 self.liability_section = "noncurrent"
-                self.sections.observe('2102')
+                self.sections.observe('21.02')
         return item

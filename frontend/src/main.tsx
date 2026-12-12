@@ -94,8 +94,13 @@ type Language = "en" | "zh";
 // Legacy income statements classify asset impairment loss under operating
 // costs as item 4227. Keep that storage identity for digestion, but render it
 // under the established item 49 in the dashboard.
-const DISPLAY_ITEM_ID_ALIASES: Record<string, string> = { "4227": "49" };
-const HIDDEN_DISPLAY_ITEM_IDS = new Set(["5201", "5301", "110108", "110110", "210108"]);
+const DISPLAY_ITEM_ID_ALIASES: Record<string, string> = { "42.27": "49" };
+const HIDDEN_DISPLAY_ITEM_IDS = new Set(["52.01", "53.01", "11.01.08", "11.01.10", "21.01.08"]);
+
+function parentItemId(itemId: string): string | null {
+  const separator = itemId.lastIndexOf(".");
+  return separator === -1 ? null : itemId.slice(0, separator);
+}
 
 function displayItemId(itemId: string): string {
   return DISPLAY_ITEM_ID_ALIASES[itemId] ?? itemId;
@@ -396,7 +401,7 @@ function App() {
     return recentSearches.filter((value) => !query || value.includes(query));
   }, [recentSearches, stockCode]);
   const [collapsedItemIds, setCollapsedItemIds] = useState<Set<string>>(
-    () => new Set(activeTab === "Balance Sheet" ? ["110128", "1102", "21", "31"] : activeTab === "Income Statement" ? ["56"] : []),
+    () => new Set(activeTab === "Balance Sheet" ? ["11.01.28", "11.02", "21", "31"] : activeTab === "Income Statement" ? ["56"] : []),
   );
   const allReportingDates = useMemo(
     () => Array.from(new Set(report.map((item) => item.reporting_date))).sort().reverse(),
@@ -458,8 +463,8 @@ function App() {
     const roots: GroupedReportItem[] = [];
 
     for (const item of items) {
-      const parentId = item.item_id.slice(0, -2);
-      if (parentId !== "" && itemsById.has(parentId)) {
+      const parentId = parentItemId(item.item_id);
+      if (parentId !== null && itemsById.has(parentId)) {
         const children = childrenByParent.get(parentId) ?? [];
         children.push(item);
         childrenByParent.set(parentId, children);
@@ -482,10 +487,10 @@ function App() {
   }, [language, filteredReport]);
   const visibleReport = useMemo(() => {
     return groupedReport.filter((item) => {
-      let parentId = item.item_id.slice(0, -2);
-      while (parentId !== "") {
+      let parentId = parentItemId(item.item_id);
+      while (parentId !== null) {
         if (collapsedItemIds.has(parentId)) return false;
-        parentId = parentId.slice(0, -2);
+        parentId = parentItemId(parentId);
       }
       return true;
     });
@@ -494,8 +499,8 @@ function App() {
     () =>
       new Set(
         groupedReport
-          .map((item) => item.item_id.slice(0, -2))
-          .filter((itemId) => itemId !== ""),
+          .map((item) => parentItemId(item.item_id))
+          .filter((itemId): itemId is string => itemId !== null),
       ),
     [groupedReport],
   );
@@ -527,7 +532,7 @@ function App() {
 
     setLoading(true);
     setReport([]);
-    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? ["110128", "1102", "21", "31"] : activeTab === "Income Statement" ? ["56"] : []));
+    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? ["11.01.28", "11.02", "21", "31"] : activeTab === "Income Statement" ? ["56"] : []));
     setSourceSelection(null);
     setExpandedTrendId(null);
     setError(null);
@@ -544,12 +549,12 @@ function App() {
         ? chart.filter((item) => !HIDDEN_DISPLAY_ITEM_IDS.has(item.item_id)).map((item) => ({
             item_id: displayItemId(item.item_id),
             label: item.name_cn ?? text.unknownItem,
-            parent_item_id: item.item_id.slice(0, -2) || null,
+            parent_item_id: parentItemId(item.item_id),
           }))
         : Object.values(chart).filter((item) => !HIDDEN_DISPLAY_ITEM_IDS.has(item.item_id)).map((item) => ({
             item_id: displayItemId(item.item_id),
             label: item.label,
-            parent_item_id: item.item_id.slice(0, -2) || null,
+            parent_item_id: parentItemId(item.item_id),
           }));
       const chartById = new Map(
         chartItems.map((item) => [item.item_id, item]),

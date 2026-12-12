@@ -17,6 +17,7 @@ from statement_parser_policy import (
 from statement_serialization import serialize_statement_items
 from statement_validation import evaluate_equation, check_required_items, check_parent_totals
 from statement_validation import EquationCheckingPolicy
+from item_id_utils import item_id_parent
 
 
 def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf_hash=None,
@@ -78,8 +79,7 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
                 and state.amounts[OPERATING_REVENUE_ID] in (None, Decimal(0))):
             revenue_children = [
                 item_id for item_id in state.amounts
-                if str(item_id).startswith(str(OPERATING_REVENUE_ID))
-                and len(str(item_id)) == len(str(OPERATING_REVENUE_ID)) + 2
+                if item_id_parent(item_id) == OPERATING_REVENUE_ID
             ]
             if revenue_children:
                 state.amounts[OPERATING_REVENUE_ID] = sum(

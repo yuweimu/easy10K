@@ -13,11 +13,11 @@ from line_item_chart import LineItemChart
 class DigestLineItemsTests(unittest.TestCase):
     def setUp(self):
         self.chart = LineItemChart()
-        self.values = {'11': "300", '1101': "100", '110101': "40", '110128': "10", '110150': "50",
-                       '1102': "200", '110231': "180", '110242': "10", '110266': "10",
-                       '21': "120", '2101': "60", '210101': "60",
-                       '2102': "60", '210201': "60", '31': "180", '311001': "100", '311003': "10",
-                       '311004': "10", '311007': "5", '311008': "60", '311009': "5", '3110': "170", '3111': "10"}
+        self.values = {'11': "300", '11.01': "100", '11.01.01': "40", '11.01.28': "10", '11.01.50': "50",
+                       '11.02': "200", '11.02.31': "180", '11.02.42': "10", '11.02.66': "10",
+                       '21': "120", '21.01': "60", '21.01.01': "60",
+                       '21.02': "60", '21.02.01': "60", '31': "180", '31.10.01': "100", '31.10.03': "10",
+                       '31.10.04': "10", '31.10.07': "5", '31.10.08': "60", '31.10.09': "5", '31.10': "170", '31.11': "10"}
         self.names = {item.item_id: name for name, item in self.chart.items.items()}
 
     def row(self, *, values=None, unit="元", notes=False):
@@ -26,7 +26,7 @@ class DigestLineItemsTests(unittest.TestCase):
                  "| 项目 | 附注 | 期末余额 | 期初余额 |" if notes else "| 项目 | 期末余额 | 期初余额 |",
                  "| --- | --- | --- | --- |" if notes else "| --- | --- | --- |"]
         for item_id, amount in values.items():
-            cells = [self.names[item_id]] + (["六、1"] if notes else []) + [amount, "999999"]
+            cells = [self.names[item_id]] + (["六、1"] if notes else []) + [amount, "99.99.99"]
             lines.append("| " + " | ".join(cells) + " |")
         return {"pdf_hash": "hash", "balance_sheet": "\n".join(lines), "stock_code": "600519",
                 "reporting_date": "2025-12-31", "pdf_creation_date": "20260313165727"}
@@ -35,13 +35,13 @@ class DigestLineItemsTests(unittest.TestCase):
         """Keep Assets = Liabilities + Equity when a fixture changes assets."""
         values = dict(values)
         if equity_delta:
-            values['311008'] = str(Decimal(self.values['311008']) + equity_delta)
-            values['3110'] = str(Decimal(self.values['3110']) + equity_delta)
+            values['31.10.08'] = str(Decimal(self.values['31.10.08']) + equity_delta)
+            values['31.10'] = str(Decimal(self.values['31.10']) + equity_delta)
             values['31'] = str(Decimal(self.values['31']) + equity_delta)
         return values
 
     def values_with_receivables(self, extra, current_assets):
-        values = {**self.values, **extra, '1101': current_assets,
+        values = {**self.values, **extra, '11.01': current_assets,
                   '11': str(Decimal(current_assets) + Decimal("200"))}
         return self.balance_equity_delta(
             values, Decimal(current_assets) - Decimal("100"))
@@ -54,9 +54,9 @@ class DigestLineItemsTests(unittest.TestCase):
                 self.assertEqual(result["unmapped_rows"], [])
                 self.assertEqual(len(result["items"]), len(self.values))
                 totals = {check["item_id"]: check for check in result["checks"] if check["check"] == "parent_sum"}
-                self.assertEqual(totals['31']["children"], ['3110', '3111'])
-                self.assertEqual(totals['3110']["children_sum"], "170")
-                self.assertEqual(totals['3110']["children"], ['311001', '311003', '311004', '311007', '311008', '311009'])
+                self.assertEqual(totals['31']["children"], ['31.10', '31.11'])
+                self.assertEqual(totals['31.10']["children_sum"], "170")
+                self.assertEqual(totals['31.10']["children"], ['31.10.01', '31.10.03', '31.10.04', '31.10.07', '31.10.08', '31.10.09'])
                 self.assertEqual(totals['11']["children_sum"], "300")
                 json.dumps(result)
 
@@ -78,8 +78,8 @@ class DigestLineItemsTests(unittest.TestCase):
     def test_required_nonzero_checks_are_summarized_once(self):
         with redirect_stdout(io.StringIO()):
             valid = check_report(self.row(), self.chart)
-            invalid = check_report(self.row(values={**self.values, '110101': "0", '110128': ""}), self.chart)
-        for result, failed_ids in ((valid, []), (invalid, ['110101', '110128'])):
+            invalid = check_report(self.row(values={**self.values, '11.01.01': "0", '11.01.28': ""}), self.chart)
+        for result, failed_ids in ((valid, []), (invalid, ['11.01.01', '11.01.28'])):
             summaries = [check for check in result["checks"] if check["check"] == "required_nonzero"]
             self.assertEqual(summaries, [{"check": "required_nonzero", "checked": len(REQUIRED_IDS),
                                           "passed": not failed_ids, "failed_item_ids": failed_ids}])
@@ -116,65 +116,65 @@ class DigestLineItemsTests(unittest.TestCase):
 
     def test_current_assets_uses_combined_receivables_when_present(self):
         for extra, expected_sum, expected_pass in (
-            ({'110110': "30", '110111': "10", '110113': "20"}, "130", True),
-            ({'110110': "30", '110111': "10"}, "130", True),
-            ({'110110': "30", '110113': "20"}, "130", True),
-            ({'110110': "30"}, "130", True),
-            ({'110110': "0", '110111': "0", '110113': "0"}, "100", True),
-            ({'110110': "30", '110111': "10", '110113': ""}, "130", True),
-            ({'110110': "10", '110111': "10", '110113': ""}, "110", True),
-            ({'110110': "", '110111': "10", '110113': "20"}, "100", False),
+            ({'11.01.10': "30", '11.01.11': "10", '11.01.13': "20"}, "130", True),
+            ({'11.01.10': "30", '11.01.11': "10"}, "130", True),
+            ({'11.01.10': "30", '11.01.13': "20"}, "130", True),
+            ({'11.01.10': "30"}, "130", True),
+            ({'11.01.10': "0", '11.01.11': "0", '11.01.13': "0"}, "100", True),
+            ({'11.01.10': "30", '11.01.11': "10", '11.01.13': ""}, "130", True),
+            ({'11.01.10': "10", '11.01.11': "10", '11.01.13': ""}, "110", True),
+            ({'11.01.10': "", '11.01.11': "10", '11.01.13': "20"}, "100", False),
         ):
             with self.subTest(extra=extra), redirect_stdout(io.StringIO()):
                 values = self.values_with_receivables(extra, expected_sum)
                 result = check_report(self.row(values=values), self.chart)
                 check = next(check for check in result["checks"]
-                             if check["check"] == "parent_sum" and check["item_id"] == '1101')
+                             if check["check"] == "parent_sum" and check["item_id"] == '11.01')
                 self.assertEqual(check["children_sum"], expected_sum)
-                self.assertNotIn('110111', check["children"])
-                self.assertNotIn('110113', check["children"])
+                self.assertNotIn('11.01.11', check["children"])
+                self.assertNotIn('11.01.13', check["children"])
                 self.assertTrue(check["passed"])
                 self.assertEqual(result["passed"], expected_pass, result["issues"])
                 if all(extra.get(item_id) not in (None, "", "0")
-                       for item_id in ('110110', '110111', '110113')):
-                    self.assertIn('110110', check["children"])
-                    combined = next(check for check in result["checks"] if check.get("item_id") == '110110')
+                       for item_id in ('11.01.10', '11.01.11', '11.01.13')):
+                    self.assertIn('11.01.10', check["children"])
+                    combined = next(check for check in result["checks"] if check.get("item_id") == '11.01.10')
                     self.assertEqual(combined["passed"], expected_pass)
                 else:
-                    self.assertFalse(any(check.get("item_id") == '110110'
+                    self.assertFalse(any(check.get("item_id") == '11.01.10'
                                          for check in result["checks"]))
 
     def test_receivables_remain_current_assets_children_without_combined_item(self):
         with redirect_stdout(io.StringIO()):
             result = check_report(self.row(values=self.values_with_receivables(
-                {'110111': "10", '110113': "20"}, "130")), self.chart)
-        check = next(check for check in result["checks"] if check.get("item_id") == '1101')
+                {'11.01.11': "10", '11.01.13': "20"}, "130")), self.chart)
+        check = next(check for check in result["checks"] if check.get("item_id") == '11.01')
         self.assertTrue(result["passed"], result["issues"])
-        self.assertIn('110111', check["children"])
-        self.assertIn('110113', check["children"])
+        self.assertIn('11.01.11', check["children"])
+        self.assertIn('11.01.13', check["children"])
 
     def test_combined_receivables_must_equal_components_when_all_exist(self):
         for combined, expected_pass in (("30", True), ("30.0001", True),
                                         ("30.001", False), ("31", False)):
             with self.subTest(combined=combined), redirect_stdout(io.StringIO()) as output:
                 values = self.values_with_receivables(
-                    {'110110': combined, '110111': "10", '110113': "20"}, "130")
+                    {'11.01.10': combined, '11.01.11': "10", '11.01.13': "20"}, "130")
                 result = check_report(self.row(values=values), self.chart)
                 check = next(check for check in result["checks"]
-                             if check["check"] == "parent_sum" and check["item_id"] == '110110')
-                self.assertEqual(check["children"], ['110111', '110113'])
+                             if check["check"] == "parent_sum" and check["item_id"] == '11.01.10')
+                self.assertEqual(check["children"], ['11.01.11', '11.01.13'])
                 self.assertEqual(check["children_sum"], "30")
                 self.assertEqual(check["passed"], expected_pass)
                 self.assertEqual(result["passed"], expected_pass)
                 if not expected_pass:
                     self.assertIn("item-equation", output.getvalue())
-                    self.assertTrue(any("Item 110110" in issue for issue in result["issues"]))
+                    self.assertTrue(any("Item 11.01.10" in issue for issue in result["issues"]))
 
     def test_units_are_applied_only_after_validation(self):
         for unit, multiplier in (("元", 1), ("万元", 10000), ("百万元", 1000000)):
             result = check_report(self.row(unit=unit), self.chart)
             self.assertTrue(result["passed"], result["issues"])
-            cash = next(item for item in result["items"] if item["item_id"] == '110101')
+            cash = next(item for item in result["items"] if item["item_id"] == '11.01.01')
             self.assertEqual(Decimal(cash["amount"]), 40 * multiplier)
         result = check_report(self.row(unit="未知单位"), self.chart)
         self.assertFalse(result["passed"])
@@ -187,34 +187,34 @@ class DigestLineItemsTests(unittest.TestCase):
                                                  ("112.001", True, True), ("105", False, False))]
         for reporting_date, subtotal, direct, passed in cases:
             with self.subTest(reporting_date=reporting_date, subtotal=subtotal), redirect_stdout(io.StringIO()):
-                row = self.row(values={**self.values, '11012801': "5", '11012802': "7",
-                                       '1101': subtotal, '11': str(Decimal(subtotal) + 200)})
+                row = self.row(values={**self.values, '11.01.28.01': "5", '11.01.28.02': "7",
+                                       '11.01': subtotal, '11': str(Decimal(subtotal) + 200)})
                 row["reporting_date"] = reporting_date
                 result = check_report(row, self.chart)
-                check = next(check for check in result["checks"] if check.get("item_id") == '1101')
+                check = next(check for check in result["checks"] if check.get("item_id") == '11.01')
                 self.assertEqual(check["children_sum"], "112" if direct else "100")
-                self.assertEqual('11012801' in check["children"], direct)
-                self.assertEqual('11012802' in check["children"], direct)
+                self.assertEqual('11.01.28.01' in check["children"], direct)
+                self.assertEqual('11.01.28.02' in check["children"], direct)
                 self.assertEqual(result["passed"], passed, result["issues"])
 
     def test_legacy_receivables_use_same_hierarchy_for_shifted_amounts(self):
         for subtotal, keep_interest in (("112", True), ("100", True), ("107", False)):
             with self.subTest(subtotal=subtotal), redirect_stdout(io.StringIO()):
-                row = self.row(values={**self.values, '11012801': "5", '11012802': "7",
-                                       '1101': subtotal, '11': str(Decimal(subtotal) + 200)}, notes=True)
+                row = self.row(values={**self.values, '11.01.28.01': "5", '11.01.28.02': "7",
+                                       '11.01': subtotal, '11': str(Decimal(subtotal) + 200)}, notes=True)
                 row["reporting_date"] = "2017-06-30"
                 row["balance_sheet"] = row["balance_sheet"].replace(
-                    f"| {self.names['11012801']} | 六、1 | 5 | 999999 |",
-                    f"| {self.names['11012801']} | | 5.00 | |")
+                    f"| {self.names['11.01.28.01']} | 六、1 | 5 | 999999 |",
+                    f"| {self.names['11.01.28.01']} | | 5.00 | |")
                 row["balance_sheet"] = row["balance_sheet"].replace(
-                    f"| {self.names['1101']} | 六、1 | {subtotal} | 999999 |",
-                    f"| {self.names['1101']} | {subtotal}.00 | 999999.00 | |")
+                    f"| {self.names['11.01']} | 六、1 | {subtotal} | 999999 |",
+                    f"| {self.names['11.01']} | {subtotal}.00 | 999999.00 | |")
                 result = check_report(row, self.chart)
                 self.assertTrue(result["passed"], result["issues"])
-                self.assertEqual(any(item["item_id"] == '11012801' for item in result["items"]),
+                self.assertEqual(any(item["item_id"] == '11.01.28.01' for item in result["items"]),
                                  keep_interest)
                 if not keep_interest:
-                    self.assertEqual(result["column_adjustments"][0]["parent_id"], '1101')
+                    self.assertEqual(result["column_adjustments"][0]["parent_id"], '11.01')
 
     def test_current_liabilities_accepts_either_interest_and_dividends_hierarchy(self):
         cases = [(reporting_date, subtotal, direct, passed)
@@ -223,41 +223,41 @@ class DigestLineItemsTests(unittest.TestCase):
                                                  ("82.001", True, True), ("75", False, False))]
         for reporting_date, subtotal, direct, passed in cases:
             with self.subTest(reporting_date=reporting_date, subtotal=subtotal), redirect_stdout(io.StringIO()):
-                row = self.row(values={**self.values, '210135': "10", '21013501': "5", '21013502': "7",
-                                       '2101': subtotal, '21': str(Decimal(subtotal) + 60)})
+                row = self.row(values={**self.values, '21.01.35': "10", '21.01.35.01': "5", '21.01.35.02': "7",
+                                       '21.01': subtotal, '21': str(Decimal(subtotal) + 60)})
                 row["reporting_date"] = reporting_date
                 result = check_report(row, self.chart)
-                check = next(check for check in result["checks"] if check.get("item_id") == '2101')
+                check = next(check for check in result["checks"] if check.get("item_id") == '21.01')
                 self.assertEqual(check["children_sum"], "82" if direct else "70")
-                self.assertEqual('21013501' in check["children"], direct)
-                self.assertEqual('21013502' in check["children"], direct)
+                self.assertEqual('21.01.35.01' in check["children"], direct)
+                self.assertEqual('21.01.35.02' in check["children"], direct)
                 self.assertEqual(result["passed"], passed, result["issues"])
 
     def test_legacy_payables_use_same_hierarchy_for_shifted_amounts(self):
         for subtotal, keep_interest in (("82", True), ("70", True), ("77", False)):
             with self.subTest(subtotal=subtotal), redirect_stdout(io.StringIO()):
-                row = self.row(values={**self.values, '210135': "10", '21013501': "5", '21013502': "7",
-                                       '2101': subtotal, '21': str(Decimal(subtotal) + 60)}, notes=True)
+                row = self.row(values={**self.values, '21.01.35': "10", '21.01.35.01': "5", '21.01.35.02': "7",
+                                       '21.01': subtotal, '21': str(Decimal(subtotal) + 60)}, notes=True)
                 row["reporting_date"] = "2017-06-30"
                 row["balance_sheet"] = row["balance_sheet"].replace(
-                    f"| {self.names['21013501']} | 六、1 | 5 | 999999 |",
-                    f"| {self.names['21013501']} | | 5.00 | |")
+                    f"| {self.names['21.01.35.01']} | 六、1 | 5 | 999999 |",
+                    f"| {self.names['21.01.35.01']} | | 5.00 | |")
                 row["balance_sheet"] = row["balance_sheet"].replace(
-                    f"| {self.names['2101']} | 六、1 | {subtotal} | 999999 |",
-                    f"| {self.names['2101']} | {subtotal}.00 | 999999.00 | |")
+                    f"| {self.names['21.01']} | 六、1 | {subtotal} | 999999 |",
+                    f"| {self.names['21.01']} | {subtotal}.00 | 999999.00 | |")
                 result = check_report(row, self.chart)
                 self.assertTrue(result["passed"], result["issues"])
-                self.assertEqual(any(item["item_id"] == '21013501' for item in result["items"]),
+                self.assertEqual(any(item["item_id"] == '21.01.35.01' for item in result["items"]),
                                  keep_interest)
                 if not keep_interest:
-                    self.assertEqual(result["column_adjustments"][0]["parent_id"], '2101')
+                    self.assertEqual(result["column_adjustments"][0]["parent_id"], '21.01')
 
     def test_missing_metadata_and_malformed_amount_fail(self):
         for field in ("stock_code", "reporting_date", "pdf_creation_date", "balance_sheet"):
             row = self.row()
             row[field] = None
             self.assertFalse(check_report(row, self.chart)["passed"])
-        result = check_report(self.row(values={**self.values, '110101': "not-a-number"}), self.chart)
+        result = check_report(self.row(values={**self.values, '11.01.01': "not-a-number"}), self.chart)
         self.assertFalse(result["passed"])
         self.assertTrue(any("Invalid amount" in issue for issue in result["issues"]))
 
@@ -278,12 +278,12 @@ class DigestLineItemsTests(unittest.TestCase):
             with self.subTest(label=label), redirect_stdout(io.StringIO()):
                 row = self.row()
                 row["balance_sheet"] = row["balance_sheet"].replace(
-                    f"| {self.names['3110']} |", f"| {label} |")
+                    f"| {self.names['31.10']} |", f"| {label} |")
                 result = check_report(row, self.chart)
                 self.assertTrue(result["passed"], result["issues"])
                 self.assertEqual(result["unmapped_rows"], [])
-                item = next(item for item in result["items"] if item["item_id"] == '3110')
-                self.assertEqual(item["statement_amount"], self.values['3110'])
+                item = next(item for item in result["items"] if item["item_id"] == '31.10')
+                self.assertEqual(item["statement_amount"], self.values['31.10'])
 
     def test_truncated_liabilities_and_equity_total_is_ignored_as_item_zero(self):
         for label in ("负债和所有者权益（或股东权益", "负债和所有者权益（或股东权益）",
@@ -354,19 +354,19 @@ class DigestLineItemsTests(unittest.TestCase):
                       "交易性金融资产 【执行新金融工具准则】 ",
                       "交易性金融资产【执行新金融工具准则】【附注】"):
             with self.subTest(label=label), redirect_stdout(io.StringIO()):
-                row = self.row(values={**self.values, '110107': "5", '1101': "105", '11': "305"})
+                row = self.row(values={**self.values, '11.01.07': "5", '11.01': "105", '11': "305"})
                 row["balance_sheet"] = row["balance_sheet"].replace("交易性金融资产", label)
                 row["balance_sheet"] = row["balance_sheet"].replace("货币资金", "货币资金【附注】")
                 result = check_report(row, self.chart)
                 self.assertTrue(result["passed"], result["issues"])
                 self.assertEqual(result["unmapped_rows"], [])
                 amounts = {item["item_id"]: Decimal(item["amount"]) for item in result["items"]}
-                self.assertEqual(amounts['110107'], 5)
-                self.assertEqual(amounts['110101'], 40)
+                self.assertEqual(amounts['11.01.07'], 5)
+                self.assertEqual(amounts['11.01.01'], 40)
 
     def test_shifted_rows_use_current_amount_instead_of_notes_column(self):
         values = self.balance_equity_delta(
-            {**self.values, '110239': "25", '1102': "225", '11': "325"}, Decimal("25"))
+            {**self.values, '11.02.39': "25", '11.02': "225", '11': "325"}, Decimal("25"))
         row = self.row(values=values, notes=True)
         lines = []
         for line in row["balance_sheet"].splitlines():
@@ -379,15 +379,15 @@ class DigestLineItemsTests(unittest.TestCase):
             result = check_report(row, self.chart)
         self.assertTrue(result["passed"], result["issues"])
         amounts = {item["item_id"]: Decimal(item["amount"]) for item in result["items"]}
-        self.assertEqual(amounts['110239'], 25)
-        self.assertEqual(amounts['110242'], 10)
-        self.assertEqual(amounts['1102'], 225)
+        self.assertEqual(amounts['11.02.39'], 25)
+        self.assertEqual(amounts['11.02.42'], 10)
+        self.assertEqual(amounts['11.02'], 225)
         self.assertEqual(amounts['11'], 325)
 
     def test_ambiguous_prior_period_amount_is_omitted_only_when_subtotal_reconciles(self):
         for subtotal, keep in (("60", False), ("80", True), ("70", True)):
             with self.subTest(subtotal=subtotal), redirect_stdout(io.StringIO()):
-                row = self.row(values={**self.values, '210147': "20", '2101': subtotal,
+                row = self.row(values={**self.values, '21.01.47': "20", '21.01': subtotal,
                                        '21': str(Decimal(subtotal) + 60)}, notes=True)
                 row["balance_sheet"] = row["balance_sheet"].replace(
                     "| 一年内到期的非流动负债 | 六、1 | 20 | 999999 |",
@@ -398,12 +398,12 @@ class DigestLineItemsTests(unittest.TestCase):
                     f"| 流动负债合计 | {Decimal(subtotal):.2f} | 999999.00 | |")
                 result = check_report(row, self.chart)
                 items = {item["item_id"]: item for item in result["items"]}
-                self.assertEqual('210147' in items, keep)
-                check = next(check for check in result["checks"] if check.get("item_id") == '2101')
+                self.assertEqual('21.01.47' in items, keep)
+                check = next(check for check in result["checks"] if check.get("item_id") == '21.01')
                 self.assertEqual(check["passed"], subtotal != "70")
                 if not keep:
                     adjustment = result["column_adjustments"][0]
-                    self.assertEqual(adjustment["item_id"], '210147')
+                    self.assertEqual(adjustment["item_id"], '21.01.47')
                     self.assertEqual(Decimal(adjustment["excluded_amount"]), 20)
                     self.assertEqual(Decimal(adjustment["sum_with"]), 80)
                     self.assertEqual(Decimal(adjustment["sum_without"]), 60)
@@ -411,7 +411,7 @@ class DigestLineItemsTests(unittest.TestCase):
                     self.assertNotIn("column_adjustments", result)
 
     def test_multiple_reconciling_omissions_are_left_unresolved(self):
-        row = self.row(values={**self.values, '210147': "20", '210149': "20", '2101': "80", '21': "140"}, notes=True)
+        row = self.row(values={**self.values, '21.01.47': "20", '21.01.49': "20", '21.01': "80", '21': "140"}, notes=True)
         for label in ("一年内到期的非流动负债", "其他流动负债"):
             row["balance_sheet"] = row["balance_sheet"].replace(
                 f"| {label} | 六、1 | 20 | 999999 |", f"| {label} | | 20.00 | |")
@@ -421,10 +421,10 @@ class DigestLineItemsTests(unittest.TestCase):
             result = check_report(row, self.chart)
         self.assertFalse(result["passed"])
         self.assertNotIn("column_adjustments", result)
-        self.assertTrue({'210147', '210149'}.issubset({item["item_id"] for item in result["items"]}))
+        self.assertTrue({'21.01.47', '21.01.49'}.issubset({item["item_id"] for item in result["items"]}))
 
     def test_unshifted_rows_are_not_omitted_to_force_a_subtotal_match(self):
-        row = self.row(values={**self.values, '210147': "20"}, notes=True)
+        row = self.row(values={**self.values, '21.01.47': "20"}, notes=True)
         row["balance_sheet"] = row["balance_sheet"].replace(
             "| 一年内到期的非流动负债 | 六、1 | 20 | 999999 |",
             "| 一年内到期的非流动负债 | | 20.00 | |")
@@ -432,7 +432,7 @@ class DigestLineItemsTests(unittest.TestCase):
             result = check_report(row, self.chart)
         self.assertFalse(result["passed"])
         self.assertNotIn("column_adjustments", result)
-        self.assertTrue(any(item["item_id"] == '210147' for item in result["items"]))
+        self.assertTrue(any(item["item_id"] == '21.01.47' for item in result["items"]))
 
     def test_integer_and_section_note_references_are_not_amounts(self):
         for note in ("5", "6.1", "六、1"):
@@ -441,7 +441,7 @@ class DigestLineItemsTests(unittest.TestCase):
                 row["balance_sheet"] = row["balance_sheet"].replace("六、1", note)
                 result = check_report(row, self.chart)
                 self.assertTrue(result["passed"], result["issues"])
-                cash = next(item for item in result["items"] if item["item_id"] == '110101')
+                cash = next(item for item in result["items"] if item["item_id"] == '11.01.01')
                 self.assertEqual(Decimal(cash["amount"]), 40)
 
     def test_numeric_formats(self):
@@ -460,14 +460,14 @@ class DigestLineItemsTests(unittest.TestCase):
     def test_slash_and_hyphen_are_zero_in_report_checks(self):
         for marker in ("/", "-"):
             with self.subTest(marker=marker), redirect_stdout(io.StringIO()):
-                result = check_report(self.row(values={**self.values, '110203': marker}), self.chart)
+                result = check_report(self.row(values={**self.values, '11.02.03': marker}), self.chart)
                 self.assertTrue(result["passed"], result["issues"])
-                item = next(item for item in result["items"] if item["item_id"] == '110203')
+                item = next(item for item in result["items"] if item["item_id"] == '11.02.03')
                 self.assertEqual(Decimal(item["amount"]), 0)
-                result = check_report(self.row(values={**self.values, '110101': marker}), self.chart)
+                result = check_report(self.row(values={**self.values, '11.01.01': marker}), self.chart)
                 self.assertFalse(result["passed"])
                 summary = next(check for check in result["checks"] if check["check"] == "required_nonzero")
-                self.assertIn('110101', summary["failed_item_ids"])
+                self.assertIn('11.01.01', summary["failed_item_ids"])
                 self.assertFalse(any("Invalid amount" in issue for issue in result["issues"]))
 
     def test_cli_hash_selects_one_report_and_allows_any_stage(self):
@@ -512,7 +512,7 @@ class DigestLineItemsTests(unittest.TestCase):
     def test_cli_processes_audit_pass_queue_and_saves_failure_details(self):
         with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print") as output:
             storage = factory.return_value.__enter__.return_value
-            invalid = self.row(values={**self.values, '110101': "0"})
+            invalid = self.row(values={**self.values, '11.01.01': "0"})
             invalid["pdf_hash"] = "bad"
             storage.get_statement_markdown.return_value = [self.row(), invalid]
             self.assertEqual(main([]), 1)
