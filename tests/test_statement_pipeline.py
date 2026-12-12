@@ -297,7 +297,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
                     "| 资产总计 | 2312908859.91 | |",
                     "| 资产总计 | 402102001.51 | |",
                 )),
-                ("income_statement", 'is.42.25.03', (
+                ("income_statement", 'is.TotalCosts.25.03', (
                     "| 财务费用 | 1 | |",
                     "| 利息收入 | 2312908859.91 | |",
                     "| 利息收入 | 402102001.51 | |",

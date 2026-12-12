@@ -66,7 +66,7 @@ class IncomeCashFlowParsingPolicy:
         cells, normalized_label_name = row.cells, row.label
         statement_type, pdf_hash = self.statement_type, self.pdf_hash
         current_amount_text = _statement_amount_text(cells, column, normalized_label_name, statement_type)
-        if (item_id == 'is.57.01.03.03'
+        if (item_id == 'is.OCI.01.03.03'
                 and normalized_label_name in {"可供出售金融资产公允价值变动损益",
                               "可供出售金融资产公允价值变动"}
                 and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
@@ -75,7 +75,7 @@ class IncomeCashFlowParsingPolicy:
             # When the legacy row is explicitly not applicable, it must not
             # override or conflict with the current-schema amount.
             return SKIP_ROW
-        if (item_id == 'is.57.01.03.05'
+        if (item_id == 'is.OCI.01.03.05'
                 and pdf_hash in {"a46ca96e6e0d9da29bb63307a1d502bc",
                                  "de6c601a996aa46079fb9deb8596c572",
                                  "bc1f07a260e88050a555931b2f3bd621"}
@@ -84,7 +84,7 @@ class IncomeCashFlowParsingPolicy:
             # comparative presentation; retain it in Markdown but do not
             # treat its non-applicable current-period cell as a duplicate zero.
             return SKIP_ROW
-        if (item_id == 'is.42.27' and pdf_hash == "bc1f07a260e88050a555931b2f3bd621"
+        if (item_id == 'is.TotalCosts.27' and pdf_hash == "bc1f07a260e88050a555931b2f3bd621"
                 and normalized_label_name == "资产减值损失"
                 and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
             # The 2023 comparative uses the former aggregate impairment row;
@@ -93,7 +93,7 @@ class IncomeCashFlowParsingPolicy:
         try:
             amount = parse_cell_amount(current_amount_text)
         except ValueError:
-            if item_id in ('is.59.01', 'is.59.03') and clean_cell_text(cells[column]) in {"不适用", "不适用。"}:
+            if item_id in ('is.EPS.01', 'is.EPS.03') and clean_cell_text(cells[column]) in {"不适用", "不适用。"}:
                 amount = None
             else:
                 raise

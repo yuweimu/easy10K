@@ -77,17 +77,17 @@ class StatementItemResolver:
         # aliases. Infer the presentation from independently identified captions.
         alternatives = (
             ('is.TotalRevenue.11', 'is.44'), ('is.TotalRevenue.11.01', 'is.44.01'), ('is.TotalRevenue.15', 'is.47'), ('is.TotalRevenue.17', 'is.45'),
-            ('is.TotalRevenue.21', 'is.50'), ('is.42.29', 'is.48'), ('is.TotalRevenue.07.04', 'is.42.05'), ('is.TotalRevenue.03.03', 'is.42.03'),
+            ('is.TotalRevenue.21', 'is.50'), ('is.TotalCosts.29', 'is.48'), ('is.TotalRevenue.07.04', 'is.TotalCosts.05'), ('is.TotalRevenue.03.03', 'is.TotalCosts.03'),
         )
         ids = {candidate.item_id for candidate in candidates}
         for banking, general in alternatives:
             if {banking, general} <= ids and self.presentation is not None:
                 wanted = banking if self.presentation == "banking" else general
                 return [candidate for candidate in candidates if candidate.item_id == wanted]
-        if {'is.42.27', 'is.49'} <= ids and self.presentation is not None:
-            wanted = 'is.42.27' if self.in_operating_costs or self.presentation == "banking" else 'is.49'
+        if {'is.TotalCosts.27', 'is.49'} <= ids and self.presentation is not None:
+            wanted = 'is.TotalCosts.27' if self.in_operating_costs or self.presentation == "banking" else 'is.49'
             return [candidate for candidate in candidates if candidate.item_id == wanted]
-        if {'is.TotalRevenue.03', 'is.TotalRevenue.03.01', 'is.42.25.03'} <= ids and self.presentation is not None:
+        if {'is.TotalRevenue.03', 'is.TotalRevenue.03.01', 'is.TotalCosts.25.03'} <= ids and self.presentation is not None:
             return [candidate for candidate in candidates if candidate.item_id == 'is.TotalRevenue.03']
         return candidates
 
@@ -172,26 +172,26 @@ class StatementItemResolver:
             source_override = normalized_label_name in SOURCE_INCOME_ROWS.get(self.pdf_hash, {})
             if (not source_override and item_id is not None
                     and normalized_label_name == "资产减值损失" and self.in_operating_costs):
-                item_id = 'is.42.27'
-            if normalized_label_name.lstrip("－-–—−") == "其他" and self.oci_group in ('is.57.01.01',
-                                                    'is.57.01.03'):
+                item_id = 'is.TotalCosts.27'
+            if normalized_label_name.lstrip("－-–—−") == "其他" and self.oci_group in ('is.OCI.01.01',
+                                                    'is.OCI.01.03'):
                 item_id = _dynamic_other_item(chart, self.oci_group)
             normalized_oci_heading = normalize_statement_label(normalized_label_name)
             if "不能重分类进损益的其他综合收益" in normalized_oci_heading:
                 # Some OCR/manual tables join an OCI subsection heading to
                 # the first detail row; retain that subsection for following
                 # context-sensitive disclosures such as shadow accounting.
-                self.oci_group = 'is.57.01.01'
+                self.oci_group = 'is.OCI.01.01'
             elif "将重分类进损益的其他综合收益" in normalized_oci_heading:
-                self.oci_group = 'is.57.01.03'
-            elif item_id in ('is.57.01.01',
-                             'is.57.01.03'):
+                self.oci_group = 'is.OCI.01.03'
+            elif item_id in ('is.OCI.01.01',
+                             'is.OCI.01.03'):
                 self.oci_group = item_id
             elif (self.oci_group is not None and item_id is not None
                   and not is_item_descendant(item_id, self.oci_group)):
                 self.oci_group = None
             self.in_operating_costs = item_id is not None and (
-                item_id == 'is.42' or is_item_descendant(item_id, 'is.42')
+                item_id == 'is.TotalCosts' or is_item_descendant(item_id, 'is.TotalCosts')
             )
             self._update_income_section(item_id, normalized_label_name)
         elif item_id is not None:
@@ -244,18 +244,18 @@ class StatementItemResolver:
                 and 'cf.financing.02.03' in chart._items_by_id
                 and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
             item_id = 'cf.financing.02.03'
-        if item_id == 'is.58':
+        if item_id == 'is.TCI':
             self.in_comprehensive_income_section = True
         elif (self.in_comprehensive_income_section
               and label not in {"归属于母公司股东", "归属于少数股东"}
-              and item_id not in {'is.58.01',
-                                  'is.58.03'}):
+              and item_id not in {'is.TCI.01',
+                                  'is.TCI.03'}):
             self.in_comprehensive_income_section = False
         if self.in_comprehensive_income_section:
             if label == "归属于母公司股东":
-                item_id = 'is.58.01'
+                item_id = 'is.TCI.01'
             elif label == "归属于少数股东":
-                item_id = 'is.58.03'
+                item_id = 'is.TCI.03'
         if (self.statement_type == "cash_flow_statement"
                 and label == "子公司发行永续债收到的现金"):
             # This disclosure is included in 83.01.01 in some reports, rather

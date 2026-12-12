@@ -735,72 +735,72 @@ SOURCE_CASH_FLOW_ROWS = {
 # character "三" for opening parentheses in several income-statement captions.
 # Resolve only those exact source captions; the stored Markdown remains intact.
 SOURCE_INCOME_ROWS = {
-    "7c0752d4dc82f2a1e8de83e836fabfd3": {"母公司股东的综合收益": 'is.58.01'},
-    "0b3d644adb631dd54a6a451ffa229c1c": {"母公司股东的综合收益": 'is.58.01'},
-    "7c0752d4dc82f2a1e8de83e836fabfd3": {"母公司股东的综合收益": 'is.58.01'},
+    "7c0752d4dc82f2a1e8de83e836fabfd3": {"母公司股东的综合收益": 'is.TCI.01'},
+    "0b3d644adb631dd54a6a451ffa229c1c": {"母公司股东的综合收益": 'is.TCI.01'},
+    "7c0752d4dc82f2a1e8de83e836fabfd3": {"母公司股东的综合收益": 'is.TCI.01'},
     # Sinopec 2023 H1 uses the abbreviated parent comprehensive-income label.
     "64baee9cf803b80d202613931e3b7656": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Sinopec 2016 annual report abbreviates the parent comprehensive-income label.
     "7aaf8634253a41f636bde490915fbf13": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Sinopec 2017 H1 uses the abbreviated parent comprehensive-income label.
     "59399c4fbd4e02c4a468b814a8ab807f": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Guolian Securities 2024 annual report presents营业成本 as an aggregate
     # expense parent. Map it to the parent item so its separately disclosed
     # expense components are not double-counted in operating profit.
     "94aade2f4d6ec33419aaf9e934f72c82": {
-        "营业成本": 'is.42',
+        "营业成本": 'is.TotalCosts',
     },
     # Sinopec 2017 annual report uses the abbreviated parent comprehensive-income label.
     "13b23a5c80761069fd196c5debee81da": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Sinopec 2019 H1 uses the short parent comprehensive-income attribution label.
     "07070c91201103d7f55eac109da025ad": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Sinopec 2019 annual report uses the short parent comprehensive-income label.
     "a23f9bcd8b0de0cc10656152b9eca0ce": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Sinopec 2018 annual report uses a shortened parent comprehensive-income label.
     "e260c26fb81ef16d4d4de29886bfdf09": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Sinopec 2018 H1 uses the same shortened parent comprehensive-income label.
     "608a2af178df40756711ba3cd4a8770a": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Sinopec 2022 H1 abbreviates the parent comprehensive-income attribution.
     "8eadcde71aa4f8f7354d94a0316cf9f7": {
-        "母公司股东的净利润": 'is.56.02.01',
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的净利润": 'is.NetProfit.02.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # ICBC Q1 2023 prints minority and parent attribution rows beneath
     # separate net-profit and comprehensive-income headings.
     "15a9e5f0ec1085002db5cc0c251c9d70": {
-        "净利润归属于：母公司股东": 'is.56.02.01',
-        "净利润归属于：少数股东": 'is.56.02.03',
-        "本期综合收益总额归属于：母公司股东": 'is.58.01',
-        "本期综合收益总额归属于：少数股东": 'is.58.03',
+        "净利润归属于：母公司股东": 'is.NetProfit.02.01',
+        "净利润归属于：少数股东": 'is.NetProfit.02.03',
+        "本期综合收益总额归属于：母公司股东": 'is.TCI.01',
+        "本期综合收益总额归属于：少数股东": 'is.TCI.03',
     },
     # ICBC reports the residual OCI amounts in the corresponding "other"
     # subsections; preserve them as the existing OCI detail items.
     "d278b3a3cf31ad41f9e1e8e12e24c25c": {
-        "其他(不可重分类)": 'is.57.01.01.99',
-        "其他(可重分类)": 'is.57.01.03.99',
+        "其他(不可重分类)": 'is.OCI.01.01.99',
+        "其他(可重分类)": 'is.OCI.01.03.99',
     },
     "f6c8521d7431f387de79df7185f8720f": {
-        "其他(不可重分类)": 'is.57.01.01.99',
-        "其他(可重分类)": 'is.57.01.03.99',
+        "其他(不可重分类)": 'is.OCI.01.01.99',
+        "其他(可重分类)": 'is.OCI.01.03.99',
     },
     "3a572f178a1796103c316817dd5240d5": {
-        "本年综合收益总额归属于：少数股东": 'is.58.03',
+        "本年综合收益总额归属于：少数股东": 'is.TCI.03',
     },
     # CITIC Securities 2022 H1 shows the associate and joint-venture return
     # as a detail beneath total investment income. Retain it as the chart's
@@ -811,41 +811,41 @@ SOURCE_INCOME_ROWS = {
     # Sinopec's 2020 annual report lists comprehensive-income ownership rows
     # beneath a separate "归属于：" heading.
     "d327f2a3123012ff905c38a9858e8b46": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Sinopec 2020 H1 captions use loss/profit wording variants for standard
     # income-statement items; map these exact source labels to existing items.
     "a9c5681027c8013b66700cc552647ee4": {
         "所得税(利得)/费用": 'is.55',
-        "净(亏损)/利润": 'is.56',
-        "持续经营净(亏损)/利润": 'is.56.01.01',
-        "母公司股东的净(亏损)/利润": 'is.56.02.01',
-        "综合(损失)/收益总额": 'is.58',
-        "母公司股东的综合收益": 'is.58.01',
+        "净(亏损)/利润": 'is.NetProfit',
+        "持续经营净(亏损)/利润": 'is.NetProfit.01.01',
+        "母公司股东的净(亏损)/利润": 'is.NetProfit.02.01',
+        "综合(损失)/收益总额": 'is.TCI',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # Sinopec 2022 annual report prints ownership-level comprehensive income
     # under shorter labels than the chart; retain the reported amounts under
     # the corresponding comprehensive-income items.
     "8fb1af89a92c5f13afcdd7c22b8df915": {
-        "母公司股东的综合收益": 'is.58.01',
-        "少数股东的综合收益": 'is.58.03',
+        "母公司股东的综合收益": 'is.TCI.01',
+        "少数股东的综合收益": 'is.TCI.03',
     },
     # Sinopec 2025 H1 prints the comprehensive-income ownership rows below a
     # separate "归属于：" heading, so the owner captions stand alone.
     "bc91aadb28cdd5aca635e7590ff4ee12": {
-        "母公司股东的综合收益": 'is.58.01',
-        "少数股东的综合收益": 'is.58.03',
+        "母公司股东的综合收益": 'is.TCI.01',
+        "少数股东的综合收益": 'is.TCI.03',
     },
     # Sinopec 2024 annual report shortens the parent-attributable comprehensive
     # income caption; it is the existing parent comprehensive-income item.
     "8fa12aa6f7a32f680ce65b89bd637df4": {
-        "母公司股东的综合收益": 'is.58.01',
+        "母公司股东的综合收益": 'is.TCI.01',
     },
     # CRRC 2025 H1 prefixes the two OCI subsection labels with plain Arabic
     # numerals; map those section totals to their existing chart items.
     "f3d20a8151e3e8861ad15c7a2676cd77": {
-        "1不能重分类进损益的其他综合收益": 'is.57.01.01',
-        "2将重分类进损益的其他综合收益": 'is.57.01.03',
+        "1不能重分类进损益的其他综合收益": 'is.OCI.01.01',
+        "2将重分类进损益的其他综合收益": 'is.OCI.01.03',
     },
     # CITIC Securities 2018 Q3 discloses brokerage, investment-banking, and
     # asset-management net fee income with shorter captions than the chart.
@@ -858,30 +858,30 @@ SOURCE_INCOME_ROWS = {
     # convention and a variant of the equity-method OCI caption. Resolve both
     # to their existing income-statement items without changing source labels.
     "4b07102583eeac174515e0c0d0dc8869": {
-        "资产减值损失(转回以“－”号填列)": 'is.42.27',
-        "权益法下在被投资单位以后将重分类进损益的其他综合收益中享受的份额": 'is.57.01.03.01',
+        "资产减值损失(转回以“－”号填列)": 'is.TotalCosts.27',
+        "权益法下在被投资单位以后将重分类进损益的其他综合收益中享受的份额": 'is.OCI.01.03.01',
     },
     # China Shenhua 2017 annual report uses the older combined "(损失)收益"
     # captions for OCI attribution and its reclassifiable subsection. Map the
     # source's four OCI rows to their existing chart items without altering
     # the separately reported amounts or ownership split.
     "2fb7e4bcb792a67062e306dfd482786f": {
-        "权益法下在被投资单位以后将重分类进损益的其他综合(损失)收益中享有的份额": 'is.57.01.03.01',
-        "归属于少数股东的其他综合(损失)收益的税后净额": 'is.57.03',
-        "归属于母公司所有者的其他综合(损失)收益的税后净额": 'is.57.01',
-        "以后将重分类进损益的其他综合(损失)收益": 'is.57.01.03',
+        "权益法下在被投资单位以后将重分类进损益的其他综合(损失)收益中享有的份额": 'is.OCI.01.03.01',
+        "归属于少数股东的其他综合(损失)收益的税后净额": 'is.OCI.03',
+        "归属于母公司所有者的其他综合(损失)收益的税后净额": 'is.OCI.01',
+        "以后将重分类进损益的其他综合(损失)收益": 'is.OCI.01.03',
     },
     # China Shenhua 2016 annual report labels the non-reclassifiable OCI
     # subtotal as a loss heading; retain the amounts and map the subsection to
     # its non-reclassifiable OCI group.
     "99b5234b88948d9eaef13a368cdbf6df": {
-        "以后不能重分类进损益的其他综合损失": 'is.57.01.01',
+        "以后不能重分类进损益的其他综合损失": 'is.OCI.01.01',
     },
     # SF Holding 2019 annual report uses full-width slash captions that do not
     # match the standard chart labels after normalization. Preserve each source
     # caption and map it only for this report.
     "f90f3f9b172350d0806aab2c8d6e1150": {
-        "财务(费用)/收入": 'is.42.25',
+        "财务(费用)/收入": 'is.TotalCosts.25',
         "公允价值变动收益/": 'is.47',
         "营业利润/": 'is.51',
     },
@@ -894,19 +894,19 @@ SOURCE_INCOME_ROWS = {
     # China Life 2024 insurer OCI rows map to the specific reclassifiable
     # debt-investment components; keep their original source labels in exports.
     "a46ca96e6e0d9da29bb63307a1d502bc": {
-        "减：前期计入其他综合收益当期转入损益的净额": 'is.57.01.03.05',
-        "前期计入其他综合收益当期转入损益的净额": 'is.57.01.03.05',
-        "其他债权投资信用损失准备": 'is.57.01.03.07',
+        "减：前期计入其他综合收益当期转入损益的净额": 'is.OCI.01.03.05',
+        "前期计入其他综合收益当期转入损益的净额": 'is.OCI.01.03.05',
+        "其他债权投资信用损失准备": 'is.OCI.01.03.07',
     },
     "de6c601a996aa46079fb9deb8596c572": {
-        "减：前期计入其他综合收益当期转入损益的净额": 'is.57.01.03.05',
-        "前期计入其他综合收益当期转入损益的净额": 'is.57.01.03.05',
-        "其他债权投资信用损失准备": 'is.57.01.03.07',
+        "减：前期计入其他综合收益当期转入损益的净额": 'is.OCI.01.03.05',
+        "前期计入其他综合收益当期转入损益的净额": 'is.OCI.01.03.05',
+        "其他债权投资信用损失准备": 'is.OCI.01.03.07',
     },
     "bc1f07a260e88050a555931b2f3bd621": {
-        "减：前期计入其他综合收益当期转入损益的净额": 'is.57.01.03.05',
-        "前期计入其他综合收益当期转入损益的净额": 'is.57.01.03.05',
-        "其他债权投资信用损失准备": 'is.57.01.03.07',
+        "减：前期计入其他综合收益当期转入损益的净额": 'is.OCI.01.03.05',
+        "前期计入其他综合收益当期转入损益的净额": 'is.OCI.01.03.05',
+        "其他债权投资信用损失准备": 'is.OCI.01.03.07',
     },
     "9431cab1e1cc5c35c4a36fd6fff2200f": {"所得税费用": 'is.55'},
     "af7af8d2a0d8daca4d94492ab5b0e348": {"所得税": 'is.55'},
@@ -939,35 +939,35 @@ SOURCE_INCOME_ROWS = {
     "4283272c9f516dc260f967cf9f12efcd": {
         "所得税": 'is.55',
         "以摊余成本计量的金融资产终止确认产生的(损失)/收益": 'is.TotalRevenue.11.03',
-        "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 'is.57.01.03.03',
-        "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": 'is.57.01.03.07',
+        "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 'is.OCI.01.03.03',
+        "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": 'is.OCI.01.03.07',
     },
     "81eb477336b6d18972c3ebd6be09758e": {
         "所得税": 'is.55',
         "以摊余成本计量的金融资产终止确认产生的损失": 'is.TotalRevenue.11.03',
-        "债务工具公允价值变动": 'is.57.01.03.03',
-        "债务工具信用损失准备": 'is.57.01.03.07',
-        "影子会计调整(将重分类进损益)": 'is.57.01.03.25',
-        "影子会计调整(不能重分类进损益)": 'is.57.01.01.11',
+        "债务工具公允价值变动": 'is.OCI.01.03.03',
+        "债务工具信用损失准备": 'is.OCI.01.03.07',
+        "影子会计调整(将重分类进损益)": 'is.OCI.01.03.25',
+        "影子会计调整(不能重分类进损益)": 'is.OCI.01.01.11',
     },
     "ae396d3d1197c7e4d72c89c49921e36a": {
         "所得税": 'is.55',
-        "债务工具公允价值变动": 'is.57.01.03.03',
-        "债务工具信用减值准备": 'is.57.01.03.07',
-        "其他综合收益中享有的份额": 'is.57.01.03.01',
-        "权益工具公允价值变动": 'is.57.01.01.05',
-        "以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动": 'is.57.01.01.05',
-        "影子会计调整(将重分类进损益)": 'is.57.01.03.25',
-        "影子会计调整(不能重分类进损益)": 'is.57.01.01.11',
+        "债务工具公允价值变动": 'is.OCI.01.03.03',
+        "债务工具信用减值准备": 'is.OCI.01.03.07',
+        "其他综合收益中享有的份额": 'is.OCI.01.03.01',
+        "权益工具公允价值变动": 'is.OCI.01.01.05',
+        "以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动": 'is.OCI.01.01.05',
+        "影子会计调整(将重分类进损益)": 'is.OCI.01.03.25',
+        "影子会计调整(不能重分类进损益)": 'is.OCI.01.01.11',
     },
     "5e35e38302b85f17ca3a9db0277ec564": {
         "所得税": 'is.55',
-        "权益法下在被投资单位以后将重分类进损益的其他综合收益中享有的份额": 'is.57.01.03.01',
-        "以公允价值计量且其变动计入其他综合收益的债务工具的公允价值变动": 'is.57.01.03.03',
-        "可供出售金融资产变动": 'is.57.01.03.23',
-        "影子会计调整(将重分类进损益)": 'is.57.01.03.25',
-        "以公允价值计量且其变动计入其他综合收益的权益工具的公允价值变动": 'is.57.01.01.05',
-        "影子会计调整(不能重分类进损益)": 'is.57.01.01.11',
+        "权益法下在被投资单位以后将重分类进损益的其他综合收益中享有的份额": 'is.OCI.01.03.01',
+        "以公允价值计量且其变动计入其他综合收益的债务工具的公允价值变动": 'is.OCI.01.03.03',
+        "可供出售金融资产变动": 'is.OCI.01.03.23',
+        "影子会计调整(将重分类进损益)": 'is.OCI.01.03.25',
+        "以公允价值计量且其变动计入其他综合收益的权益工具的公允价值变动": 'is.OCI.01.01.05',
+        "影子会计调整(不能重分类进损益)": 'is.OCI.01.01.11',
     },
     "38c6f0bc56cd5f9193a4e3aee43c109e": {
         "所得税": 'is.55',
@@ -975,8 +975,8 @@ SOURCE_INCOME_ROWS = {
     "c68f6bb2df03fe97f755140de007d56a": {
         "所得税": 'is.55',
         "收益/": 'is.TotalRevenue.11.03',
-        "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 'is.57.01.03.03',
-        "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": 'is.57.01.03.07',
+        "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 'is.OCI.01.03.03',
+        "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": 'is.OCI.01.03.07',
     },
     "5ee42414804ed0fc723d71b8d7794678": {
         "所得税": 'is.55',
@@ -984,10 +984,10 @@ SOURCE_INCOME_ROWS = {
     # Ping An 2016 reports income tax separately and presents the shadow-
     # accounting adjustment within reclassifiable OCI.
     "c2cec08565f4f592e650949a71dd9f0c": {
-        "退保金": 'is.42.07',
+        "退保金": 'is.TotalCosts.07',
         "所得税": 'is.55',
-        "可供出售金融资产变动": 'is.57.01.03.03',
-        "影子会计调整": 'is.57.01.03.25',
+        "可供出售金融资产变动": 'is.OCI.01.03.03',
+        "影子会计调整": 'is.OCI.01.03.25',
     },
     # Ping An 2018 has loss-side revenue captions and OCI rows whose
     # source hierarchy identifies the appropriate chart item.
@@ -996,30 +996,30 @@ SOURCE_INCOME_ROWS = {
         "资产处置损失": 'is.TotalRevenue.21',
         "所得税": 'is.55',
         "2018年度三、营业利润": 'is.51',
-        "其他债权投资公允价值变动": 'is.57.01.03.03',
-        "可供出售金融资产变动": 'is.57.01.03.23',
-        "影子会计调整(将重分类进损益)": 'is.57.01.03.25',
-        "影子会计调整(不能重分类进损益)": 'is.57.01.01.11',
-        "其他权益工具投资公允价值变动": 'is.57.01.01.05',
+        "其他债权投资公允价值变动": 'is.OCI.01.03.03',
+        "可供出售金融资产变动": 'is.OCI.01.03.23',
+        "影子会计调整(将重分类进损益)": 'is.OCI.01.03.25',
+        "影子会计调整(不能重分类进损益)": 'is.OCI.01.01.11',
+        "其他权益工具投资公允价值变动": 'is.OCI.01.01.05',
     },
     # Ping An's 2020 statement has explicit insurance and OCI captions which
     # need exact source-specific chart assignments.
     "0d01e862ae857acbc9cbb38217e9f07e": {
-        "退保金": 'is.42.07',
+        "退保金": 'is.TotalCosts.07',
         "所得税": 'is.55',
-        "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 'is.57.01.03.03',
-        "影子会计调整(将重分类进损益)": 'is.57.01.03.25',
-        "其他": 'is.57.01.03.99',
-        "影子会计调整(不能重分类进损益)": 'is.57.01.01.11',
-        "其他权益工具投资公允价值变动": 'is.57.01.01.05',
+        "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": 'is.OCI.01.03.03',
+        "影子会计调整(将重分类进损益)": 'is.OCI.01.03.25',
+        "其他": 'is.OCI.01.03.99',
+        "影子会计调整(不能重分类进损益)": 'is.OCI.01.01.11',
+        "其他权益工具投资公允价值变动": 'is.OCI.01.01.05',
     },
     # Ping An 2021 labels shadow-accounting OCI adjustments under the
     # reclassifiable/non-reclassifiable headings. Treat each as the
     # corresponding insurance-contract finance-change category within that OCI subsection.
     "4397eefe6134bc688c3dc4eda6580d57": {
         "营业收入合计": 'is.TotalRevenue',
-        "影子会计调整(将重分类进损益)": 'is.57.01.03.25',
-        "影子会计调整(不能重分类进损益)": 'is.57.01.01.11',
+        "影子会计调整(将重分类进损益)": 'is.OCI.01.03.25',
+        "影子会计调整(不能重分类进损益)": 'is.OCI.01.01.11',
     },
     # This securities company's statement reports gross revenue and expense
     # subtotals, while the line captions "营业收入" / "营业成本" are broader
@@ -1035,12 +1035,12 @@ SOURCE_INCOME_ROWS = {
         "汇兑收益": 'is.TotalRevenue.17',
         "其他业务收入": 'is.TotalRevenue.19',
         "资产处置收益": 'is.TotalRevenue.21',
-        "营业成本": 'is.42',
-        "税金及附加": 'is.42.17',
-        "业务及管理费": 'is.42.18',
-        "其他业务成本": 'is.42.01',
+        "营业成本": 'is.TotalCosts',
+        "税金及附加": 'is.TotalCosts.17',
+        "业务及管理费": 'is.TotalCosts.18',
+        "其他业务成本": 'is.TotalCosts.01',
         "营业利润": 'is.51',
-        "信用减值损失(收益以“-”号填列)": 'is.42.29',
+        "信用减值损失(收益以“-”号填列)": 'is.TotalCosts.29',
     },
     "cb1db7f59a57e3f6390f137cd2a4701c": {
         "投资收益三损失以“－”号填列": 'is.44',
@@ -1052,13 +1052,13 @@ SOURCE_INCOME_ROWS = {
         "资产处置收益三损失以“-”号填列": 'is.50',
         "营业利润三亏损以“－”号填列": 'is.51',
         "利润总额三亏损总额以“－”号填列": 'is.54',
-        "净利润三净亏损以“－”号填列": 'is.56',
-        "持续经营净利润三净亏损以“－”号填列": 'is.56.01.01',
-        "终止经营净利润三净亏损以“－”号填列": 'is.56.01.03',
-        "三一不能重分类进损益的其他综合收益": 'is.57.01.01',
-        "三二将重分类进损益的其他综合收益": 'is.57.01.03',
-        "三一基本每股收益": 'is.59.01',
-        "三二稀释每股收益": 'is.59.03',
+        "净利润三净亏损以“－”号填列": 'is.NetProfit',
+        "持续经营净利润三净亏损以“－”号填列": 'is.NetProfit.01.01',
+        "终止经营净利润三净亏损以“－”号填列": 'is.NetProfit.01.03',
+        "三一不能重分类进损益的其他综合收益": 'is.OCI.01.01',
+        "三二将重分类进损益的其他综合收益": 'is.OCI.01.03',
+        "三一基本每股收益": 'is.EPS.01',
+        "三二稀释每股收益": 'is.EPS.03',
     },
 }
 SOURCE_INCOME_SIGNS = {

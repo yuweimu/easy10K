@@ -102,7 +102,7 @@ class LineItemChart:
 
     def get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
         """Return every exact normalized-caption match in this chart's statement family."""
-        ranges = {"balance_sheet": None, "income_statement": ('is.42', 'is.59'),
+        ranges = {"balance_sheet": None, "income_statement": None,
                   "cash_flow_statement": None}
         if statement not in ranges:
             return ()
@@ -122,7 +122,7 @@ class LineItemChart:
                             "cf.84", "cf.85", "cf.86", "cf.87",
                         }
                     else:
-                        in_family = family == "is.TotalRevenue" or start <= family <= end
+                        in_family = self._is_income_family(family)
                     if in_family and item_id not in candidates:
                         candidates.append(item_id)
             self._candidate_indexes[statement] = index
@@ -154,6 +154,13 @@ class LineItemChart:
         return next((item for alias, item in self.items.items()
                      if item.item_id == "0" and clean_cell_text(alias) == normalized_name), None)
 
+    @staticmethod
+    def _is_income_family(family: str) -> bool:
+        if family in {"is.TotalRevenue", "is.TotalCosts", "is.NetProfit", "is.OCI", "is.TCI", "is.EPS"}:
+            return True
+        root = family.removeprefix("is.")
+        return root.isdigit() and ("43" <= root <= "55" or root == "60")
+
     def __getitem__(self, name: str) -> LineItem:
         item = self.get(name)
         if item is None:
@@ -175,7 +182,7 @@ class LineItemChart:
             start = end = ""
         elif statement == "income_statement" or "利润表" in statement:
             statement = "income_statement"
-            start, end = "is.42", item_id_family('is.59')
+            start, end = "is.TotalCosts", item_id_family('is.EPS')
         elif statement == "cash_flow_statement" or "现金流量表" in statement:
             statement = "cash_flow_statement"
             start = item_id_family('cf.operating')
@@ -188,7 +195,7 @@ class LineItemChart:
             if statement == "balance_sheet":
                 return family in {"bs.Asset", "bs.Liability", "bs.Equity"}
             if statement == "income_statement":
-                return family == "is.TotalRevenue" or "is.42" <= family <= "is.59"
+                return self._is_income_family(family)
             return family in {
                 "cf.operating", "cf.investing", "cf.financing",
                 "cf.84", "cf.85", "cf.86", "cf.87",

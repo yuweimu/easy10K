@@ -210,6 +210,17 @@ BEGIN
             END
             WHERE item_id ~ '^cf\.8[1-3](\.|$)'
         $migration$, item_table);
+        EXECUTE format($migration$
+            UPDATE %I
+            SET item_id = CASE
+                WHEN item_id ~ '^is\.42(\.|$)' THEN 'is.TotalCosts' || substr(item_id, 6)
+                WHEN item_id ~ '^is\.56(\.|$)' THEN 'is.NetProfit' || substr(item_id, 6)
+                WHEN item_id ~ '^is\.57(\.|$)' THEN 'is.OCI' || substr(item_id, 6)
+                WHEN item_id ~ '^is\.58(\.|$)' THEN 'is.TCI' || substr(item_id, 6)
+                WHEN item_id ~ '^is\.59(\.|$)' THEN 'is.EPS' || substr(item_id, 6)
+            END
+            WHERE item_id ~ '^is\.(42|56|57|58|59)(\.|$)'
+        $migration$, item_table);
     END LOOP;
 END $$;
 

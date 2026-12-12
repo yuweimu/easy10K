@@ -30,7 +30,7 @@ class LineItemStorageTests(unittest.TestCase):
 
     def test_statement_reads_preserve_units_and_use_parameters_without_writes(self):
         for statement in ("income_statement", "cash_flow_statement"):
-            self.cursor.fetchall.return_value = [(date(2025, 12, 31), 'is.59.01', Decimal("0.1256"), "created", "元/股")]
+            self.cursor.fetchall.return_value = [(date(2025, 12, 31), 'is.EPS.01', Decimal("0.1256"), "created", "元/股")]
             with LineItemStorage("postgresql://test") as storage:
                 result = storage.get_statement_items(statement, "300750")
             query, parameters = self.cursor.execute.call_args.args
@@ -100,7 +100,7 @@ class LineItemStorageTests(unittest.TestCase):
                     storage._report_digestion_ready = True
                     self.cursor.fetchone.return_value = (queued,)
                     row = {"pdf_hash": "hash", "stock_code": "600519", "reporting_date": "2025-12-31", "pdf_creation_date": "created"}
-                    report = {"passed": passed, "issues": [], "items": [{"item_id": 'is.59.01', "amount": "0.1256", "amount_unit": "元/股"}]}
+                    report = {"passed": passed, "issues": [], "items": [{"item_id": 'is.EPS.01', "amount": "0.1256", "amount_unit": "元/股"}]}
                     storage.store_statement_digestion(statement, row, report)
                     self.assertIn("FOR UPDATE", self.cursor.execute.call_args_list[0].args[0])
                     query, parameters = self.cursor.execute.call_args.args

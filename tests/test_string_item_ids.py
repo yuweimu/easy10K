@@ -16,12 +16,12 @@ class StringItemIdTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "chart.txt"
             path.write_text(
-                "is.42.00.01|保留前导零\nbs.Asset.01|流动资产\nbs.Asset.01.01|货币资金\n"
+                "is.TotalCosts.00.01|保留前导零\nbs.Asset.01|流动资产\nbs.Asset.01.01|货币资金\n"
                 "bs.Liability.01.01|短期借款\nbs.Equity.10.02.03|示例项目\n"
                 "is.TotalRevenue.01|营业收入\n"
             )
             chart = LineItemChart(path)
-            self.assertEqual(chart.get_item_id("保留前导零"), "is.42.00.01")
+            self.assertEqual(chart.get_item_id("保留前导零"), "is.TotalCosts.00.01")
             self.assertEqual(chart.get_item_id("流动资产"), "bs.Asset.01")
             self.assertEqual(chart.get_item_id("短期借款"), "bs.Liability.01.01")
             self.assertEqual(chart.get_item_id("示例项目"), "bs.Equity.10.02.03")

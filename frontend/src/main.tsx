@@ -94,7 +94,7 @@ type Language = "en" | "zh";
 // Legacy income statements classify asset impairment loss under operating
 // costs as item 4227. Keep that storage identity for digestion, but render it
 // under the established item 49 in the dashboard.
-const DISPLAY_ITEM_ID_ALIASES: Record<string, string> = { "is.42.27": "is.49" };
+const DISPLAY_ITEM_ID_ALIASES: Record<string, string> = { "is.TotalCosts.27": "is.49" };
 const HIDDEN_DISPLAY_ITEM_IDS = new Set(["is.52.01", "is.53.01", "bs.Asset.01.08", "bs.Asset.01.10", "bs.Liability.01.08"]);
 
 function parentItemId(itemId: string): string | null {
@@ -108,10 +108,14 @@ function compareItemIds(left: string, right: string): number {
     const [statement, root, ...hierarchy] = itemId.split(".");
     const statementOrder: Record<string, number> = { bs: 10, is: 20, cf: 30 };
     const rootOrder: Record<string, number> = {
-      Asset: 11, Liability: 21, Equity: 31, TotalRevenue: 41,
-      operating: 81, investing: 82, financing: 83,
+      Asset: 1, Liability: 2, Equity: 3,
+      TotalRevenue: 1, TotalCosts: 2, NetProfit: 16, OCI: 17, TCI: 18, EPS: 19,
+      operating: 1, investing: 2, financing: 3,
     };
-    return [statementOrder[statement] ?? 99, rootOrder[root] ?? Number(root), ...hierarchy.map(Number)];
+    const numericRoot = Number(root);
+    const rootRank = rootOrder[root] ?? (numericRoot >= 43 && numericRoot <= 55
+      ? numericRoot - 40 : numericRoot === 60 ? 20 : numericRoot);
+    return [statementOrder[statement] ?? 99, rootRank, ...hierarchy.map(Number)];
   };
   const leftSegments = toSegments(left);
   const rightSegments = toSegments(right);
@@ -420,7 +424,7 @@ function App() {
     return recentSearches.filter((value) => !query || value.includes(query));
   }, [recentSearches, stockCode]);
   const [collapsedItemIds, setCollapsedItemIds] = useState<Set<string>>(
-    () => new Set(activeTab === "Balance Sheet" ? ["bs.Asset.01.28", "bs.Asset.02", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.56"] : []),
+    () => new Set(activeTab === "Balance Sheet" ? ["bs.Asset.01.28", "bs.Asset.02", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.NetProfit"] : []),
   );
   const allReportingDates = useMemo(
     () => Array.from(new Set(report.map((item) => item.reporting_date))).sort().reverse(),
@@ -551,7 +555,7 @@ function App() {
 
     setLoading(true);
     setReport([]);
-    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? ["bs.Asset.01.28", "bs.Asset.02", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.56"] : []));
+    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? ["bs.Asset.01.28", "bs.Asset.02", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.NetProfit"] : []));
     setSourceSelection(null);
     setExpandedTrendId(null);
     setError(null);

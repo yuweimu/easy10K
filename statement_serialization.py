@@ -29,7 +29,7 @@ def serialize_statement_items(state, chart, statement, multiplier):
     balance_sheet = statement == "balance_sheet"
     return serialize_items(
         state.amounts, chart._items_by_id, state.original_names, multiplier,
-        per_share_ids={'is.59.01', 'is.59.03'} if statement == "income_statement" else (),
-        excluded_ids=() if balance_sheet else {'is.56.01', 'is.56.02', 'is.59'},
+        per_share_ids={'is.EPS.01', 'is.EPS.03'} if statement == "income_statement" else (),
+        excluded_ids=() if balance_sheet else {'is.NetProfit.01', 'is.NetProfit.02', 'is.EPS'},
         include_amount_unit=not balance_sheet, zero_multiplier_is_missing=not balance_sheet,
     )

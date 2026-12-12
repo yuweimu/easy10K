@@ -33,13 +33,13 @@ class Period:
 
 def gross_profit(p):
     """Return revenue less cost, respecting whether the source negates costs."""
-    revenue, cost = p('is.TotalRevenue.01'), p('is.42.01')
+    revenue, cost = p('is.TotalRevenue.01'), p('is.TotalCosts.01')
     return (revenue + cost if cost < 0 else revenue - cost), revenue
 
 
 _EQUATION_ITEMS = {
     'is.51': ("营业利润", "Operating profit"),
-    'is.56': ("净利润", "Net profit"),
+    'is.NetProfit': ("净利润", "Net profit"),
     'cf.operating': ("经营活动产生的现金流量净额", "Net cash from operating activities"),
     'bs.Asset.01': ("流动资产", "Current assets"),
     'bs.Asset.01.32': ("存货", "Inventories"),
@@ -48,26 +48,26 @@ _EQUATION_ITEMS = {
     'bs.Liability': ("负债总额", "Total liabilities"),
     'bs.Equity': ("所有者权益", "Total equity"),
     'is.TotalRevenue.01': ("营业收入", "Revenue"),
-    'is.42.01': ("营业成本", "Cost of revenue"),
+    'is.TotalCosts.01': ("营业成本", "Cost of revenue"),
     'cf.investing.02.01': ("购建长期资产支付的现金", "Cash paid for long-term assets"),
     'bs.Equity.10': ("归属于母公司股东权益", "bs.Equity attributable to owners"),
     'bs.Asset': ("资产总额", "Total assets"),
-    'is.56.02.01': ("归属于母公司股东的净利润", "Profit attributable to owners"),
+    'is.NetProfit.02.01': ("归属于母公司股东的净利润", "Profit attributable to owners"),
     'is.54': ("利润总额", "Profit before tax"),
 }
 
 
 _SIMPLE_EQUATION_ITEMS = {
     "Operating margin": ('is.51', 'is.TotalRevenue.01'),
-    "Net margin": ('is.56', 'is.TotalRevenue.01'),
-    "Return on equity": ('is.56.02.01', ("average", 'bs.Equity.10')),
-    "Return on assets": ('is.56', ("average", 'bs.Asset')),
+    "Net margin": ('is.NetProfit', 'is.TotalRevenue.01'),
+    "Return on equity": ('is.NetProfit.02.01', ("average", 'bs.Equity.10')),
+    "Return on assets": ('is.NetProfit', ("average", 'bs.Asset')),
     "Current ratio": ('bs.Asset.01', 'bs.Liability.01'),
     "Liabilities to assets": ('bs.Liability', 'bs.Asset'),
     "Liabilities to equity": ('bs.Liability', 'bs.Equity'),
     "bs.Asset turnover": ('is.TotalRevenue.01', ("average", 'bs.Asset')),
     "Receivable days": (("average", 'bs.Asset.01.13'), 'is.TotalRevenue.01'),
-    "Cash conversion of profit": ('cf.operating', 'is.56'),
+    "Cash conversion of profit": ('cf.operating', 'is.NetProfit'),
 }
 
 
@@ -91,9 +91,9 @@ def _ratio_equation(metric, p, numerator, denominator, result, amount_scale, amo
     name = metric.name[lang]
     shown_result = f"{result:,.2f}{metric.unit}"
     if metric.name[1] == "Gross margin":
-        revenue, cost = p('is.TotalRevenue.01'), abs(p('is.42.01'))
+        revenue, cost = p('is.TotalRevenue.01'), abs(p('is.TotalCosts.01'))
         left = _equation_item(p, 'is.TotalRevenue.01', amount_scale, amount_unit, lang)
-        cost_label = _EQUATION_ITEMS['is.42.01'][lang]
+        cost_label = _EQUATION_ITEMS['is.TotalCosts.01'][lang]
         cost_term = f"{cost_label}{_equation_value(cost, amount_scale, amount_unit, lang)}"
         if lang == 0:
             expression = f"（{left} − {cost_term}）÷ {left} × 100%"
@@ -106,8 +106,8 @@ def _ratio_equation(metric, p, numerator, denominator, result, amount_scale, amo
         expression = f"（{current} − {inventory}）÷ {liabilities}" if lang == 0 else f"({current} − {inventory}) ÷ {liabilities}"
     elif metric.name[1] == "Inventory days":
         average_inventory = _equation_item(p, ("average", 'bs.Asset.01.32'), amount_scale, amount_unit, lang)
-        cost = _equation_value(abs(p('is.42.01')), amount_scale, amount_unit, lang)
-        cost_label = _EQUATION_ITEMS['is.42.01'][lang]
+        cost = _equation_value(abs(p('is.TotalCosts.01')), amount_scale, amount_unit, lang)
+        cost_label = _EQUATION_ITEMS['is.TotalCosts.01'][lang]
         expression = f"{average_inventory} × 365 ÷ {cost_label}{cost}" if lang == 0 else f"{average_inventory} × 365 ÷ {cost_label} {cost}"
     elif metric.name[1] == "Free cash flow margin":
         operating_cash = _equation_item(p, 'cf.operating', amount_scale, amount_unit, lang)
@@ -120,7 +120,7 @@ def _ratio_equation(metric, p, numerator, denominator, result, amount_scale, amo
         expression = (f"（{operating_cash} {payment_expression}）÷ {revenue} × 100%"
                       if lang == 0 else f"({operating_cash} {payment_expression}) ÷ {revenue} × 100%")
     elif metric.name[1].endswith(" growth"):
-        item_id = {"Revenue growth": 'is.TotalRevenue.01', "Operating profit growth": 'is.51', "Net profit growth": 'is.56'}[metric.name[1]]
+        item_id = {"Revenue growth": 'is.TotalRevenue.01', "Operating profit growth": 'is.51', "Net profit growth": 'is.NetProfit'}[metric.name[1]]
         current = _equation_item(p, item_id, amount_scale, amount_unit, lang)
         prior = _equation_value(p.values[p.prior, item_id], amount_scale, amount_unit, lang)
         label = _EQUATION_ITEMS[item_id][lang]
@@ -142,9 +142,9 @@ GROUPS = (
     (("盈利能力", "Profitability"), (
         Metric(("毛利率", "Gross margin"), ("（营业收入 − 营业成本）÷ 营业收入；营业成本为负数时相加", "(Revenue − cost of revenue) ÷ revenue; add cost when reported as negative"), "%", gross_profit),
         Metric(("营业利润率", "Operating margin"), ("营业利润 ÷ 营业收入", "Operating profit ÷ revenue"), "%", lambda p: (p('is.51'), p('is.TotalRevenue.01'))),
-        Metric(("净利率", "Net margin"), ("净利润 ÷ 营业收入", "Net profit ÷ revenue"), "%", lambda p: (p('is.56'), p('is.TotalRevenue.01'))),
-        Metric(("净资产收益率", "Return on equity"), ("归母净利润 ÷ 平均归母权益", "Profit attributable to owners ÷ average equity attributable to owners"), "%", lambda p: (p('is.56.02.01'), p.average('bs.Equity.10')), True),
-        Metric(("总资产收益率", "Return on assets"), ("净利润 ÷ 平均总资产", "Net profit ÷ average total assets"), "%", lambda p: (p('is.56'), p.average('bs.Asset')), True),
+        Metric(("净利率", "Net margin"), ("净利润 ÷ 营业收入", "Net profit ÷ revenue"), "%", lambda p: (p('is.NetProfit'), p('is.TotalRevenue.01'))),
+        Metric(("净资产收益率", "Return on equity"), ("归母净利润 ÷ 平均归母权益", "Profit attributable to owners ÷ average equity attributable to owners"), "%", lambda p: (p('is.NetProfit.02.01'), p.average('bs.Equity.10')), True),
+        Metric(("总资产收益率", "Return on assets"), ("净利润 ÷ 平均总资产", "Net profit ÷ average total assets"), "%", lambda p: (p('is.NetProfit'), p.average('bs.Asset')), True),
     )),
     (("流动性", "Liquidity"), (
         Metric(("流动比率", "Current ratio"), ("流动资产 ÷ 流动负债", "Current assets ÷ current liabilities"), "×", lambda p: (p('bs.Asset.01'), p('bs.Liability.01'))),
@@ -156,16 +156,16 @@ GROUPS = (
     )),
     (("营运效率", "Efficiency"), (
         Metric(("总资产周转率", "bs.Asset turnover"), ("营业收入 ÷ 平均总资产", "Revenue ÷ average total assets"), "×", lambda p: (p('is.TotalRevenue.01'), p.average('bs.Asset')), True),
-        Metric(("存货周转天数", "Inventory days"), ("平均存货 × 365 ÷ 营业成本", "Average inventories × 365 ÷ cost of revenue"), "d", lambda p: (p.average('bs.Asset.01.32') * 365, p('is.42.01')), True),
+        Metric(("存货周转天数", "Inventory days"), ("平均存货 × 365 ÷ 营业成本", "Average inventories × 365 ÷ cost of revenue"), "d", lambda p: (p.average('bs.Asset.01.32') * 365, p('is.TotalCosts.01')), True),
         Metric(("应收账款周转天数", "Receivable days"), ("平均应收账款 × 365 ÷ 营业收入", "Average receivables × 365 ÷ revenue"), "d", lambda p: (p.average('bs.Asset.01.13') * 365, p('is.TotalRevenue.01')), True),
     )),
     (("现金流", "Cash flow"), (
-        Metric(("净利润现金比率", "Cash conversion of profit"), ("经营现金流量净额 ÷ 净利润", "Operating cash flow ÷ net profit"), "×", lambda p: (p('cf.operating'), p('is.56')), True),
+        Metric(("净利润现金比率", "Cash conversion of profit"), ("经营现金流量净额 ÷ 净利润", "Operating cash flow ÷ net profit"), "×", lambda p: (p('cf.operating'), p('is.NetProfit')), True),
         Metric(("自由现金流率", "Free cash flow margin"), ("（经营现金流量净额 − 购建长期资产支付的现金）÷ 营业收入", "(Operating cash flow − cash paid to acquire long-term assets) ÷ revenue"), "%", lambda p: (p('cf.operating') - p('cf.investing.02.01'), p('is.TotalRevenue.01')), True),
     )),
     (("增长", "Growth"), tuple(
         Metric((zh + "同比增长率", en + " growth"), ("（本年 − 上年）÷ 上年" + zh, "Annual change ÷ prior-year " + en.lower()), "%", lambda p, item=item: p.growth(item), True)
-        for item, zh, en in (('is.TotalRevenue.01', "营业收入", "Revenue"), ('is.51', "营业利润", "Operating profit"), ('is.56', "净利润", "Net profit"))
+        for item, zh, en in (('is.TotalRevenue.01', "营业收入", "Revenue"), ('is.51', "营业利润", "Operating profit"), ('is.NetProfit', "净利润", "Net profit"))
     )),
 )
 

@@ -783,7 +783,7 @@ class LineItemStorage:
             record["item_id"] = canonical_item_id(record["item_id"])
             record["amount_unit"] = (
                 "元/股" if statement == "income_statement"
-                and record["item_id"] in {'is.59.01', 'is.59.03'} else "元"
+                and record["item_id"] in {'is.EPS.01', 'is.EPS.03'} else "元"
             )
         return records
 

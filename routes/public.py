@@ -77,7 +77,7 @@ PUBLIC_AMOUNT_UNITS = {"元": 1, "千元": 1_000, "万元": 10_000, "百万元":
 HIDDEN_BALANCE_SHEET_ITEM_IDS = {'bs.Asset.01.08', 'bs.Asset.01.10', 'bs.Liability.01.08', 'bs.Liability.01.10'}
 CALCULATED_GROSS_PROFIT_ID = "is.60.00.00"
 OTHER_PROFIT_LOSS_GROUP_ID = "is.60.00.01"
-OTHER_PROFIT_LOSS_SOURCE_IDS = {f'is.{item_id}' for item_id in range(43, 51)} | {'is.42.27'}
+OTHER_PROFIT_LOSS_SOURCE_IDS = {f'is.{item_id}' for item_id in range(43, 51)} | {'is.TotalCosts.27'}
 
 # 2. Define the structure of the data we expect (Pydantic Model)
 class WordInput(BaseModel):
@@ -252,28 +252,28 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
                 if use_legacy and legacy_amount is not None and str(legacy_amount).strip() != "":
                     latest_items[(date, display_id)] = {**legacy_item, "item_id": display_id}
     if statement == "income_statement":
-        # Older extracted reports may use is.42.27 for the standalone asset
+        # Older extracted reports may use is.TotalCosts.27 for the standalone asset
         # impairment line now represented by is.49. Normalize only when the
         # same reporting period does not already contain item 49.
         for date in dates:
-            legacy_item = latest_items.pop((date, 'is.42.27'), None)
+            legacy_item = latest_items.pop((date, 'is.TotalCosts.27'), None)
             if legacy_item is not None and (date, 'is.49') not in latest_items:
                 legacy_item = {**legacy_item, "item_id": 'is.49'}
                 latest_items[(date, 'is.49')] = legacy_item
             elif legacy_item is not None:
-                latest_items[(date, 'is.42.27')] = legacy_item
+                latest_items[(date, 'is.TotalCosts.27')] = legacy_item
         # Keep the classification headings and earnings-per-share group
         # visible even when extraction omitted them; these rows are display-only.
         for date in dates:
-            for item_id in ('is.56.01', 'is.56.02', 'is.59'):
+            for item_id in ('is.NetProfit.01', 'is.NetProfit.02', 'is.EPS'):
                 latest_items[(date, item_id)] = {
                     "amount": None,
                     "item_id": item_id,
                     "reporting_date": date,
                 }
-            latest_items.setdefault((date, 'is.56.01.03'), {
+            latest_items.setdefault((date, 'is.NetProfit.01.03'), {
                 "amount": None,
-                "item_id": 'is.56.01.03',
+                "item_id": 'is.NetProfit.01.03',
                 "reporting_date": date,
             })
     calculated_item_labels: dict[str, str] = {}
@@ -281,7 +281,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         calculated_item_labels[CALCULATED_GROSS_PROFIT_ID] = "毛利润"
         for date in dates:
             revenue_item = latest_items.get((date, 'is.TotalRevenue.01'))
-            cost_item = latest_items.get((date, 'is.42.01'))
+            cost_item = latest_items.get((date, 'is.TotalCosts.01'))
             if not revenue_item or not cost_item:
                 continue
             try:
@@ -320,8 +320,8 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             append_item(child_id, indent_level + 1)
             if (
                 statement == "income_statement"
-                and item_id == 'is.42'
-                and child_id == 'is.42.01'
+                and item_id == 'is.TotalCosts'
+                and child_id == 'is.TotalCosts.01'
                 and has_calculated_gross_profit
             ):
                 ordered_item_ids.append(CALCULATED_GROSS_PROFIT_ID)
@@ -421,20 +421,20 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     }
     income_statement_label_overrides = {
         'is.TotalRevenue': "一、营业总收入",
-        'is.42': "二、营业总成本",
+        'is.TotalCosts': "二、营业总成本",
         'is.51': "三、营业利润",
         'is.52': "\u00a0加：营业外收入",
         'is.53': "\u00a0减：营业外支出",
         'is.54': "四、利润总额",
         'is.55': "\u00a0减：所得税费用",
-        'is.56': "五、净利润",
-        'is.56.01': "(一)按经营持续性分类",
-        'is.56.02': "(二)按所有权归属分类",
-        'is.57': "六、其他综合收益的税后净额",
-        'is.58': "七、综合收益总额",
-        'is.59': "八、每股收益",
-        'is.59.01': "(一)基本每股收益(元/股)",
-	    'is.59.03': "(二)稀释每股收益(元/股)",
+        'is.NetProfit': "五、净利润",
+        'is.NetProfit.01': "(一)按经营持续性分类",
+        'is.NetProfit.02': "(二)按所有权归属分类",
+        'is.OCI': "六、其他综合收益的税后净额",
+        'is.TCI': "七、综合收益总额",
+        'is.EPS': "八、每股收益",
+        'is.EPS.01': "(一)基本每股收益(元/股)",
+	    'is.EPS.03': "(二)稀释每股收益(元/股)",
     }
     rows = []
     for item_id in ordered_item_ids:
@@ -449,7 +449,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             except (InvalidOperation, ValueError):
                 has_unparseable_value = True
                 break
-        if (item_id not in {OTHER_PROFIT_LOSS_GROUP_ID, 'is.56.01.03'} and numeric_values
+        if (item_id not in {OTHER_PROFIT_LOSS_GROUP_ID, 'is.NetProfit.01.03'} and numeric_values
                 and not has_unparseable_value and all(value == 0 for value in numeric_values)):
             continue
         if item_id in calculated_item_labels:
@@ -469,11 +469,11 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             else ""
         )
         item_language = "zh-CN"
-        per_share = statement == "income_statement" and item_id in {'is.59.01', 'is.59.03'}
-        is_income_statement_blank_item = statement == "income_statement" and item_id in {'is.56.01', 'is.56.02', 'is.59'}
-        is_income_classification_heading = statement == "income_statement" and item_id in {'is.56.01', 'is.56.02'}
+        per_share = statement == "income_statement" and item_id in {'is.EPS.01', 'is.EPS.03'}
+        is_income_statement_blank_item = statement == "income_statement" and item_id in {'is.NetProfit.01', 'is.NetProfit.02', 'is.EPS'}
+        is_income_classification_heading = statement == "income_statement" and item_id in {'is.NetProfit.01', 'is.NetProfit.02'}
         gross_margin_values: dict[str, str] = {}
-        if item_id in {CALCULATED_GROSS_PROFIT_ID, 'is.51', 'is.56'}:
+        if item_id in {CALCULATED_GROSS_PROFIT_ID, 'is.51', 'is.NetProfit'}:
             for date in dates:
                 gross_profit = latest_items.get((date, item_id), {}).get("amount")
                 revenue_item = latest_items.get((date, 'is.TotalRevenue.01'))
@@ -537,7 +537,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         is_other_profit_loss_detail = item_id in other_profit_loss_detail_ids
         initially_collapsed = (
             (statement == "cash_flow_statement" and item_id in {'cf.investing', 'cf.financing'})
-            or (statement == "income_statement" and item_id in {'is.44', 'is.56', 'is.57', 'is.58', 'is.42.25'})
+            or (statement == "income_statement" and item_id in {'is.44', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'})
             or (statement == "balance_sheet" and item_id in {'bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'})
         )
         toggle = (
@@ -578,7 +578,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         gross_profit_class = " gross-profit-row" if item_id == CALCULATED_GROSS_PROFIT_ID else ""
         hidden_attribute = " hidden" if is_other_profit_loss_detail else ""
         parent_attribute = (
-            f' data-parent-id="{'is.42'}"'
+            ' data-parent-id="is.TotalCosts"'
             if item_id == CALCULATED_GROSS_PROFIT_ID else ""
         )
         row_html = (
@@ -661,9 +661,9 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         actual_equations.append((parent_cn, parent_en, f"{result_with_unit} =" + "".join(terms_cn), f"{result_with_unit} =" + "".join(terms_en)))
 
     if statement == "income_statement":
-        net_profit_value = equation_number(latest_items.get((latest_date, 'is.56'), {}).get("amount"))
-        net_profit_cn, net_profit_en = item_label('is.56')
-        for child_ids in (('is.56.01.01', 'is.56.01.03'), ('is.56.02.01', 'is.56.02.03')):
+        net_profit_value = equation_number(latest_items.get((latest_date, 'is.NetProfit'), {}).get("amount"))
+        net_profit_cn, net_profit_en = item_label('is.NetProfit')
+        for child_ids in (('is.NetProfit.01.01', 'is.NetProfit.01.03'), ('is.NetProfit.02.01', 'is.NetProfit.02.03')):
             child_values = [
                 equation_number(latest_items.get((latest_date, child_id), {}).get("amount"))
                 for child_id in child_ids
@@ -1337,7 +1337,7 @@ def get_public_statement_page(
         return;
       }}
       let parentId = (row.dataset.parentId || row.dataset.itemId.slice(0, -2));
-      const alwaysVisible = row.dataset.itemId === 'is.59';
+      const alwaysVisible = row.dataset.itemId === 'is.EPS';
       let hidden = allVisibleAmountsEmpty && !alwaysVisible;
       while (parentId !== '') {{
         if (collapsedItems.has(parentId)) {{
@@ -1363,7 +1363,7 @@ def get_public_statement_page(
       hierarchyToggleAll.setAttribute('aria-expanded', String(allExpanded));
     }}
   }}
-  const collapsedItems = new Set({json.dumps(['cf.investing', 'cf.financing'] if statement == "cash_flow_statement" else ['is.44', 'is.56', 'is.57', 'is.58', 'is.42.25'] if statement == "income_statement" else ['bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
+  const collapsedItems = new Set({json.dumps(['cf.investing', 'cf.financing'] if statement == "cash_flow_statement" else ['is.44', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'] if statement == "income_statement" else ['bs.Asset.01.28', 'bs.Asset.02', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
   let otherProfitLossExpanded = false;
   const otherProfitLossToggle = document.querySelector('[data-other-profit-loss-toggle]');
   hierarchyToggleAll?.addEventListener('click', () => {{
@@ -1508,7 +1508,7 @@ def get_public_statement_page(
     const unit = isRatioChart ? (svg.dataset.trendUnit || '') : perShare ? '元/股' : unitSelect.value;
     const showDecimals = decimalsToggle.checked;
     const isGrossProfit = itemId === '{CALCULATED_GROSS_PROFIT_ID}';
-    const isNetProfit = itemId === 'is.56';
+    const isNetProfit = itemId === 'is.NetProfit';
     const isOperatingProfit = itemId === 'is.51';
     const hasMarginSeries = isGrossProfit || isNetProfit || isOperatingProfit;
     const width = 1075;

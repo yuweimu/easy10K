@@ -3,8 +3,8 @@
 import re
 
 
-_ITEM_BODY_RE = re.compile(r"(?:Asset|Liability|Equity|TotalRevenue|operating|investing|financing)(?:\.\d{2})*")
-_PREFIXED_ID_RE = re.compile(r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|operating|investing|financing|\d{2})(?:\.\d{2})*")
+_ITEM_BODY_RE = re.compile(r"(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|NetProfit|OCI|TCI|EPS|operating|investing|financing)(?:\.\d{2})*")
+_PREFIXED_ID_RE = re.compile(r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|NetProfit|OCI|TCI|EPS|\d{2})(?:\.\d{2})*")
 
 
 def _statement_prefix(item_id: str) -> str:
@@ -13,9 +13,9 @@ def _statement_prefix(item_id: str) -> str:
         return "bs"
     if root in {"operating", "investing", "financing"}:
         return "cf"
-    if root == "TotalRevenue":
+    if root in {"TotalRevenue", "TotalCosts", "NetProfit", "OCI", "TCI", "EPS"}:
         return "is"
-    if root.isdigit() and "42" <= root <= "60":
+    if root.isdigit() and ("43" <= root <= "55" or root == "60"):
         return "is"
     if root.isdigit() and "84" <= root <= "87":
         return "cf"
@@ -62,12 +62,20 @@ def item_id_sort_key(item_id: str) -> tuple[int, ...]:
     prefix_order = {"bs": 10, "is": 20, "cf": 30}
     root_order = {
         "Asset": 1, "Liability": 2, "Equity": 3, "TotalRevenue": 1,
+        "TotalCosts": 2, "NetProfit": 16, "OCI": 17, "TCI": 18, "EPS": 19,
         "operating": 1, "investing": 2, "financing": 3,
     }
     prefix = segments[0]
     root = segments[1] if prefix in prefix_order else prefix
     hierarchy = segments[2:] if prefix in prefix_order else segments[1:]
-    root_number = root_order[root] if root in root_order else int(root) if root.isdigit() else 999
+    if root in root_order:
+        root_number = root_order[root]
+    elif root.isdigit() and "43" <= root <= "55":
+        root_number = int(root) - 40
+    elif root == "60":
+        root_number = 20
+    else:
+        root_number = int(root) if root.isdigit() else 999
     return (prefix_order.get(prefix, 0), root_number, *(int(segment) for segment in hierarchy))
 
 
