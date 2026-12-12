@@ -95,11 +95,22 @@ type Language = "en" | "zh";
 // costs as item 4227. Keep that storage identity for digestion, but render it
 // under the established item 49 in the dashboard.
 const DISPLAY_ITEM_ID_ALIASES: Record<string, string> = { "42.27": "49" };
-const HIDDEN_DISPLAY_ITEM_IDS = new Set(["52.01", "53.01", "11.01.08", "11.01.10", "21.01.08"]);
+const HIDDEN_DISPLAY_ITEM_IDS = new Set(["52.01", "53.01", "Asset.01.08", "Asset.01.10", "21.01.08"]);
 
 function parentItemId(itemId: string): string | null {
   const separator = itemId.lastIndexOf(".");
   return separator === -1 ? null : itemId.slice(0, separator);
+}
+
+function compareItemIds(left: string, right: string): number {
+  const toSegments = (itemId: string) => itemId.split(".").map((segment, index) =>
+    index === 0 && segment === "Asset" ? 11 : Number(segment));
+  const leftSegments = toSegments(left);
+  const rightSegments = toSegments(right);
+  for (let index = 0; index < Math.min(leftSegments.length, rightSegments.length); index += 1) {
+    if (leftSegments[index] !== rightSegments[index]) return leftSegments[index] - rightSegments[index];
+  }
+  return leftSegments.length - rightSegments.length;
 }
 
 function displayItemId(itemId: string): string {
@@ -401,7 +412,7 @@ function App() {
     return recentSearches.filter((value) => !query || value.includes(query));
   }, [recentSearches, stockCode]);
   const [collapsedItemIds, setCollapsedItemIds] = useState<Set<string>>(
-    () => new Set(activeTab === "Balance Sheet" ? ["11.01.28", "11.02", "21", "31"] : activeTab === "Income Statement" ? ["56"] : []),
+    () => new Set(activeTab === "Balance Sheet" ? ["Asset.01.28", "Asset.02", "21", "31"] : activeTab === "Income Statement" ? ["56"] : []),
   );
   const allReportingDates = useMemo(
     () => Array.from(new Set(report.map((item) => item.reporting_date))).sort().reverse(),
@@ -474,7 +485,7 @@ function App() {
     }
 
     const byItemId = (left: GroupedReportItem, right: GroupedReportItem) =>
-      left.item_id.localeCompare(right.item_id);
+      compareItemIds(left.item_id, right.item_id);
     const ordered: GroupedReportItem[] = [];
     const appendWithChildren = (item: GroupedReportItem) => {
       ordered.push(item);
@@ -532,7 +543,7 @@ function App() {
 
     setLoading(true);
     setReport([]);
-    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? ["11.01.28", "11.02", "21", "31"] : activeTab === "Income Statement" ? ["56"] : []));
+    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? ["Asset.01.28", "Asset.02", "21", "31"] : activeTab === "Income Statement" ? ["56"] : []));
     setSourceSelection(null);
     setExpandedTrendId(null);
     setError(null);

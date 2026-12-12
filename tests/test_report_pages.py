@@ -20,7 +20,7 @@ class ReportPageTests(unittest.TestCase):
              "report_creation_time": "created", "amount_unit": "元"},
             {"reporting_date": "2025-12-31", "item_id": '31.10.01', "amount": "100.00",
              "report_creation_time": "created", "amount_unit": "元"},
-            {"reporting_date": "2025-12-31", "item_id": '11.01.10', "amount": "50.00",
+            {"reporting_date": "2025-12-31", "item_id": 'Asset.01.10', "amount": "50.00",
              "report_creation_time": "created", "amount_unit": "元"},
             {"reporting_date": "2025-12-31", "item_id": '21.01.08', "amount": "60.00",
              "report_creation_time": "created", "amount_unit": "元"},

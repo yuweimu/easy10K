@@ -20,7 +20,7 @@ from item_ids import (
     OPERATING_REVENUE_DETAIL_ID,
     OPERATING_REVENUE_ID,
 )
-from item_id_utils import canonical_item_id, item_id_parent
+from item_id_utils import canonical_item_id, item_id_parent, item_id_sort_key
 from line_item_chart import LineItemChart
 from digest_cli import is_banking_company, is_insurance_company
 from line_item_storage import LineItemStorage
@@ -82,7 +82,7 @@ PUBLIC_STATEMENTS = {
     "cash-flow-statement": ("cash_flow_statement", "Cash Flow Statement", "现金流量表"),
 }
 PUBLIC_AMOUNT_UNITS = {"元": 1, "千元": 1_000, "万元": 10_000, "百万元": 1_000_000, "亿元": 100_000_000}
-HIDDEN_BALANCE_SHEET_ITEM_IDS = {'11.01.08', '11.01.10', '21.01.08', '21.01.10'}
+HIDDEN_BALANCE_SHEET_ITEM_IDS = {'Asset.01.08', 'Asset.01.10', '21.01.08', '21.01.10'}
 CALCULATED_GROSS_PROFIT_ID = "60.00.00"
 OTHER_PROFIT_LOSS_GROUP_ID = "60.00.01"
 OTHER_PROFIT_LOSS_SOURCE_IDS = {str(item_id) for item_id in range(43, 51)} | {'42.27'}
@@ -240,11 +240,11 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     for item in items:
         latest_items[(str(item["reporting_date"]), str(item["item_id"]))] = item
     if statement == "balance_sheet":
-        # Older chart items 11.01.08 and 21.01.08 describe the same display rows
-        # as 11.01.07 and 21.01.07. Use them only when the current item is absent,
+        # Older chart items Asset.01.08 and 21.01.08 describe the same display rows
+        # as Asset.01.07 and 21.01.07. Use them only when the current item is absent,
         # blank, or zero, and always hide the legacy item IDs in the response.
         for date in dates:
-            for display_id, legacy_id in (('11.01.07', '11.01.08'), ('21.01.07', '21.01.08')):
+            for display_id, legacy_id in (('Asset.01.07', 'Asset.01.08'), ('21.01.07', '21.01.08')):
                 legacy_item = latest_items.pop((date, legacy_id), None)
                 if legacy_item is None:
                     continue
@@ -303,7 +303,8 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
                 "reporting_date": date,
             }
     hidden_item_ids = HIDDEN_BALANCE_SHEET_ITEM_IDS if statement == "balance_sheet" else set()
-    item_ids = sorted({item_id for _, item_id in latest_items if item_id not in hidden_item_ids})
+    item_ids = sorted({item_id for _, item_id in latest_items if item_id not in hidden_item_ids},
+                      key=item_id_sort_key)
     available_item_ids = set(item_ids)
     children_by_parent: dict[str, list[str]] = {}
     root_item_ids: list[str] = []
@@ -323,7 +324,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     def append_item(item_id: str, indent_level: int) -> None:
         ordered_item_ids.append(item_id)
         indent_levels[item_id] = indent_level
-        for child_id in sorted(children_by_parent.get(item_id, [])):
+        for child_id in sorted(children_by_parent.get(item_id, []), key=item_id_sort_key):
             append_item(child_id, indent_level + 1)
             if (
                 statement == "income_statement"
@@ -545,7 +546,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         initially_collapsed = (
             (statement == "cash_flow_statement" and item_id in {'82', '83'})
             or (statement == "income_statement" and item_id in {'44', '56', '57', '58', '42.25'})
-            or (statement == "balance_sheet" and item_id in {'11.01.28', '11.02', '21', '31'})
+            or (statement == "balance_sheet" and item_id in {'Asset.01.28', 'Asset.02', '21', '31'})
         )
         toggle = (
             f'<button type="button" class="item-toggle" data-other-profit-loss-toggle '
@@ -791,17 +792,17 @@ def _add_missing_balance_sheet_subtotals(items: list[dict], stock_code: str = ""
 
     calculated = list(items)
     for reporting_date, period_items in items_by_date.items():
-        for parent_id in ('11.01', '11.02', '21.01', '21.02'):
+        for parent_id in ('Asset.01', 'Asset.02', '21.01', '21.02'):
             if parent_id in period_items:
                 continue
             child_ids = [
                 item_id for item_id in period_items
                 if item_id_parent(item_id) == parent_id
             ]
-            # 11.01.10 is a legacy aggregate for notes and accounts receivable;
+            # Asset.01.10 is a legacy aggregate for notes and accounts receivable;
             # do not count its component rows again when both forms exist.
-            if parent_id == '11.01' and '11.01.10' in child_ids:
-                child_ids = [item_id for item_id in child_ids if item_id not in {'11.01.11', '11.01.13'}]
+            if parent_id == 'Asset.01' and 'Asset.01.10' in child_ids:
+                child_ids = [item_id for item_id in child_ids if item_id not in {'Asset.01.11', 'Asset.01.13'}]
             if parent_id == '21.01' and '21.01.08' in child_ids and '21.01.07' in child_ids:
                 child_ids.remove('21.01.08')
             amounts = []
@@ -1370,7 +1371,7 @@ def get_public_statement_page(
       hierarchyToggleAll.setAttribute('aria-expanded', String(allExpanded));
     }}
   }}
-  const collapsedItems = new Set({json.dumps(['82', '83'] if statement == "cash_flow_statement" else ['44', '56', '57', '58', '42.25'] if statement == "income_statement" else ['11.01.28', '11.02', '21', '31'] if statement == "balance_sheet" else [])});
+  const collapsedItems = new Set({json.dumps(['82', '83'] if statement == "cash_flow_statement" else ['44', '56', '57', '58', '42.25'] if statement == "income_statement" else ['Asset.01.28', 'Asset.02', '21', '31'] if statement == "balance_sheet" else [])});
   let otherProfitLossExpanded = false;
   const otherProfitLossToggle = document.querySelector('[data-other-profit-loss-toggle]');
   hierarchyToggleAll?.addEventListener('click', () => {{

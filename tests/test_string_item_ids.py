@@ -18,7 +18,7 @@ class StringItemIdTests(unittest.TestCase):
             path.write_text("001101|保留前导零\n1101|流动资产\n110101|货币资金\n31100203|示例项目\n")
             chart = LineItemChart(path)
             self.assertEqual(chart.get_item_id("保留前导零"), "00.11.01")
-            self.assertEqual(chart.get_item_id("流动资产"), "11.01")
+            self.assertEqual(chart.get_item_id("流动资产"), "Asset.01")
             self.assertEqual(chart.get_item_id("示例项目"), "31.10.02.03")
             self.assertIsNone(chart.get("保留前导零", statement_type="balance_sheet"))
             self.assertTrue(all(isinstance(item_id, str) for item_id in chart._items_by_id))
@@ -26,7 +26,7 @@ class StringItemIdTests(unittest.TestCase):
     def test_all_statement_parsers_use_strings_and_numeric_amounts(self):
         chart = LineItemChart()
         for statement, label, expected in (
-                ("balance_sheet", "货币资金", "11.01.01"),
+                ("balance_sheet", "货币资金", "Asset.01.01"),
                 ("income_statement", "营业总收入", "41"),
                 ("cash_flow_statement", "经营活动产生的现金流量净额", "81")):
             with self.subTest(statement=statement):
@@ -37,8 +37,8 @@ class StringItemIdTests(unittest.TestCase):
     def test_hierarchy_and_equations_do_not_convert_ids_to_numbers(self):
         chart = LineItemChart()
         sections = AccountingSections(chart)
-        sections.observe("11.01.01")
-        self.assertEqual(sections.stack, ["11", "11.01"])
+        sections.observe("Asset.01.01")
+        self.assertEqual(sections.stack, ["Asset", "Asset.01"])
         state = ParsedStatement(amounts={"81": Decimal("3"), "81.01": Decimal("5"), "81.02": Decimal("2")})
         equation = Equation("net_cash_flow", "81", (("81.01", 1), ("81.02", -1)))
         check = evaluate_equation(equation, state, Decimal("0.01"), Decimal("0.00001"))

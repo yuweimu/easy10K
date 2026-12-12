@@ -258,7 +258,7 @@ For interactive API documentation, open [the API docs](http://localhost:8000/doc
 | POST | `/submit/` | Example text-submission endpoint. |
 
 Item IDs are canonical dotted strings throughout the chart, Python models, JSON
-API, database, and dashboard (for example, `"11.01.01"`). Each two-digit
+API, database, and dashboard (for example, `"Asset.01.01"`). Each two-digit
 hierarchy segment is separated by a period; chart rows remain `ID|中文名称`.
 Statement item tables store IDs as `TEXT`, and the idempotent schema migration
 converts existing undotted IDs. Legacy undotted IDs are normalized at input

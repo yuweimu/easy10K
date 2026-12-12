@@ -94,7 +94,7 @@ def _resolve_duplicate_item(
             state.original_names[item_id] = raw
             return True
         if (pdf_hash == "e9d5799e4d801e8715e1b7d30bc26aca"
-                and item_id == '11.01.07' and amount == 0):
+                and item_id == 'Asset.01.07' and amount == 0):
             # The comparative fair-value category is shown as a dash
             # beside the current-year trading-financial-assets row.
             return True
@@ -297,7 +297,7 @@ class BalanceSheetAccumulator:
     def add(self, item_id, amount, label, raw):
         previous = self.state.amounts.get(item_id)
         if previous is not None:
-            if item_id in ('11.01.07', '11.02.17'):
+            if item_id in ('Asset.01.07', 'Asset.02.17'):
                 # Legacy asset captions may repeat a populated row with a zero placeholder.
                 if amount == 0 and previous != 0:
                     return False

@@ -155,7 +155,7 @@ BEGIN
     END LOOP;
 END $$;
 
--- Canonical item IDs are dotted two-digit hierarchy segments (11.01.01).
+-- Canonical item IDs use named roots and dotted two-digit hierarchy segments (Asset.01.01).
 -- Convert existing undotted IDs in place; amounts and other identifiers are untouched.
 DO $$
 DECLARE item_table TEXT;
@@ -171,6 +171,11 @@ BEGIN
             WHERE item.item_id ~ '^[0-9]{4,}$'
               AND (length(item.item_id) - 2) %% 2 = 0
         $migration$, item_table);
+        EXECUTE format(
+            'UPDATE %I SET item_id = ''Asset'' || substr(item_id, 3) '
+            'WHERE item_id = ''11'' OR item_id LIKE ''11.%%''',
+            item_table
+        );
     END LOOP;
 END $$;
 

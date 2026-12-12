@@ -102,8 +102,8 @@ class StatementItemResolverTests(unittest.TestCase):
 
     def test_all_duplicate_groups_have_explicit_context_policy(self):
         cases = {
-            "可供出售金融资产": ("非流动资产", '11.02.04'),
-            "衍生金融资产": ("非流动资产", '11.02.02'),
+            "可供出售金融资产": ("非流动资产", 'Asset.02.04'),
+            "衍生金融资产": ("非流动资产", 'Asset.02.02'),
             "应付债券": ("非流动负债", '21.02.03'),
             "衍生金融负债": ("非流动负债", '21.02.02'),
             "预计负债": ("非流动负债", '21.02.21'),
@@ -177,14 +177,14 @@ class StatementItemResolverTests(unittest.TestCase):
 
     def test_balance_sheet_classification_and_equity_boundaries(self):
         for label, current, noncurrent in (
-                ("可供出售金融资产", '11.01.06', '11.02.04'),
-                ("衍生金融资产", '11.01.09', '11.02.02'),
+                ("可供出售金融资产", 'Asset.01.06', 'Asset.02.04'),
+                ("衍生金融资产", 'Asset.01.09', 'Asset.02.02'),
                 ("应付债券", '21.01.06', '21.02.03'),
                 ("衍生金融负债", '21.01.09', '21.02.02'),
                 ("预计负债", '21.01.46', '21.02.21'),
                 ("租赁负债", '21.01.48', '21.02.05')):
             resolver = BalanceSheetItemResolver(self.chart)
-            kind = "资产" if str(current).startswith("11") else "负债"
+            kind = "资产" if str(current).startswith("Asset") else "负债"
             for heading, expected in (("流动" + kind, current), ("非流动" + kind, noncurrent)):
                 with self.subTest(label=label, heading=heading):
                     resolver.update_sections(heading)

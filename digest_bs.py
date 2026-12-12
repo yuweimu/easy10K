@@ -63,35 +63,35 @@ REQUIRED_IDS = (ASSETS_ID, CURRENT_ASSETS_ID, CASH_ID, OTHER_RECEIVABLES_ITEM[0]
                 CURRENT_ASSETS_OTHER_DETAIL_ID, LIABILITIES_ID,
                 CURRENT_LIABILITIES_ID, EQUITY_ID, EQUITY_TOTAL_ID,
                 SHARE_CAPITAL_ID, CAPITAL_RESERVE_ID, OTHER_EQUITY_DETAIL_ID)
-OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {'11.02.42'}}
+OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {'Asset.02.42'}}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     # ICBC's Q1 2023 consolidated banking statement reports "其他资产" as one
     # aggregate and does not publish a separate intangible-assets line.
-    "15a9e5f0ec1085002db5cc0c251c9d70": {'11.02.42'},
+    "15a9e5f0ec1085002db5cc0c251c9d70": {'Asset.02.42'},
     # These ICBC reports aggregate the remaining non-current assets and do
     # not disclose a separate intangible-assets line. Do not infer a value.
-    "00d06c439d8eba1313214bf8a73a8b7d": {'11.02.42'},
-    "3a572f178a1796103c316817dd5240d5": {'11.02.42'},
-    "d278b3a3cf31ad41f9e1e8e12e24c25c": {'11.02.42'},
-    "f6c8521d7431f387de79df7185f8720f": {'11.02.42'},
-    "2244f5d22959a543d08692e503bdb4fc": {'11.02.42'},
-    "0ceddfb0e332c9273d497f44586486aa": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
-    "ea04cb94a8842b731ed324612e7031d0": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
-    "125144b6d444e210c37cfd8259e1a2de": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
-    "a929872bd8cde10e8207b3b9ed51474b": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
+    "00d06c439d8eba1313214bf8a73a8b7d": {'Asset.02.42'},
+    "3a572f178a1796103c316817dd5240d5": {'Asset.02.42'},
+    "d278b3a3cf31ad41f9e1e8e12e24c25c": {'Asset.02.42'},
+    "f6c8521d7431f387de79df7185f8720f": {'Asset.02.42'},
+    "2244f5d22959a543d08692e503bdb4fc": {'Asset.02.42'},
+    "0ceddfb0e332c9273d497f44586486aa": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
+    "ea04cb94a8842b731ed324612e7031d0": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
+    "125144b6d444e210c37cfd8259e1a2de": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
+    "a929872bd8cde10e8207b3b9ed51474b": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
     # China Life's quarterly/interim insurer format does not split assets or
     # liabilities into current and non-current sections, so those industrial
     # template requirements do not apply. The reported assets = liabilities +
     # equity equation and all printed totals remain checked.
-    "21f511dbbc6d8c4313464a9bdbda13c4": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
-    "f5dd26741a3327c8b2688a4abaf81a49": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
-    "e8a067286700b89d453edfdc51f836bb": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
+    "21f511dbbc6d8c4313464a9bdbda13c4": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
+    "f5dd26741a3327c8b2688a4abaf81a49": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
+    "e8a067286700b89d453edfdc51f836bb": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
     # China Life's 2024 quarterly/interim insurer statements do not split
     # assets or liabilities into current/non-current sections.
-    "a46ca96e6e0d9da29bb63307a1d502bc": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
-    "de6c601a996aa46079fb9deb8596c572": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
-    "bc1f07a260e88050a555931b2f3bd621": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, '11.01.28', '11.02', CURRENT_LIABILITIES_ID},
+    "a46ca96e6e0d9da29bb63307a1d502bc": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
+    "de6c601a996aa46079fb9deb8596c572": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
+    "bc1f07a260e88050a555931b2f3bd621": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 'Asset.01.28', 'Asset.02', CURRENT_LIABILITIES_ID},
     # The Ping An Bank statement reports a single shareholder-equity total;
     # it has no separate parent-attributable equity line.
     "9431cab1e1cc5c35c4a36fd6fff2200f": {EQUITY_TOTAL_ID},
@@ -108,24 +108,24 @@ SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     # This bank-format balance sheet combines cash with central-bank deposits
     # and omits an intangible-assets line, so the generic nonzero requirements
     # for those two industrial-company line items do not apply.
-    "721cf2bf3ebc5dbff53650dd00b98e48": {'11.02.42'},
+    "721cf2bf3ebc5dbff53650dd00b98e48": {'Asset.02.42'},
     # The 2026 half-year bank format uses the same combined cash line and
     # includes intangible assets within the aggregated other-assets row.
-    "3cffaaf7631b67b1464fec2f7b6c9fcb": {'11.02.42'},
+    "3cffaaf7631b67b1464fec2f7b6c9fcb": {'Asset.02.42'},
     # Intangible assets are included in this bank report's aggregated other-assets row.
-    "281d5699d7de61e8474f0af8680dbf47": {'11.02.42'},
+    "281d5699d7de61e8474f0af8680dbf47": {'Asset.02.42'},
     # ICBC 2024 Q1 reports a single aggregated other-assets line, without a
     # separate current-asset other-detail row.
-    "de6d39993d3e3388fd33262b456eeabc": {'11.02.42'},
+    "de6d39993d3e3388fd33262b456eeabc": {'Asset.02.42'},
     # ICBC 2025 Q1 reports a single aggregated other-assets line and omits a
     # separate intangible-assets row; preserve the reported aggregate.
-    "339b1e2903dab478cd89dc84e69b6126": {'11.02.42'},
+    "339b1e2903dab478cd89dc84e69b6126": {'Asset.02.42'},
 }
 # The source report prints fixed assets high enough that its non-current-asset
 # detail exceeds the reported subtotal, while the total-assets equation still
 # reconciles. Preserve the source amounts and exempt only this subtotal check.
 SOURCE_PARENT_SUM_EXCEPTIONS = {
-    "7ddc332bf19c859ca25d8ae75a56f915": {'11.02'},
+    "7ddc332bf19c859ca25d8ae75a56f915": {'Asset.02'},
     # Postal Savings Bank reports present perpetual debt as a separate equity
     # instrument (mapped below 31.10.02.02); the chart's immediate-child subtotal
     # for 3110 omits that nested detail. Preserve the printed equity totals and
@@ -345,7 +345,7 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
             result, state, stock_code, REQUIRED_IDS, require_nonzero=True,
             excluded_ids=OPTIONAL_REQUIRED_ITEMS_BY_STOCK.get(stock_code, ()),
             source_exceptions=SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()),
-            chart=chart, alternatives={CASH_ID: ('11.01.02',)},
+            chart=chart, alternatives={CASH_ID: ('Asset.01.02',)},
         )
 
     def equation_values(self, state):

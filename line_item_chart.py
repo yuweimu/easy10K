@@ -5,8 +5,8 @@ from statement_parsing import clean_cell_text, normalize_statement_label
 from item_id_utils import canonical_item_id, item_id_family
 
 from item_ids import (
-    ASSETS_ID, CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID, EQUITY_ID,
-    OPERATING_REVENUE_ID, PER_SHARE_ITEMS_ID,
+    CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID, OPERATING_REVENUE_ID,
+    PER_SHARE_ITEMS_ID,
 )
 
 
@@ -106,19 +106,24 @@ class LineItemChart:
 
     def get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
         """Return every exact normalized-caption match in this chart's statement family."""
-        ranges = {"balance_sheet": ('11', '31'), "income_statement": ('41', '59'),
+        ranges = {"balance_sheet": None, "income_statement": ('41', '59'),
                   "cash_flow_statement": ('81', '87')}
         if statement not in ranges:
             return ()
         if statement not in self._candidate_indexes:
-            start, end = ranges[statement]
+            start, end = ranges[statement] or ("", "")
             index: dict[str, list[str]] = {}
             for alias, item_ids in self._alias_item_ids.items():
                 normalized = normalize_statement_label(alias, balance_sheet=statement == "balance_sheet")
                 candidates = index.setdefault(normalized, [])
                 for item_id in item_ids:
                     family = item_id_family(item_id)
-                    if start <= family <= end and item_id not in candidates:
+                    in_family = (
+                        family == "Asset" or "21" <= family <= "31"
+                        if statement == "balance_sheet"
+                        else start <= family <= end
+                    )
+                    if in_family and item_id not in candidates:
                         candidates.append(item_id)
             self._candidate_indexes[statement] = index
         normalized = normalize_statement_label(name, balance_sheet=statement == "balance_sheet")
@@ -167,8 +172,7 @@ class LineItemChart:
         """Return ordered aliases and canonical names for a statement family."""
         if statement == "balance_sheet" or "资产负债表" in statement:
             statement = "balance_sheet"
-            start = item_id_family(ASSETS_ID)
-            end = item_id_family(EQUITY_ID)
+            start = end = ""
         elif statement == "income_statement" or "利润表" in statement:
             statement = "income_statement"
             start = item_id_family(OPERATING_REVENUE_ID)
@@ -180,13 +184,21 @@ class LineItemChart:
         else:
             return {}
 
+        def belongs_to_statement(item_id: str) -> bool:
+            family = item_id_family(item_id)
+            if statement == "balance_sheet":
+                return family == "Asset" or "21" <= family <= "31"
+            if statement == "income_statement":
+                return "41" <= family <= "59"
+            return "81" <= family <= "87"
+
         canonical_items = [
             item for item in self._items_by_id.values()
-            if start <= item_id_family(item.item_id) <= end
+            if belongs_to_statement(item.item_id)
         ]
         alias_items = [
             (name, item) for name, item in self.items.items()
-            if start <= item_id_family(item.item_id) <= end
+            if belongs_to_statement(item.item_id)
         ]
         entries = (
             [(item.name, item) for item in canonical_items] + alias_items

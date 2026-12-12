@@ -41,9 +41,9 @@ _EQUATION_ITEMS = {
     '51': ("营业利润", "Operating profit"),
     '56': ("净利润", "Net profit"),
     '81': ("经营活动产生的现金流量净额", "Net cash from operating activities"),
-    '11.01': ("流动资产", "Current assets"),
-    '11.01.32': ("存货", "Inventories"),
-    '11.01.13': ("应收账款", "Accounts receivable"),
+    'Asset.01': ("流动资产", "Current assets"),
+    'Asset.01.32': ("存货", "Inventories"),
+    'Asset.01.13': ("应收账款", "Accounts receivable"),
     '21.01': ("流动负债", "Current liabilities"),
     '21': ("负债总额", "Total liabilities"),
     '31': ("所有者权益", "Total equity"),
@@ -51,7 +51,7 @@ _EQUATION_ITEMS = {
     '42.01': ("营业成本", "Cost of revenue"),
     '82.02.01': ("购建长期资产支付的现金", "Cash paid for long-term assets"),
     '31.10': ("归属于母公司股东权益", "Equity attributable to owners"),
-    '11': ("资产总额", "Total assets"),
+    'Asset': ("资产总额", "Total assets"),
     '56.02.01': ("归属于母公司股东的净利润", "Profit attributable to owners"),
     '54': ("利润总额", "Profit before tax"),
 }
@@ -61,12 +61,12 @@ _SIMPLE_EQUATION_ITEMS = {
     "Operating margin": ('51', '41.01'),
     "Net margin": ('56', '41.01'),
     "Return on equity": ('56.02.01', ("average", '31.10')),
-    "Return on assets": ('56', ("average", '11')),
-    "Current ratio": ('11.01', '21.01'),
-    "Liabilities to assets": ('21', '11'),
+    "Return on assets": ('56', ("average", 'Asset')),
+    "Current ratio": ('Asset.01', '21.01'),
+    "Liabilities to assets": ('21', 'Asset'),
     "Liabilities to equity": ('21', '31'),
-    "Asset turnover": ('41.01', ("average", '11')),
-    "Receivable days": (("average", '11.01.13'), '41.01'),
+    "Asset turnover": ('41.01', ("average", 'Asset')),
+    "Receivable days": (("average", 'Asset.01.13'), '41.01'),
     "Cash conversion of profit": ('81', '56'),
 }
 
@@ -100,12 +100,12 @@ def _ratio_equation(metric, p, numerator, denominator, result, amount_scale, amo
         else:
             expression = f"({left} − {cost_term}) ÷ {left} × 100%"
     elif metric.name[1] == "Quick ratio (simplified)":
-        current = _equation_item(p, '11.01', amount_scale, amount_unit, lang)
-        inventory = _equation_item(p, '11.01.32', amount_scale, amount_unit, lang)
+        current = _equation_item(p, 'Asset.01', amount_scale, amount_unit, lang)
+        inventory = _equation_item(p, 'Asset.01.32', amount_scale, amount_unit, lang)
         liabilities = _equation_item(p, '21.01', amount_scale, amount_unit, lang)
         expression = f"（{current} − {inventory}）÷ {liabilities}" if lang == 0 else f"({current} − {inventory}) ÷ {liabilities}"
     elif metric.name[1] == "Inventory days":
-        average_inventory = _equation_item(p, ("average", '11.01.32'), amount_scale, amount_unit, lang)
+        average_inventory = _equation_item(p, ("average", 'Asset.01.32'), amount_scale, amount_unit, lang)
         cost = _equation_value(abs(p('42.01')), amount_scale, amount_unit, lang)
         cost_label = _EQUATION_ITEMS['42.01'][lang]
         expression = f"{average_inventory} × 365 ÷ {cost_label}{cost}" if lang == 0 else f"{average_inventory} × 365 ÷ {cost_label} {cost}"
@@ -144,20 +144,20 @@ GROUPS = (
         Metric(("营业利润率", "Operating margin"), ("营业利润 ÷ 营业收入", "Operating profit ÷ revenue"), "%", lambda p: (p('51'), p('41.01'))),
         Metric(("净利率", "Net margin"), ("净利润 ÷ 营业收入", "Net profit ÷ revenue"), "%", lambda p: (p('56'), p('41.01'))),
         Metric(("净资产收益率", "Return on equity"), ("归母净利润 ÷ 平均归母权益", "Profit attributable to owners ÷ average equity attributable to owners"), "%", lambda p: (p('56.02.01'), p.average('31.10')), True),
-        Metric(("总资产收益率", "Return on assets"), ("净利润 ÷ 平均总资产", "Net profit ÷ average total assets"), "%", lambda p: (p('56'), p.average('11')), True),
+        Metric(("总资产收益率", "Return on assets"), ("净利润 ÷ 平均总资产", "Net profit ÷ average total assets"), "%", lambda p: (p('56'), p.average('Asset')), True),
     )),
     (("流动性", "Liquidity"), (
-        Metric(("流动比率", "Current ratio"), ("流动资产 ÷ 流动负债", "Current assets ÷ current liabilities"), "×", lambda p: (p('11.01'), p('21.01'))),
-        Metric(("速动比率（简式）", "Quick ratio (simplified)"), ("（流动资产 − 存货）÷ 流动负债", "(Current assets − inventories) ÷ current liabilities"), "×", lambda p: (p('11.01') - p('11.01.32'), p('21.01'))),
+        Metric(("流动比率", "Current ratio"), ("流动资产 ÷ 流动负债", "Current assets ÷ current liabilities"), "×", lambda p: (p('Asset.01'), p('21.01'))),
+        Metric(("速动比率（简式）", "Quick ratio (simplified)"), ("（流动资产 − 存货）÷ 流动负债", "(Current assets − inventories) ÷ current liabilities"), "×", lambda p: (p('Asset.01') - p('Asset.01.32'), p('21.01'))),
     )),
     (("资本结构", "Leverage"), (
-        Metric(("资产负债率", "Liabilities to assets"), ("总负债 ÷ 总资产", "Total liabilities ÷ total assets"), "%", lambda p: (p('21'), p('11'))),
+        Metric(("资产负债率", "Liabilities to assets"), ("总负债 ÷ 总资产", "Total liabilities ÷ total assets"), "%", lambda p: (p('21'), p('Asset'))),
         Metric(("负债权益比", "Liabilities to equity"), ("总负债 ÷ 所有者权益", "Total liabilities ÷ total equity"), "×", lambda p: (p('21'), p('31'))),
     )),
     (("营运效率", "Efficiency"), (
-        Metric(("总资产周转率", "Asset turnover"), ("营业收入 ÷ 平均总资产", "Revenue ÷ average total assets"), "×", lambda p: (p('41.01'), p.average('11')), True),
-        Metric(("存货周转天数", "Inventory days"), ("平均存货 × 365 ÷ 营业成本", "Average inventories × 365 ÷ cost of revenue"), "d", lambda p: (p.average('11.01.32') * 365, p('42.01')), True),
-        Metric(("应收账款周转天数", "Receivable days"), ("平均应收账款 × 365 ÷ 营业收入", "Average receivables × 365 ÷ revenue"), "d", lambda p: (p.average('11.01.13') * 365, p('41.01')), True),
+        Metric(("总资产周转率", "Asset turnover"), ("营业收入 ÷ 平均总资产", "Revenue ÷ average total assets"), "×", lambda p: (p('41.01'), p.average('Asset')), True),
+        Metric(("存货周转天数", "Inventory days"), ("平均存货 × 365 ÷ 营业成本", "Average inventories × 365 ÷ cost of revenue"), "d", lambda p: (p.average('Asset.01.32') * 365, p('42.01')), True),
+        Metric(("应收账款周转天数", "Receivable days"), ("平均应收账款 × 365 ÷ 营业收入", "Average receivables × 365 ÷ revenue"), "d", lambda p: (p.average('Asset.01.13') * 365, p('41.01')), True),
     )),
     (("现金流", "Cash flow"), (
         Metric(("净利润现金比率", "Cash conversion of profit"), ("经营现金流量净额 ÷ 净利润", "Operating cash flow ÷ net profit"), "×", lambda p: (p('81'), p('56')), True),
