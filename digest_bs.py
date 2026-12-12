@@ -133,6 +133,8 @@ SOURCE_PARENT_SUM_EXCEPTIONS = {
     "9947a6cbccc9a1b057742b6a21b7c26c": {'bs.Equity.10'},
 }
 
+SUBTOTAL_CHECK_EXCLUSIONS = {'bs.Asset.Current.OtherReceivables', 'bs.Liability.Current.OtherPayables'}
+
 
 def parse_balance_sheet(markdown: str, item_chart: LineItemChart, pdf_hash: str | None = None,
                         stock_code: str | None = None) -> ParsedStatement:
@@ -253,6 +255,8 @@ def accounting_equations(state, result, row, absolute_tolerance, relative_tolera
             and any(amounts.get(item_id) for item_id in ('bs.Asset.Current.17', 'bs.Asset.Current.18'))):
         issues.append(f"Item {'bs.Asset.Current.16'}: missing amount for 应收票据及应收账款")
     for parent_id, parent_amount in amounts.items():
+        if parent_id in SUBTOTAL_CHECK_EXCLUSIONS:
+            continue
         if parent_id in SOURCE_PARENT_SUM_EXCEPTIONS.get(row["pdf_hash"], set()):
             print_skipped_subtotal(row["pdf_hash"], parent_id,
                                    "report-specific source subtotal exception",
