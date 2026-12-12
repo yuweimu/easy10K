@@ -880,26 +880,24 @@ cf.financing.Inflow.18|其他权益工具持有者投入的现金
 
 
 		# 借款类
-cf.financing.Inflow.20|取得借款收到的现金
-cf.financing.Inflow.20|借款所收到的现金
-cf.financing.Inflow.25|发行债券收到的现金
-cf.financing.Inflow.25|发行债券和短期融资券收到的现金
-cf.financing.Inflow.25|发行债券所收到的现金
-cf.financing.Inflow.25|发行可续期债收到的现金
-cf.financing.Inflow.25|发行短期融资券收到的现金
-cf.financing.Inflow.28|取得借款及发行债券收到的现金
-
-		# 其他
+cf.financing.Inflow.Borrowings|取得借款收到的现金
+cf.financing.Inflow.IssueBonds|发行债券收到的现金
+cf.financing.Inflow.IssueBondsAndShortTermFinancingBonds|发行债券和短期融资券收到的现金
+cf.financing.Inflow.IssueRenewableBonds|发行可续期债收到的现金
+cf.financing.Inflow.IssueShortTermFinancingBonds|发行短期融资券收到的现金
+cf.financing.Inflow.IssueBorrowingsAndBond|取得借款及发行债券收到的现金
+cf.financing.Inflow.MediumTermNotes|发行中期债券收到的现金
+# 其他
 cf.financing.Inflow.88|收到其他与筹资活动有关的现金
 cf.financing.Inflow.88|收到的其他与筹资活动有关的现金
 cf.financing.Inflow.88|收到其他与筹资活动相关的现金
 
 cf.financing.Outflow|筹资活动现金流出小计
-		# 偿还债务
-cf.financing.Outflow.01|偿还债务支付的现金
-cf.financing.Outflow.01|偿还借款支付的现金
-cf.financing.Outflow.01|偿还借款和债券支付的现金
-cf.financing.Outflow.01|偿还债券支付的现金
+# 偿还债务
+cf.financing.Outflow.RepayDebt|偿还债务支付的现金
+cf.financing.Outflow.RepayBorrowings|偿还借款支付的现金
+cf.financing.Outflow.RepayBorrowingsAndBonds|偿还借款和债券支付的现金
+cf.financing.Outflow.RepayBonds|偿还债券支付的现金
 cf.financing.Outflow.01|偿还超短期融资券支付的现金
 cf.financing.Outflow.01|偿还债务证券支付的现金
 cf.financing.Outflow.01|偿付已发行债务证券支付的现金
@@ -908,7 +906,7 @@ cf.financing.Outflow.01|偿还公司债券支付的现金
 cf.financing.Outflow.01|偿还短期融资券支付的现金
 cf.financing.Outflow.01|偿还金融债券支付的现金
 
-		# 股份回购
+# 股份回购
 cf.financing.Outflow.02|回购股份支付的现金
 
 		# 偿还债务

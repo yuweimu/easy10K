@@ -201,6 +201,9 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
             "联营公司和合营公司",
             "联营企业和合营企业"
         ],
+        "取得借款收到的现金" : [
+            "借款所收到的现金",
+        ],
 
         "期初现金和现金等价物余额" : [
             "加：期初现金及现金等价物余额",
@@ -215,7 +218,7 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
             "现金及现金等价物－年末余额",
             "现金及现金等价物－期末余额",
         ],
-
+        "有关的" : ["相关的"],
         "经营单位": ["营业单位", "业务单位"],
         "子公司" : [
             "子公司和其他经营单位",
