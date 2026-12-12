@@ -100,7 +100,7 @@ class EquationCheckingPolicy:
         """Return the amounts to evaluate without changing stored source amounts."""
         return state
 
-    def equations_for_check(self, state, row, result, equations,
+    def equations_for_check(self, state, row, chart, result, equations,
                             absolute_tolerance, relative_tolerance):
         """Return equations in validation order; generators retain lazy side effects."""
         return equations
@@ -122,7 +122,8 @@ class EquationCheckingPolicy:
                                absolute_tolerance, relative_tolerance)
         values = self.equation_values(state)
         for equation in self.equations_for_check(
-                state, row, result, equations, absolute_tolerance, relative_tolerance):
+                state, row, chart, result, equations,
+                absolute_tolerance, relative_tolerance):
             check = evaluate_equation(
                 equation, values, absolute_tolerance, relative_tolerance,
                 preserve_zero_scale=self.preserve_zero_scale,

@@ -192,6 +192,14 @@ def subtotal_child_options(parent_id: str, amounts: dict[str, Decimal],
     return options
 
 
+def _print_skipped_subtotal_if_chart_has_children(
+    chart, pdf_hash, parent_id, reason, item_name,
+):
+    """Only announce skipped subtotals when the chart defines child items."""
+    if any(item_id_parent(item_id) == parent_id for item_id in chart._items_by_id):
+        print_skipped_subtotal(pdf_hash, parent_id, reason, item_name)
+
+
 def resolve_balance_sheet_shifted_amounts(
     state: ParsedStatement,
     absolute_tolerance: Decimal,
@@ -243,7 +251,7 @@ def resolve_balance_sheet_shifted_amounts(
     } for adjustment in adjustments]
 
 
-def accounting_equations(state, result, row, absolute_tolerance, relative_tolerance):
+def accounting_equations(state, result, row, chart, absolute_tolerance, relative_tolerance):
     """Yield balance-sheet equations with report-specific child selection."""
     issues, checks = result["issues"], result["checks"]
     original_names = state.original_names
@@ -258,22 +266,23 @@ def accounting_equations(state, result, row, absolute_tolerance, relative_tolera
         if parent_id in SUBTOTAL_CHECK_EXCLUSIONS:
             continue
         if parent_id in SOURCE_PARENT_SUM_EXCEPTIONS.get(row["pdf_hash"], set()):
-            print_skipped_subtotal(row["pdf_hash"], parent_id,
-                                   "report-specific source subtotal exception",
-                                   original_names.get(parent_id, state.labels[parent_id]))
             checks.append({"check": "source_report_parent_sum_exception",
                            "pdf_hash": row["pdf_hash"], "item_id": parent_id,
                            "amount": str(parent_amount), "passed": True})
             continue
         if parent_id == 'bs.Asset.Current.16' and not has_nonzero_receivables_subtotal(amounts):
-            print_skipped_subtotal(row["pdf_hash"], parent_id,
-                                   "receivable components are not all nonzero",
-                                   original_names.get(parent_id, state.labels[parent_id]))
+            _print_skipped_subtotal_if_chart_has_children(
+                chart, row["pdf_hash"], parent_id,
+                "receivable components are not all nonzero",
+                original_names.get(parent_id, state.labels[parent_id]),
+            )
             continue
         if parent_id == PAYABLES_TOTAL_ID and not has_nonzero_payables_subtotal(amounts):
-            print_skipped_subtotal(row["pdf_hash"], parent_id,
-                                   "payable components are not all nonzero",
-                                   original_names.get(parent_id, state.labels[parent_id]))
+            _print_skipped_subtotal_if_chart_has_children(
+                chart, row["pdf_hash"], parent_id,
+                "payable components are not all nonzero",
+                original_names.get(parent_id, state.labels[parent_id]),
+            )
             continue
         options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(state.amounts))
         def option_difference(children):
@@ -283,9 +292,11 @@ def accounting_equations(state, result, row, absolute_tolerance, relative_tolera
             return (not check["passed"], Decimal(check["difference"]))
         children = min(options, key=option_difference)
         if not children and parent_id not in ('bs.Asset.Current.16', PAYABLES_TOTAL_ID):
-            print_skipped_subtotal(row["pdf_hash"], parent_id,
-                                   "no mapped child items are available",
-                                   original_names.get(parent_id, state.labels[parent_id]))
+            _print_skipped_subtotal_if_chart_has_children(
+                chart, row["pdf_hash"], parent_id,
+                "no mapped child items are available",
+                original_names.get(parent_id, state.labels[parent_id]),
+            )
             continue
         yield Equation("parent_sum", parent_id, tuple((item_id, 1) for item_id in children))
     yield Equation("balance_sheet_equation", 'bs.Asset',
@@ -332,9 +343,10 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
     def equation_values(self, state):
         return _equation_state(state)
 
-    def equations_for_check(self, state, row, result, equations,
+    def equations_for_check(self, state, row, chart, result, equations,
                             absolute_tolerance, relative_tolerance):
-        return accounting_equations(state, result, row, absolute_tolerance, relative_tolerance)
+        return accounting_equations(state, result, row, chart,
+                                   absolute_tolerance, relative_tolerance)
 
     def format_equation_check(self, equation, check, values, chart):
         """Retain the balance-sheet check schema and missing-identity treatment."""
