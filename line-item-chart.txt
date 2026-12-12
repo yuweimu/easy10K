@@ -298,6 +298,7 @@ is.TotalRevenue.11|投资收益
 is.TotalRevenue.11|投资损失
 is.TotalRevenue.11|银行投资收益
 is.TotalRevenue.11.01|对联营企业和合营企业的投资损益
+is.TotalRevenue.11.01|对联营企业和合营企业的投资收益
 is.TotalRevenue.11.01|对联营企业和合营企业投资收益
 is.TotalRevenue.11.01|对联营公司和合营公司的投资收益
 is.TotalRevenue.11.01|对联营企业和合营企业投资(损失)╱收益

@@ -102,6 +102,19 @@ class LineItemChart:
 
     def get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
         """Return every exact normalized-caption match in this chart's statement family."""
+        # Explicit ignored disclosures take precedence over their bare captions.
+        # Keep source labels intact; remove the disclosure prefix only in the
+        # matching key, identically for chart aliases and incoming captions.
+        source_name = clean_cell_text(name)
+        if any(item.item_id == "0" and clean_cell_text(alias) == source_name
+               for alias, item in self.items.items()):
+            return ()
+
+        def matching_key(label):
+            return normalize_statement_label(
+                label, balance_sheet=statement == "balance_sheet",
+            ).removeprefix("其中:")
+
         ranges = {"balance_sheet": None, "income_statement": None,
                   "cash_flow_statement": None}
         if statement not in ranges:
@@ -110,7 +123,7 @@ class LineItemChart:
             start, end = ranges[statement] or ("", "")
             index: dict[str, list[str]] = {}
             for alias, item_ids in self._alias_item_ids.items():
-                normalized = normalize_statement_label(alias, balance_sheet=statement == "balance_sheet")
+                normalized = matching_key(alias)
                 candidates = index.setdefault(normalized, [])
                 for item_id in item_ids:
                     family = item_id_family(item_id)
@@ -126,7 +139,7 @@ class LineItemChart:
                     if in_family and item_id not in candidates:
                         candidates.append(item_id)
             self._candidate_indexes[statement] = index
-        normalized = normalize_statement_label(name, balance_sheet=statement == "balance_sheet")
+        normalized = matching_key(name)
         return tuple(self._items_by_id[item_id]
                      for item_id in self._candidate_indexes[statement].get(normalized, ()))
 

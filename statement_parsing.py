@@ -204,6 +204,7 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
         "取得借款收到的现金" : [
             "借款所收到的现金",
         ],
+        "汇率变动对现金和现金等价物的影响" : ["汇率变动对现金的影响"],
 
         "期初现金和现金等价物余额" : [
             "加：期初现金及现金等价物余额",
