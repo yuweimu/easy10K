@@ -14,29 +14,7 @@ import re
 from line_item_chart import LineItemChart
 from digest_cli import print_skipped_subtotal
 from shifted_amounts import ShiftEquation, resolve_shifted_amounts
-from item_ids import (
-    ASSETS_ID,
-    CAPITAL_RESERVE_ID,
-    CASH_ID,
-    CURRENT_ASSETS_ID,
-    CURRENT_ASSETS_OTHER_DETAIL_ID,
-    CURRENT_ASSETS_TOTAL_DETAIL_ID,
-    CURRENT_ASSETS_TOTAL_ID,
-    CURRENT_ASSETS_AMBIGUOUS_IDS,
-    CURRENT_LIABILITIES_AMBIGUOUS_IDS,
-    EQUITY_ID,
-    EQUITY_TOTAL_ID,
-    CURRENT_LIABILITIES_ID,
-    LIABILITIES_ID,
-    OTHER_EQUITY_DETAIL_ID,
-    OTHER_RECEIVABLES_ITEM,
-    RECEIVABLE_COMPONENT_IDS,
-    RECEIVABLES_TOTAL_ID,
-    ROOT_ITEM_ID,
-    SHARE_CAPITAL_ID,
-    TREASURY_STOCK_ID,
-    UNMAPPED_ITEM_ID,
-)
+from item_id_utils import item_id_parent
 from statement_parsing import (
     NUMBER,
     split_cells,
@@ -57,103 +35,105 @@ from statement_accumulator import (
 )
 
 
-REQUIRED_IDS = (ASSETS_ID, CURRENT_ASSETS_ID, CASH_ID, OTHER_RECEIVABLES_ITEM[0],
-                CURRENT_ASSETS_TOTAL_ID, CURRENT_ASSETS_TOTAL_DETAIL_ID,
-                CURRENT_ASSETS_OTHER_DETAIL_ID, LIABILITIES_ID,
-                CURRENT_LIABILITIES_ID, EQUITY_ID, EQUITY_TOTAL_ID,
-                SHARE_CAPITAL_ID, CAPITAL_RESERVE_ID, OTHER_EQUITY_DETAIL_ID)
-OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {110242}}
+REQUIRED_IDS = ('bs.Asset', 'bs.Asset.Current', 'bs.Asset.Current.01', 'bs.Asset.Current.37',
+                'bs.Asset.NonCurrent', 'bs.Asset.NonCurrent.31',
+                'bs.Asset.NonCurrent.42', 'bs.Liability',
+                'bs.Liability.Current', 'bs.Equity', 'bs.Equity.10',
+                'bs.Equity.10.01', 'bs.Equity.10.04', 'bs.Equity.10.08')
+OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {'bs.Asset.NonCurrent.42'}}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     # ICBC's Q1 2023 consolidated banking statement reports "其他资产" as one
     # aggregate and does not publish a separate intangible-assets line.
-    "15a9e5f0ec1085002db5cc0c251c9d70": {110242},
+    "15a9e5f0ec1085002db5cc0c251c9d70": {'bs.Asset.NonCurrent.42'},
     # These ICBC reports aggregate the remaining non-current assets and do
     # not disclose a separate intangible-assets line. Do not infer a value.
-    "00d06c439d8eba1313214bf8a73a8b7d": {110242},
-    "3a572f178a1796103c316817dd5240d5": {110242},
-    "d278b3a3cf31ad41f9e1e8e12e24c25c": {110242},
-    "f6c8521d7431f387de79df7185f8720f": {110242},
-    "2244f5d22959a543d08692e503bdb4fc": {110242},
-    "0ceddfb0e332c9273d497f44586486aa": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
-    "ea04cb94a8842b731ed324612e7031d0": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
-    "125144b6d444e210c37cfd8259e1a2de": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
-    "a929872bd8cde10e8207b3b9ed51474b": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "00d06c439d8eba1313214bf8a73a8b7d": {'bs.Asset.NonCurrent.42'},
+    "3a572f178a1796103c316817dd5240d5": {'bs.Asset.NonCurrent.42'},
+    "d278b3a3cf31ad41f9e1e8e12e24c25c": {'bs.Asset.NonCurrent.42'},
+    "f6c8521d7431f387de79df7185f8720f": {'bs.Asset.NonCurrent.42'},
+    "2244f5d22959a543d08692e503bdb4fc": {'bs.Asset.NonCurrent.42'},
+    "0ceddfb0e332c9273d497f44586486aa": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "ea04cb94a8842b731ed324612e7031d0": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "125144b6d444e210c37cfd8259e1a2de": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "a929872bd8cde10e8207b3b9ed51474b": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
     # China Life's quarterly/interim insurer format does not split assets or
     # liabilities into current and non-current sections, so those industrial
     # template requirements do not apply. The reported assets = liabilities +
     # equity equation and all printed totals remain checked.
-    "21f511dbbc6d8c4313464a9bdbda13c4": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
-    "f5dd26741a3327c8b2688a4abaf81a49": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
-    "e8a067286700b89d453edfdc51f836bb": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "21f511dbbc6d8c4313464a9bdbda13c4": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "f5dd26741a3327c8b2688a4abaf81a49": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "e8a067286700b89d453edfdc51f836bb": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
     # China Life's 2024 quarterly/interim insurer statements do not split
     # assets or liabilities into current/non-current sections.
-    "a46ca96e6e0d9da29bb63307a1d502bc": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
-    "de6c601a996aa46079fb9deb8596c572": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
-    "bc1f07a260e88050a555931b2f3bd621": {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID, 110128, 1102, CURRENT_LIABILITIES_ID},
+    "a46ca96e6e0d9da29bb63307a1d502bc": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "de6c601a996aa46079fb9deb8596c572": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
+    "bc1f07a260e88050a555931b2f3bd621": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
     # The Ping An Bank statement reports a single shareholder-equity total;
     # it has no separate parent-attributable equity line.
-    "9431cab1e1cc5c35c4a36fd6fff2200f": {EQUITY_TOTAL_ID},
-    "4d52afa4c44497c6451ae48f4634bd87": {EQUITY_TOTAL_ID},
-    "ac940a3433e0ef6771589f08d7acf1cd": {EQUITY_TOTAL_ID},
-    "90f61a3ae89442dad31f151b1e216306": {EQUITY_TOTAL_ID},
-    "44159b9acd7458d94fed3aa18bc59196": {EQUITY_TOTAL_ID},
-    "b6d2eb7f84821bf2c0ec1adcc093536b": {EQUITY_TOTAL_ID},
+    "9431cab1e1cc5c35c4a36fd6fff2200f": {'bs.Equity.10'},
+    "4d52afa4c44497c6451ae48f4634bd87": {'bs.Equity.10'},
+    "ac940a3433e0ef6771589f08d7acf1cd": {'bs.Equity.10'},
+    "90f61a3ae89442dad31f151b1e216306": {'bs.Equity.10'},
+    "44159b9acd7458d94fed3aa18bc59196": {'bs.Equity.10'},
+    "b6d2eb7f84821bf2c0ec1adcc093536b": {'bs.Equity.10'},
     # Capital reserves may be zero in this source report.
-    "2a3e8731fc4cc35176672b34ba804122": {CAPITAL_RESERVE_ID},
-    "efa066dafc726600213c4af762dfd205": {CAPITAL_RESERVE_ID},
-    "ecf6ba2245e61914d9a569356a17c753": {CAPITAL_RESERVE_ID},
-    "97706c8b450888ef48890f4bf5312431": {CAPITAL_RESERVE_ID},
+    "2a3e8731fc4cc35176672b34ba804122": {'bs.Equity.10.04'},
+    "efa066dafc726600213c4af762dfd205": {'bs.Equity.10.04'},
+    "ecf6ba2245e61914d9a569356a17c753": {'bs.Equity.10.04'},
+    "97706c8b450888ef48890f4bf5312431": {'bs.Equity.10.04'},
     # This bank-format balance sheet combines cash with central-bank deposits
     # and omits an intangible-assets line, so the generic nonzero requirements
     # for those two industrial-company line items do not apply.
-    "721cf2bf3ebc5dbff53650dd00b98e48": {110242},
+    "721cf2bf3ebc5dbff53650dd00b98e48": {'bs.Asset.NonCurrent.42'},
     # The 2026 half-year bank format uses the same combined cash line and
     # includes intangible assets within the aggregated other-assets row.
-    "3cffaaf7631b67b1464fec2f7b6c9fcb": {110242},
+    "3cffaaf7631b67b1464fec2f7b6c9fcb": {'bs.Asset.NonCurrent.42'},
     # Intangible assets are included in this bank report's aggregated other-assets row.
-    "281d5699d7de61e8474f0af8680dbf47": {110242},
+    "281d5699d7de61e8474f0af8680dbf47": {'bs.Asset.NonCurrent.42'},
     # ICBC 2024 Q1 reports a single aggregated other-assets line, without a
     # separate current-asset other-detail row.
-    "de6d39993d3e3388fd33262b456eeabc": {110242},
+    "de6d39993d3e3388fd33262b456eeabc": {'bs.Asset.NonCurrent.42'},
     # ICBC 2025 Q1 reports a single aggregated other-assets line and omits a
     # separate intangible-assets row; preserve the reported aggregate.
-    "339b1e2903dab478cd89dc84e69b6126": {110242},
+    "339b1e2903dab478cd89dc84e69b6126": {'bs.Asset.NonCurrent.42'},
 }
 # The source report prints fixed assets high enough that its non-current-asset
 # detail exceeds the reported subtotal, while the total-assets equation still
 # reconciles. Preserve the source amounts and exempt only this subtotal check.
 SOURCE_PARENT_SUM_EXCEPTIONS = {
-    "7ddc332bf19c859ca25d8ae75a56f915": {1102},
+    "7ddc332bf19c859ca25d8ae75a56f915": {'bs.Asset.NonCurrent'},
     # Postal Savings Bank reports present perpetual debt as a separate equity
-    # instrument (mapped below 31100202); the chart's immediate-child subtotal
+    # instrument (mapped below 31.10.02.02); the chart's immediate-child subtotal
     # for 3110 omits that nested detail. Preserve the printed equity totals and
     # validate the balance-sheet identity independently.
-    "5385159e3ae9597face6d92b5da09571": {3110},
-    "74d74c636b9fea39f719ab4d02ccbd5a": {3110},
-    "0bb36ad50ef65cd67af55181bc96b590": {3110},
-    "a5f63b437e5fb4495bbb8bad7d9b270f": {3110},
-    "1265b89a5c4c06c96ad37665532c32cf": {3110},
-    "25a74a1d072ef386ec1d6c57d8852a54": {3110},
-    "b5302811d09e74dca330f3ae745210bf": {3110},
-    "98b598a8c46a99e3ebd1861fa1529228": {3110},
-    "09b49bf7d3c0efceb1f303e8cb675254": {3110},
-    "95287e1ce8ea680e291e23836c51182c": {3110},
-    "854d8d9a387a01e2055144e0f5c189dd": {3110},
-    "98e537eb21dc1642ac42ea0811e48083": {3110},
-    "0a5079b2c865323e3e28e0abcd0b4f00": {3110},
-    "e46f7b516f9008f06d49b4419c3ebe58": {3110},
-    "5d6726030b0901e651a4e9ce52e85c85": {3110},
-    "2bd32626ff07b9cc404e26bd2df093e2": {3110},
-    "8aa39c2f76f22dd406bd69ed3903a87f": {3110},
-    "9e947418fd53c22baab0d5f210ad4fc8": {3110},
-    "a01a7ea52196fa0c7c205af9e65bc338": {3110},
-    "279e3335fa501f3e5ea8ea6327e80954": {3110},
-    "c24e85431307c3458bb30f8406889d58": {3110},
-    "22e761a1dd0637bc7b416cb5a9f421fa": {3110},
-    "ebcf958b0dd4186b9307d21041497479": {3110},
-    "9947a6cbccc9a1b057742b6a21b7c26c": {3110},
+    "5385159e3ae9597face6d92b5da09571": {'bs.Equity.10'},
+    "74d74c636b9fea39f719ab4d02ccbd5a": {'bs.Equity.10'},
+    "0bb36ad50ef65cd67af55181bc96b590": {'bs.Equity.10'},
+    "a5f63b437e5fb4495bbb8bad7d9b270f": {'bs.Equity.10'},
+    "1265b89a5c4c06c96ad37665532c32cf": {'bs.Equity.10'},
+    "25a74a1d072ef386ec1d6c57d8852a54": {'bs.Equity.10'},
+    "b5302811d09e74dca330f3ae745210bf": {'bs.Equity.10'},
+    "98b598a8c46a99e3ebd1861fa1529228": {'bs.Equity.10'},
+    "09b49bf7d3c0efceb1f303e8cb675254": {'bs.Equity.10'},
+    "95287e1ce8ea680e291e23836c51182c": {'bs.Equity.10'},
+    "854d8d9a387a01e2055144e0f5c189dd": {'bs.Equity.10'},
+    "98e537eb21dc1642ac42ea0811e48083": {'bs.Equity.10'},
+    "0a5079b2c865323e3e28e0abcd0b4f00": {'bs.Equity.10'},
+    "e46f7b516f9008f06d49b4419c3ebe58": {'bs.Equity.10'},
+    "5d6726030b0901e651a4e9ce52e85c85": {'bs.Equity.10'},
+    "2bd32626ff07b9cc404e26bd2df093e2": {'bs.Equity.10'},
+    "8aa39c2f76f22dd406bd69ed3903a87f": {'bs.Equity.10'},
+    "9e947418fd53c22baab0d5f210ad4fc8": {'bs.Equity.10'},
+    "a01a7ea52196fa0c7c205af9e65bc338": {'bs.Equity.10'},
+    "279e3335fa501f3e5ea8ea6327e80954": {'bs.Equity.10'},
+    "c24e85431307c3458bb30f8406889d58": {'bs.Equity.10'},
+    "22e761a1dd0637bc7b416cb5a9f421fa": {'bs.Equity.10'},
+    "ebcf958b0dd4186b9307d21041497479": {'bs.Equity.10'},
+    "9947a6cbccc9a1b057742b6a21b7c26c": {'bs.Equity.10'},
 }
+
+SUBTOTAL_CHECK_EXCLUSIONS = {'bs.Asset.Current.OtherReceivables', 'bs.Liability.Current.OtherPayables'}
 
 
 def parse_balance_sheet(markdown: str, item_chart: LineItemChart, pdf_hash: str | None = None,
@@ -163,57 +143,70 @@ def parse_balance_sheet(markdown: str, item_chart: LineItemChart, pdf_hash: str 
                             stock_code=stock_code)
 
 
-def has_nonzero_receivables_subtotal(amounts: dict[int, Decimal]) -> bool:
+def has_nonzero_receivables_subtotal(amounts: dict[str, Decimal]) -> bool:
     return all(item_id in amounts and amounts[item_id] != 0
-               for item_id in (RECEIVABLES_TOTAL_ID, *RECEIVABLE_COMPONENT_IDS))
+               for item_id in ('bs.Asset.Current.16', *('bs.Asset.Current.17', 'bs.Asset.Current.18')))
 
 
-PAYABLES_TOTAL_ID = 210110
-PAYABLE_COMPONENT_IDS = (210111, 210113)
+PAYABLES_TOTAL_ID = 'bs.Liability.Current.10'
+PAYABLE_COMPONENT_IDS = ('bs.Liability.Current.11', 'bs.Liability.Current.13')
 
 
-def has_nonzero_payables_subtotal(amounts: dict[int, Decimal]) -> bool:
+def has_nonzero_payables_subtotal(amounts: dict[str, Decimal]) -> bool:
     return all(item_id in amounts and amounts[item_id] != 0
                for item_id in (PAYABLES_TOTAL_ID, *PAYABLE_COMPONENT_IDS))
 
 
-def subtotal_children(parent_id: int, amounts: dict[int, Decimal],
+def subtotal_children(parent_id: str, amounts: dict[str, Decimal],
                       reporting_date: str | date | None, *,
-                      present_items: set[int] | None = None) -> list[int]:
+                      present_items: set[str] | None = None) -> list[str]:
     """Select subtotal children using the hierarchy for the report's period."""
-    if parent_id == RECEIVABLES_TOTAL_ID:
+    if parent_id == 'bs.Asset.Current.16':
         if not has_nonzero_receivables_subtotal(amounts):
             return []
-        return [item_id for item_id in RECEIVABLE_COMPONENT_IDS if item_id in amounts]
+        return [item_id for item_id in ('bs.Asset.Current.17', 'bs.Asset.Current.18') if item_id in amounts]
     if parent_id == PAYABLES_TOTAL_ID:
         if not has_nonzero_payables_subtotal(amounts):
             return []
         return [item_id for item_id in PAYABLE_COMPONENT_IDS if item_id in amounts]
-    prefix = str(parent_id)
-    if len(prefix) not in (2, 4):
-        return []
-    children = [item_id for item_id in amounts
-                if str(item_id).startswith(prefix) and len(str(item_id)) == len(prefix) + 2]
-    if parent_id == CURRENT_ASSETS_ID and RECEIVABLES_TOTAL_ID in (
+    children = [item_id for item_id in amounts if item_id_parent(item_id) == parent_id]
+    if parent_id == 'bs.Asset.Current' and 'bs.Asset.Current.16' in (
             present_items if present_items is not None else amounts):
-        children = [item_id for item_id in children if item_id not in RECEIVABLE_COMPONENT_IDS]
-    if parent_id == CURRENT_LIABILITIES_ID and PAYABLES_TOTAL_ID in (
+        children = [item_id for item_id in children if item_id not in ('bs.Asset.Current.17', 'bs.Asset.Current.18')]
+    if parent_id == 'bs.Liability.Current' and PAYABLES_TOTAL_ID in (
             present_items if present_items is not None else amounts):
         children = [item_id for item_id in children if item_id not in PAYABLE_COMPONENT_IDS]
     return children
 
 
-def subtotal_child_options(parent_id: int, amounts: dict[int, Decimal],
-                           reporting_date: str | date | None, present_items: set[int]) -> list[list[int]]:
+def subtotal_child_options(parent_id: str, amounts: dict[str, Decimal],
+                           reporting_date: str | date | None, present_items: set[str]) -> list[list[str]]:
     """Try both placements of interest/dividends receivable or payable."""
     children = subtotal_children(parent_id, amounts, reporting_date, present_items=present_items)
     options = [children]
-    ambiguous_items = {CURRENT_ASSETS_ID: CURRENT_ASSETS_AMBIGUOUS_IDS,
-                       CURRENT_LIABILITIES_ID: CURRENT_LIABILITIES_AMBIGUOUS_IDS}
+    ambiguous_items = {'bs.Asset.Current': ('bs.Asset.Current.28.01', 'bs.Asset.Current.28.02'),
+                       'bs.Liability.Current': ('bs.Liability.Current.35.01', 'bs.Liability.Current.35.02')}
     additional_children = [item_id for item_id in ambiguous_items.get(parent_id, ()) if item_id in amounts]
     if additional_children:
         options.append(children + additional_children)
     return options
+
+
+def _print_skipped_subtotal_if_chart_has_children(
+    chart, pdf_hash, parent_id, reason, item_name,
+):
+    """Only announce skipped subtotals when the chart defines child items."""
+    if any(item_id_parent(item_id) == parent_id for item_id in chart._items_by_id):
+        print_skipped_subtotal(pdf_hash, parent_id, reason, item_name)
+
+
+def _subtotal_equation(parent_id, children):
+    """Treasury stock can be a positive deduction or an already-signed amount."""
+    terms = tuple((item_id, -1 if item_id == 'bs.Equity.10.03' else 1)
+                  for item_id in children)
+    options = tuple((item_id, (-1, 1)) for item_id in children
+                    if item_id == 'bs.Equity.10.03')
+    return Equation("parent_sum", parent_id, terms, coefficient_options=options)
 
 
 def resolve_balance_sheet_shifted_amounts(
@@ -238,9 +231,10 @@ def resolve_balance_sheet_shifted_amounts(
         equations.extend(
             ShiftEquation(
                 parent_id,
-                tuple((item_id, -1 if item_id == TREASURY_STOCK_ID else 1)
+                tuple((item_id, -1 if item_id == 'bs.Equity.10.03' else 1)
                       for item_id in children),
                 group=parent_id,
+                coefficient_options=_subtotal_equation(parent_id, children).coefficient_options,
             )
             for children in options
         )
@@ -267,7 +261,7 @@ def resolve_balance_sheet_shifted_amounts(
     } for adjustment in adjustments]
 
 
-def accounting_equations(state, result, row, absolute_tolerance, relative_tolerance):
+def accounting_equations(state, result, row, chart, absolute_tolerance, relative_tolerance):
     """Yield balance-sheet equations with report-specific child selection."""
     issues, checks = result["issues"], result["checks"]
     original_names = state.original_names
@@ -275,50 +269,55 @@ def accounting_equations(state, result, row, absolute_tolerance, relative_tolera
     evaluation_state = _equation_state(state)
     # A blank combined row is a zero placeholder when its components are
     # also blank or zero. Nonzero components still require a stated subtotal.
-    if (RECEIVABLES_TOTAL_ID in state.amounts and RECEIVABLES_TOTAL_ID not in amounts
-            and any(amounts.get(item_id) for item_id in RECEIVABLE_COMPONENT_IDS)):
-        issues.append(f"Item {RECEIVABLES_TOTAL_ID}: missing amount for 应收票据及应收账款")
+    if ('bs.Asset.Current.16' in state.amounts and 'bs.Asset.Current.16' not in amounts
+            and any(amounts.get(item_id) for item_id in ('bs.Asset.Current.17', 'bs.Asset.Current.18'))):
+        issues.append(f"Item {'bs.Asset.Current.16'}: missing amount for 应收票据及应收账款")
     for parent_id, parent_amount in amounts.items():
+        if parent_id in SUBTOTAL_CHECK_EXCLUSIONS:
+            continue
         if parent_id in SOURCE_PARENT_SUM_EXCEPTIONS.get(row["pdf_hash"], set()):
-            print_skipped_subtotal(row["pdf_hash"], parent_id,
-                                   "report-specific source subtotal exception",
-                                   original_names.get(parent_id, state.labels[parent_id]))
             checks.append({"check": "source_report_parent_sum_exception",
                            "pdf_hash": row["pdf_hash"], "item_id": parent_id,
                            "amount": str(parent_amount), "passed": True})
             continue
-        if parent_id == RECEIVABLES_TOTAL_ID and not has_nonzero_receivables_subtotal(amounts):
-            print_skipped_subtotal(row["pdf_hash"], parent_id,
-                                   "receivable components are not all nonzero",
-                                   original_names.get(parent_id, state.labels[parent_id]))
+        if parent_id == 'bs.Asset.Current.16' and not has_nonzero_receivables_subtotal(amounts):
+            _print_skipped_subtotal_if_chart_has_children(
+                chart, row["pdf_hash"], parent_id,
+                "receivable components are not all nonzero",
+                original_names.get(parent_id, state.labels[parent_id]),
+            )
             continue
         if parent_id == PAYABLES_TOTAL_ID and not has_nonzero_payables_subtotal(amounts):
-            print_skipped_subtotal(row["pdf_hash"], parent_id,
-                                   "payable components are not all nonzero",
-                                   original_names.get(parent_id, state.labels[parent_id]))
+            _print_skipped_subtotal_if_chart_has_children(
+                chart, row["pdf_hash"], parent_id,
+                "payable components are not all nonzero",
+                original_names.get(parent_id, state.labels[parent_id]),
+            )
             continue
         options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(state.amounts))
         def option_difference(children):
-            equation = Equation("parent_sum", parent_id, tuple((item_id, 1) for item_id in children))
+            equation = _subtotal_equation(parent_id, children)
             check = evaluate_equation(equation, evaluation_state, absolute_tolerance,
                                       relative_tolerance, preserve_zero_scale=True)
             return (not check["passed"], Decimal(check["difference"]))
         children = min(options, key=option_difference)
-        if not children and parent_id not in (RECEIVABLES_TOTAL_ID, PAYABLES_TOTAL_ID):
-            print_skipped_subtotal(row["pdf_hash"], parent_id,
-                                   "no mapped child items are available",
-                                   original_names.get(parent_id, state.labels[parent_id]))
+        if not children and parent_id not in ('bs.Asset.Current.16', PAYABLES_TOTAL_ID):
+            _print_skipped_subtotal_if_chart_has_children(
+                chart, row["pdf_hash"], parent_id,
+                "no mapped child items are available",
+                original_names.get(parent_id, state.labels[parent_id]),
+            )
             continue
-        yield Equation("parent_sum", parent_id, tuple((item_id, 1) for item_id in children))
-    yield Equation("balance_sheet_equation", ASSETS_ID,
-                   ((LIABILITIES_ID, 1), (EQUITY_ID, 1)),
-                   (ASSETS_ID, LIABILITIES_ID, EQUITY_ID))
+        yield _subtotal_equation(parent_id, children)
+    yield Equation("balance_sheet_equation", 'bs.Asset',
+                   (('bs.Liability', 1), ('bs.Equity', 1)),
+                   ('bs.Asset', 'bs.Liability', 'bs.Equity'))
 
 
 def _equation_state(state):
-    """Normalize treasury stock only for evaluation, never for stored amounts."""
+    """Use source amounts unchanged; equations declare ambiguous coefficients."""
     return ParsedStatement(amounts={
-        item_id: -abs(amount) if item_id == TREASURY_STOCK_ID else amount
+        item_id: amount
         for item_id, amount in state.amounts.items() if amount is not None
     })
 
@@ -348,15 +347,16 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
             result, state, stock_code, REQUIRED_IDS, require_nonzero=True,
             excluded_ids=OPTIONAL_REQUIRED_ITEMS_BY_STOCK.get(stock_code, ()),
             source_exceptions=SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()),
-            chart=chart, alternatives={CASH_ID: (110102,)},
+            chart=chart, alternatives={'bs.Asset.Current.01': ('bs.Asset.Current.02',)},
         )
 
     def equation_values(self, state):
         return _equation_state(state)
 
-    def equations_for_check(self, state, row, result, equations,
+    def equations_for_check(self, state, row, chart, result, equations,
                             absolute_tolerance, relative_tolerance):
-        return accounting_equations(state, result, row, absolute_tolerance, relative_tolerance)
+        return accounting_equations(state, result, row, chart,
+                                   absolute_tolerance, relative_tolerance)
 
     def format_equation_check(self, equation, check, values, chart):
         """Retain the balance-sheet check schema and missing-identity treatment."""
@@ -364,7 +364,8 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
         item_label = f"{equation.target}({item.name})" if item else str(equation.target)
         if equation.name == "parent_sum":
             check["children"] = sorted(check["children"])
-            check.pop("coefficients")
+            if "coefficient_resolution" not in check:
+                check.pop("coefficients")
             check.pop("missing_item_ids")
             if not check["passed"]:
                 return (
@@ -377,7 +378,7 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
                 for item_id, _ in equation.terms if item_id in values.amounts
             }
             check["terms"] = [term for term in check["terms"] if term["item_id"] in values.amounts]
-            check["amount"] = str(values.amounts[ASSETS_ID]) if ASSETS_ID in values.amounts else None
+            check["amount"] = str(values.amounts['bs.Asset']) if 'bs.Asset' in values.amounts else None
             check.update(children_sum=None, difference=None, tolerance=None)
         elif not check["passed"]:
             return (

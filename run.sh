@@ -7,6 +7,7 @@ DRY_RUN=""
 EQUATION="--equation"
 EQUATION=""
 
+# python run.py --reextract "$stock"
 python run.py "$stock"
 
 

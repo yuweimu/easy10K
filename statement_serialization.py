@@ -1,6 +1,5 @@
 """Serialization of statement amounts and per-share units."""
 
-from item_ids import EPS_ID, EPS_DILUTED_ID, PER_SHARE_ITEMS_ID, NET_PROFIT_OPERATIONS_ID, NET_PROFIT_OWNERSHIP_ID
 
 
 def serialize_items(amounts, items_by_id, original_names, multiplier, *,
@@ -30,7 +29,7 @@ def serialize_statement_items(state, chart, statement, multiplier):
     balance_sheet = statement == "balance_sheet"
     return serialize_items(
         state.amounts, chart._items_by_id, state.original_names, multiplier,
-        per_share_ids={EPS_ID, EPS_DILUTED_ID} if statement == "income_statement" else (),
-        excluded_ids=() if balance_sheet else {NET_PROFIT_OPERATIONS_ID, NET_PROFIT_OWNERSHIP_ID, PER_SHARE_ITEMS_ID},
+        per_share_ids={'is.EPS.01', 'is.EPS.03'} if statement == "income_statement" else (),
+        excluded_ids=() if balance_sheet else {'is.NetProfit.01', 'is.NetProfit.02', 'is.EPS'},
         include_amount_unit=not balance_sheet, zero_multiplier_is_missing=not balance_sheet,
     )

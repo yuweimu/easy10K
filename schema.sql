@@ -79,7 +79,7 @@ CREATE INDEX IF NOT EXISTS report_digestion_stock_code_idx
 CREATE TABLE IF NOT EXISTS balance_sheet_items (
     stock_code VARCHAR(12) NOT NULL,
     reporting_date DATE NOT NULL,
-    item_id INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
     amount NUMERIC(20, 2) NOT NULL,
     CONSTRAINT balance_sheet_items_stock_date_item_key
         UNIQUE (stock_code, reporting_date, item_id)
@@ -93,6 +93,7 @@ DO $$ BEGIN
                 'OR (a.report_creation_time = b.report_creation_time AND a.ctid > b.ctid))';
     END IF;
 END $$;
+
 ALTER TABLE balance_sheet_items DROP COLUMN IF EXISTS report_creation_time CASCADE;
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'balance_sheet_items'::regclass
@@ -106,7 +107,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS income_statement_items (
     stock_code VARCHAR(12) NOT NULL,
     reporting_date DATE NOT NULL,
-    item_id INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
     amount NUMERIC(28, 8) NOT NULL,
     CONSTRAINT income_statement_items_stock_date_item_key
         UNIQUE (stock_code, reporting_date, item_id)
@@ -132,11 +133,96 @@ END $$;
 CREATE TABLE IF NOT EXISTS cash_flow_statement_items (
     stock_code VARCHAR(12) NOT NULL,
     reporting_date DATE NOT NULL,
-    item_id INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
     amount NUMERIC(28, 8) NOT NULL,
     CONSTRAINT cash_flow_statement_items_stock_date_item_key
         UNIQUE (stock_code, reporting_date, item_id)
 );
+
+-- Item IDs are opaque identifiers, not numbers; store them as text.
+DO $$
+DECLARE item_table TEXT;
+BEGIN
+    FOREACH item_table IN ARRAY ARRAY['balance_sheet_items', 'income_statement_items', 'cash_flow_statement_items']
+    LOOP
+        IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = item_table
+              AND column_name = 'item_id' AND data_type <> 'text'
+        ) THEN
+            EXECUTE format('ALTER TABLE %I ALTER COLUMN item_id TYPE TEXT USING item_id::text', item_table);
+        END IF;
+    END LOOP;
+END $$;
+
+-- Canonical item IDs use named roots and dotted two-digit hierarchy segments (Asset.01.01).
+-- Convert existing undotted IDs in place; amounts and other identifiers are untouched.
+DO $$
+DECLARE item_table TEXT;
+BEGIN
+    FOREACH item_table IN ARRAY ARRAY['balance_sheet_items', 'income_statement_items', 'cash_flow_statement_items']
+    LOOP
+        EXECUTE format($migration$
+            UPDATE %I AS item
+            SET item_id = (
+                SELECT string_agg(substr(item.item_id, position, 2), '.' ORDER BY position)
+                FROM generate_series(1, length(item.item_id), 2) AS positions(position)
+            )
+            WHERE item.item_id ~ '^[0-9]{4,}$'
+              AND (length(item.item_id) - 2) %% 2 = 0
+        $migration$, item_table);
+        EXECUTE format(
+            'UPDATE %I SET item_id = ''Asset'' || substr(item_id, 3) '
+            'WHERE item_id = ''11'' OR item_id LIKE ''11.%%''',
+            item_table
+        );
+        EXECUTE format($migration$
+            UPDATE %I
+            SET item_id = CASE
+                WHEN item_id = '21' OR item_id LIKE '21.%%' THEN 'Liability' || substr(item_id, 3)
+                WHEN item_id = '31' OR item_id LIKE '31.%%' THEN 'Equity' || substr(item_id, 3)
+                WHEN item_id = '41' OR item_id LIKE '41.%%' THEN 'TotalRevenue' || substr(item_id, 3)
+            END
+            WHERE item_id = '21' OR item_id LIKE '21.%%'
+               OR item_id = '31' OR item_id LIKE '31.%%'
+               OR item_id = '41' OR item_id LIKE '41.%%'
+        $migration$, item_table);
+        EXECUTE format($migration$
+            UPDATE %I
+            SET item_id = CASE
+                WHEN item_id ~ '^Asset(\.|$)' THEN 'bs.' || item_id
+                WHEN item_id ~ '^Liability(\.|$)' THEN 'bs.' || item_id
+                WHEN item_id ~ '^Equity(\.|$)' THEN 'bs.' || item_id
+                WHEN item_id ~ '^TotalRevenue(\.|$)' THEN 'is.' || item_id
+                WHEN item_id ~ '^(4[2-9]|5[0-9]|60)(\.|$)' THEN 'is.' || item_id
+                WHEN item_id ~ '^8[1-7](\.|$)' THEN 'cf.' || item_id
+            END
+            WHERE item_id ~ '^(Asset|Liability|Equity|TotalRevenue)(\.|$)'
+               OR item_id ~ '^(4[2-9]|5[0-9]|60)(\.|$)'
+               OR item_id ~ '^8[1-7](\.|$)'
+        $migration$, item_table);
+        EXECUTE format($migration$
+            UPDATE %I
+            SET item_id = CASE
+                WHEN item_id ~ '^cf\.81(\.|$)' THEN 'cf.operating' || substr(item_id, 6)
+                WHEN item_id ~ '^cf\.82(\.|$)' THEN 'cf.investing' || substr(item_id, 6)
+                WHEN item_id ~ '^cf\.83(\.|$)' THEN 'cf.financing' || substr(item_id, 6)
+            END
+            WHERE item_id ~ '^cf\.8[1-3](\.|$)'
+        $migration$, item_table);
+        EXECUTE format($migration$
+            UPDATE %I
+            SET item_id = CASE
+                WHEN item_id ~ '^is\.42(\.|$)' THEN 'is.TotalCosts' || substr(item_id, 6)
+                WHEN item_id ~ '^is\.56(\.|$)' THEN 'is.NetProfit' || substr(item_id, 6)
+                WHEN item_id ~ '^is\.57(\.|$)' THEN 'is.OCI' || substr(item_id, 6)
+                WHEN item_id ~ '^is\.58(\.|$)' THEN 'is.TCI' || substr(item_id, 6)
+                WHEN item_id ~ '^is\.59(\.|$)' THEN 'is.EPS' || substr(item_id, 6)
+            END
+            WHERE item_id ~ '^is\.(42|56|57|58|59)(\.|$)'
+        $migration$, item_table);
+    END LOOP;
+END $$;
 
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'cash_flow_statement_items' AND column_name = 'report_creation_time') THEN

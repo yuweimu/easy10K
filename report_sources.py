@@ -17,6 +17,7 @@ from statement_parsing import clean_cell_text, parse_cell_amount
 from statement_metadata import UNITS
 from digest_cli import is_banking_company, is_insurance_company
 from line_item_chart import LineItemChart
+from item_id_utils import canonical_item_id
 
 
 def normalized_bbox(page, bbox):
@@ -46,7 +47,7 @@ def render_page(path, pdf_hash, page_number, cache_dir, *, width=960, top=0, bot
     """Cache an unannotated full page or excerpt; highlights remain UI overlays."""
     if not re.fullmatch(r"[a-f0-9]{32}", pdf_hash):
         raise ValueError("Invalid PDF hash")
-    if width not in (960, 1600) or page_number < 1 or not 0 <= top < bottom <= 1:
+    if width not in (960, '1600') or page_number < 1 or not 0 <= top < bottom <= 1:
         raise ValueError("Invalid page image parameters")
     verify_pdf(path, pdf_hash)
     directory = Path(cache_dir) / pdf_hash
@@ -59,7 +60,7 @@ def render_page(path, pdf_hash, page_number, cache_dir, *, width=960, top=0, bot
             raise ValueError("Source page is outside the PDF")
         page = document[page_number - 1]
         clip = pymupdf.Rect(0, page.rect.height * top, page.rect.width, page.rect.height * bottom)
-        scale = min(width / page.rect.width, 2600 / page.rect.height)
+        scale = min(width / page.rect.width, '2600' / page.rect.height)
         pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
         with tempfile.NamedTemporaryFile(dir=directory, suffix=".png", delete=False) as temporary:
             temporary_path = Path(temporary.name)
@@ -106,6 +107,7 @@ def _source_rows(path, statement, pdf_hash, cache_dir):
 
 def locate_source(record, item_id, path, cache_dir):
     """Require a unique row matching both the chart item and stored amount."""
+    item_id = canonical_item_id(item_id)
     verify_pdf(path, record["pdf_hash"])
     extraction = json.loads(record.get("extraction_report") or "{}")
     statement = extraction.get("balance_sheet") or {}

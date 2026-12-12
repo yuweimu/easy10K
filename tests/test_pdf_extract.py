@@ -303,7 +303,7 @@ class PDFExtractTests(unittest.TestCase):
             path = Path(directory) / "report.pdf"
             with pymupdf.open() as doc:
                 page = doc.new_page()
-                page.insert_text((30, 50), heading, fontname="china-s", fontsize=10)
+                page.insert_text((30, '50'), heading, fontname="china-s", fontsize=10)
                 page.insert_text((30, 80), "ASSETS")
                 doc.save(path)
             result = extract_report(path)
@@ -326,7 +326,7 @@ class PDFExtractTests(unittest.TestCase):
             path = Path(directory) / "report.pdf"
             with pymupdf.open() as doc:
                 page = doc.new_page()
-                for y, text in ((50, prefix + "合并及公司利润表"), (80, "PROFIT"),
+                for y, text in (('50', prefix + "合并及公司利润表"), (80, "PROFIT"),
                                 (110, prefix + "合并及公司现金流量表"), (140, "CASH")):
                     page.insert_text((30, y), text, fontname="china-s", fontsize=8)
                 doc.save(path)
@@ -355,7 +355,7 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, (heading, _, _, body) in enumerate(headings):
-                    page.insert_text((30, 50 + index * 80), heading, fontname="china-s", fontsize=8)
+                    page.insert_text((30, '50' + index * 80), heading, fontname="china-s", fontsize=8)
                     page.insert_text((30, 80 + index * 80), body)
                 doc.save(path)
             result = extract_report(path)
@@ -384,7 +384,7 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, (heading, _, _, body) in enumerate(headings):
-                    page.insert_text((30, 50 + index * 80), heading, fontname="china-s", fontsize=8)
+                    page.insert_text((30, '50' + index * 80), heading, fontname="china-s", fontsize=8)
                     page.insert_text((30, 80 + index * 80), body)
                 doc.save(path)
             result = extract_report(path)
@@ -411,7 +411,7 @@ class PDFExtractTests(unittest.TestCase):
                 with pymupdf.open() as doc:
                     page = doc.new_page()
                     for index, text in enumerate((heading, "单位：元", "PROFIT", "母公司资产负债表", "单位：元", "OTHER")):
-                        page.insert_text((30, 50 + index * 30), text, fontname="china-s", fontsize=10)
+                        page.insert_text((30, '50' + index * 30), text, fontname="china-s", fontsize=10)
                     doc.save(path)
                 result = extract_report(path)
                 self.assertIsNotNone(result.income_statement)
@@ -436,7 +436,7 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, (heading, _, _, body) in enumerate(headings):
-                    page.insert_text((30, 50 + index * 80), heading, fontname="china-s", fontsize=8)
+                    page.insert_text((30, '50' + index * 80), heading, fontname="china-s", fontsize=8)
                     page.insert_text((30, 80 + index * 80), body)
                 doc.save(path)
             result = extract_report(path)
@@ -468,7 +468,7 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, (heading, _, _, body) in enumerate(headings):
-                    page.insert_text((30, 50 + index * 80), heading, fontname="china-s", fontsize=8)
+                    page.insert_text((30, '50' + index * 80), heading, fontname="china-s", fontsize=8)
                     page.insert_text((30, 80 + index * 80), body)
                 doc.save(path)
             result = extract_report(path)
@@ -501,7 +501,7 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, (heading, _, _, body) in enumerate(headings):
-                    page.insert_text((30, 50 + index * 80), heading, fontname="china-s", fontsize=8)
+                    page.insert_text((30, '50' + index * 80), heading, fontname="china-s", fontsize=8)
                     page.insert_text((30, 80 + index * 80), body)
                 doc.save(path)
             result = extract_report(path)
@@ -540,8 +540,8 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, (title, _, body) in enumerate(headings):
-                    for offset, text in ((0, title), (25, "单位：元"), (50, body)):
-                        page.insert_text((30, 50 + index * 100 + offset), text, fontname="china-s", fontsize=10)
+                    for offset, text in ((0, title), (25, "单位：元"), ('50', body)):
+                        page.insert_text((30, '50' + index * 100 + offset), text, fontname="china-s", fontsize=10)
                 doc.save(path)
             result = extract_report(path)
         for title, field, body in headings:
@@ -571,8 +571,8 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, (heading, _, _, body) in enumerate(headings):
-                    for offset, text in ((0, heading), (25, "单位：元"), (50, body)):
-                        page.insert_text((30, 50 + index * 100 + offset), text, fontname="china-s", fontsize=10)
+                    for offset, text in ((0, heading), (25, "单位：元"), ('50', body)):
+                        page.insert_text((30, '50' + index * 100 + offset), text, fontname="china-s", fontsize=10)
                 doc.save(path)
             result = extract_report(path)
         for _, field, title, body in headings:
@@ -602,7 +602,7 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, (heading, _, _, body) in enumerate(headings):
-                    page.insert_text((30, 50 + index * 80), heading, fontname="china-s", fontsize=8)
+                    page.insert_text((30, '50' + index * 80), heading, fontname="china-s", fontsize=8)
                     page.insert_text((30, 80 + index * 80), body)
                 doc.save(path)
             result = extract_report(path)
@@ -634,7 +634,7 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, (title, _, body) in enumerate(headings):
-                    page.insert_text((30, 50 + index * 80), prefix + title, fontname="china-s", fontsize=8)
+                    page.insert_text((30, '50' + index * 80), prefix + title, fontname="china-s", fontsize=8)
                     page.insert_text((30, 80 + index * 80), body)
                 doc.save(path)
             result = extract_report(path)
@@ -663,7 +663,7 @@ class PDFExtractTests(unittest.TestCase):
                 path = Path(directory) / "report.pdf"
                 with pymupdf.open() as doc:
                     page = doc.new_page()
-                    page.insert_text((30, 50), "合并资产负债表", fontname="china-s")
+                    page.insert_text((30, '50'), "合并资产负债表", fontname="china-s")
                     if cross_page:
                         page.insert_text((30, 80), "注", fontname="china-s")
                         page = doc.new_page()
@@ -722,10 +722,10 @@ class PDFExtractTests(unittest.TestCase):
                     path = Path(directory) / "report.pdf"
                     with pymupdf.open() as doc:
                         page = doc.new_page()
-                        page.insert_text((50, 780), title, fontname="china-s")
+                        page.insert_text(('50', 780), title, fontname="china-s")
                         page = doc.new_page()
                         for index, text in enumerate(["OTHER"] * offset + ["单位：元", "STATEMENT_BODY"]):
-                            page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                            page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                         doc.save(path)
                     statement = getattr(extract_report(path), field)
                     if offset < 5:
@@ -744,10 +744,10 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, text in enumerate(("合并利润表", "FALSE_POSITIVE", "NOT_METADATA", "MORE_TEXT")):
-                    page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                    page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                 page = doc.new_page()
                 for index, text in enumerate(("合并利润表", "2026年1-6月", "ACTUAL_PROFIT")):
-                    page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                    page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                 doc.save(path)
             result = extract_report(path)
             self.assertEqual(result.income_statement.pages, [2])
@@ -766,9 +766,9 @@ class PDFExtractTests(unittest.TestCase):
                                           (income_title + "（续）", "CONTINUED"),
                                           ("合并年初到报告期末现金流量表", "CASH")):
                         page = document.new_page()
-                        page.insert_text((50, 50), heading, fontname="china-s")
-                        page.insert_text((50, 70), "单位：元", fontname="china-s")
-                        page.insert_text((50, 90), body)
+                        page.insert_text(('50', '50'), heading, fontname="china-s")
+                        page.insert_text(('50', 70), "单位：元", fontname="china-s")
+                        page.insert_text(('50', 90), body)
                     document.save(path)
                 result = extract_report(path)
                 self.assertEqual(result.income_statement.title, income_title)
@@ -782,7 +782,7 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as document:
                 page = document.new_page()
                 for index, text in enumerate(("合并利润表", "单位：元", "CURRENT", "合并年初到报告期末利润表", "单位：元", "YEAR_TO_DATE")):
-                    page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                    page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                 document.save(path)
             result = extract_report(path)
             self.assertIn("CURRENT", result.income_statement.text)
@@ -824,7 +824,7 @@ class PDFExtractTests(unittest.TestCase):
                     for lines in pages:
                         page = doc.new_page()
                         for index, text in enumerate(lines):
-                            page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                            page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                     doc.save(path)
                 result = extract_report(path)
                 self.assertIn("CONSOLIDATED", result.income_statement.text)
@@ -853,21 +853,21 @@ class PDFExtractTests(unittest.TestCase):
                 path = Path(directory) / "report.pdf"
                 with pymupdf.open() as doc:
                     page = doc.new_page()
-                    page.insert_text((50, 50), heading, fontname="china-s")
-                    page.insert_text((50, 70), "单位：元", fontname="china-s", fontsize=10)
-                    for x in (50, 340, 430, 520):
+                    page.insert_text(('50', '50'), heading, fontname="china-s")
+                    page.insert_text(('50', 70), "单位：元", fontname="china-s", fontsize=10)
+                    for x in ('50', 340, 430, 520):
                         page.draw_line((x, 80), (x, 200))
                     for y in (80, 120, 160, 200):
-                        page.draw_line((50, y), (520, y))
+                        page.draw_line(('50', y), (520, y))
                     for y, cells in (
                         (105, ("项目", "本期", "上期")),
                         (145, (ending_label, "123.45", "678.90")),
                         (185, ("UNRELATED", "999.00", "888.00")),
                     ):
-                        for x, text in zip((55, 345, 435), cells):
+                        for x, text in zip(('55', 345, 435), cells):
                             page.insert_text((x, y), text, fontname="china-s", fontsize=10)
                     page = doc.new_page()
-                    page.insert_text((50, 50), "FOLLOWING_PAGE")
+                    page.insert_text(('50', '50'), "FOLLOWING_PAGE")
                     doc.save(path)
                 result = extract_report(path)
                 statement = getattr(result, field)
@@ -889,7 +889,7 @@ class PDFExtractTests(unittest.TestCase):
                     "合并利润表", "单位：元", "（二）稀释每股收益 0.0123 0.1847", "UNRELATED",
                     "合并现金流量表", "单位：元", "CASH_CONTINUED",
                 )):
-                    page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                    page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                 doc.save(path)
             result = extract_report(path)
             self.assertIn("稀释每股收益", result.income_statement.text)
@@ -906,7 +906,7 @@ class PDFExtractTests(unittest.TestCase):
                 with pymupdf.open() as doc:
                     page = doc.new_page()
                     for index, text in enumerate(("合并资产负债表", "单位：元", ending, "UNRELATED")):
-                        page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                        page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                     doc.save(path)
                 statement = extract_report(path).balance_sheet
                 self.assertIsNotNone(statement)
@@ -923,7 +923,7 @@ class PDFExtractTests(unittest.TestCase):
                     "负债和所有者权益总计 333.00 444.00", "UNRELATED",
                     "合并利润表", "单位：元", "PROFIT",
                 )):
-                    page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                    page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                 doc.save(path)
             result = extract_report(path)
             self.assertIn("负债合计", result.balance_sheet.text)
@@ -942,7 +942,7 @@ class PDFExtractTests(unittest.TestCase):
                     "合并利润表", "单位：元", "期末现金及现金等价物余额", "PROFIT_CONTINUED",
                     "合并现金流量表", "单位：元", "期末现金及现金等价物余额 123.45 678.90", "UNRELATED",
                 )):
-                    page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                    page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                 doc.save(path)
             result = extract_report(path)
             self.assertIn("PROFIT_CONTINUED", result.income_statement.text)
@@ -963,7 +963,7 @@ class PDFExtractTests(unittest.TestCase):
                 for lines in pages:
                     page = doc.new_page()
                     for index, text in enumerate(lines):
-                        page.insert_text((50, 50 + index * 30), text, fontname="china-s")
+                        page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
                 doc.save(path)
             result = extract_report(path)
         self.assertEqual(result.stock_code, "000408")
@@ -1003,11 +1003,11 @@ class PDFExtractTests(unittest.TestCase):
                 path = Path(directory) / "report.pdf"
                 with pymupdf.open() as doc:
                     page = doc.new_page()
-                    page.insert_text((50, 50), title, fontname="china-s")
+                    page.insert_text(('50', '50'), title, fontname="china-s")
                     page = doc.new_page()
-                    page.insert_text((50, 50), "合并资产负债表", fontname="china-s")
-                    page.insert_text((50, 70), "单位：元", fontname="china-s")
-                    page.insert_text((50, 90), "ASSETS")
+                    page.insert_text(('50', '50'), "合并资产负债表", fontname="china-s")
+                    page.insert_text(('50', 70), "单位：元", fontname="china-s")
+                    page.insert_text(('50', 90), "ASSETS")
                     doc.save(path)
                 result = extract_report(path)
                 self.assertEqual(result.reporting_date, expected)
@@ -1023,10 +1023,10 @@ class PDFExtractTests(unittest.TestCase):
                     doc.new_page()
                     doc.new_page()
                     page = doc.new_page()
-                    page.insert_text((50, 50), "2024 年年度报告", fontname="china-s")
+                    page.insert_text(('50', '50'), "2024 年年度报告", fontname="china-s")
                     page = doc.new_page()
-                    page.insert_text((50, 50), "合并资产负债表", fontname="china-s")
-                    page.insert_text((50, 90), f"{year}年12月31日", fontname="china-s")
+                    page.insert_text(('50', '50'), "合并资产负债表", fontname="china-s")
+                    page.insert_text(('50', 90), f"{year}年12月31日", fontname="china-s")
                     doc.save(path)
                 result = extract_report(path)
                 self.assertEqual(result.reporting_date, f"{year}-12-31")
@@ -1041,7 +1041,7 @@ class PDFExtractTests(unittest.TestCase):
                 for _ in range(3):
                     doc.new_page()
                 page = doc.new_page()
-                page.insert_text((50, 50), "2024 年年度报告", fontname="china-s")
+                page.insert_text(('50', '50'), "2024 年年度报告", fontname="china-s")
                 doc.save(path)
             result = extract_report(path)
             self.assertEqual(result.reporting_date, "")
@@ -1069,7 +1069,7 @@ class PDFExtractTests(unittest.TestCase):
                     # A code on a later page must still take priority over the path.
                     page = doc.new_page()
                     if pdf_code:
-                        page.insert_text((50, 50), f"股票代码：{pdf_code}", fontname="china-s")
+                        page.insert_text(('50', '50'), f"股票代码：{pdf_code}", fontname="china-s")
                     doc.save(path)
                 self.assertEqual(extract_report(path).stock_code, expected)
 

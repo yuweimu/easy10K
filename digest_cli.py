@@ -45,7 +45,7 @@ def write_statement_items_file(statement: str, row: dict, result: dict) -> Path 
         if amount is None:
             continue
         items.append({
-            "k": int(item["item_id"]),
+            "k": str(item["item_id"]),
             "v": float(Decimal(str(amount))),
             "original_name": item.get("original_name") or item.get("matched_name") or str(item["item_id"]),
             "matched_name": item.get("matched_name") or item.get("original_name") or str(item["item_id"]),
@@ -69,9 +69,9 @@ def write_statement_items_file(statement: str, row: dict, result: dict) -> Path 
     return output_path
 
 
-def _print_result(row: dict, result: dict, storage=None) -> None:
+def _print_result(statement_family: str, row: dict, result: dict, storage=None) -> None:
     if result["passed"]:
-        print(f"{row['pdf_hash']}: PASS", flush=True)
+        print(f"{row['pdf_hash']}: {statement_family} digestion PASS", flush=True)
     else:
         local_path = row.get("local_path")
         if not local_path and storage is not None:
@@ -84,13 +84,13 @@ def _print_result(row: dict, result: dict, storage=None) -> None:
             if not pdf_path.is_absolute():
                 pdf_path = Path(__file__).resolve().parent / pdf_path
             print(
-                f"{row['pdf_hash']}: digestion failed for PDF: {pdf_path.resolve()}",
+                f"{row['pdf_hash']}: {statement_family} digestion failed for PDF: {pdf_path.resolve()}",
                 file=sys.stderr,
                 flush=True,
             )
         else:
             print(
-                f"{row['pdf_hash']}: digestion failed; PDF file path unavailable",
+                f"{row['pdf_hash']}: {statement_family} digestion failed; PDF file path unavailable",
                 file=sys.stderr,
                 flush=True,
             )
@@ -120,7 +120,7 @@ def select_item_chart(stock_code):
     return LineItemChart()
 
 
-def print_equation(pdf_hash: str, item_id: int, item_name: str,
+def print_equation(pdf_hash: str, item_id: str, item_name: str,
                    amount, expression: str, total, difference, tolerance,
                    passed: bool, *, show_passed: bool = False) -> None:
     if passed and not show_passed:
@@ -135,7 +135,7 @@ def print_equation(pdf_hash: str, item_id: int, item_name: str,
     print(f"\033[{color}m{line}\033[0m", flush=True)
 
 
-def print_skipped_subtotal(pdf_hash: str, item_id: int, reason: str,
+def print_skipped_subtotal(pdf_hash: str, item_id: str, reason: str,
                            item_name: str | None = None) -> None:
     """Explain a deliberately skipped subtotal check in orange."""
     label = f"{item_name},{item_id}" if item_name else str(item_id)
@@ -218,7 +218,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                 succeeded += 1
             else:
                 failures += 1
-            _print_result(row, result, storage)
+            _print_result(statement, row, result, storage)
 
     print(f"Summary: {succeeded} succeeded, {failures} failed", flush=True)
     return int(failures > 0)

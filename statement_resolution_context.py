@@ -1,36 +1,38 @@
 """Shared hierarchy scoping and explicit ambiguity diagnostics."""
 
 
+
 class AccountingSections:
-    """Track nested chart parents using only independently identified rows."""
+    """Rank caption candidates against the latest resolved item's ID path."""
 
-    def __init__(self, chart):
-        self.parents = {
-            int(str(item_id)[:-2]) for item_id in chart._items_by_id
-            if len(str(item_id)) > 2 and int(str(item_id)[:-2]) in chart._items_by_id
-        }
-        self.stack = []
+    def __init__(self, chart, statement_prefix=None):
+        self.stack = [statement_prefix] if statement_prefix else []
 
-    def observe(self, item_id, *, can_open=True):
-        if item_id is None:
-            return
-        while self.stack and not str(item_id).startswith(str(self.stack[-1])):
-            self.stack.pop()
-        if can_open:
-            # An unambiguous detail row is also evidence for its ancestors;
-            # statements frequently omit repeated section headings.
-            self.stack = sorted(
-                (parent for parent in self.parents if str(item_id).startswith(str(parent))),
-                key=lambda parent: len(str(parent)),
-            )
+    def observe(self, item_id):
+        """Replace the path after every resolution, including detail items."""
+        if item_id is not None and item_id != "0":
+            self.stack = item_id.split(".")
 
     def scope(self, candidates):
-        for parent in reversed(self.stack):
-            scoped = [item for item in candidates
-                      if item.item_id != parent and str(item.item_id).startswith(str(parent))]
-            if scoped:
-                return scoped
-        return candidates
+        """Prefer the longest shared prefix, then the shortest remaining path.
+
+        A direct sibling beats a sibling's child when both share the same
+        prefix. Candidates tied on both criteria remain ambiguous.
+        """
+        if not candidates:
+            return []
+
+        def score(item):
+            segments = item.item_id.split(".")
+            length = 0
+            for active, candidate in zip(self.stack, segments):
+                if active != candidate:
+                    break
+                length += 1
+            return length, -(len(segments) - length)
+
+        best = max(map(score, candidates))
+        return [item for item in candidates if score(item) == best]
 
 
 def ambiguity_message(label, candidates, context):

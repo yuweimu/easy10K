@@ -7,7 +7,6 @@ from statement_parsing import (
 )
 from statement_pipeline import digest_statement
 from digest_cli import run_digest_cli
-from item_ids import OPERATING_REVENUE_ID
 from line_item_storage import LineItemStorage
 from shifted_amounts import resolve_shifted_amounts
 from statement_models import Equation, ParsedStatement
@@ -17,6 +16,7 @@ from statement_parser_policy import (
 from statement_serialization import serialize_statement_items
 from statement_validation import evaluate_equation, check_required_items, check_parent_totals
 from statement_validation import EquationCheckingPolicy
+from item_id_utils import item_id_parent
 
 
 def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf_hash=None,
@@ -59,11 +59,11 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
     validate_stock_code = True
     require_numeric_amounts = True
 
-    def __init__(self, required_ids, equation_builder, required_numeric_ids,
+    def __init__(self, required_ids, equation_builder, required_amount_ids,
                  required_item_exceptions, source_equation_exceptions):
         self.required_ids = required_ids
         self.equation_builder = equation_builder
-        self.required_numeric_ids = required_numeric_ids
+        self.required_amount_ids = required_amount_ids
         self.required_item_exceptions = required_item_exceptions
         self.source_equation_exceptions = source_equation_exceptions
 
@@ -74,19 +74,18 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
     def prepare(self, state, row, chart, result, absolute_tolerance, relative_tolerance):
         statement = result["statement"]
         if (statement == "income_statement"
-                and OPERATING_REVENUE_ID in state.amounts
-                and state.amounts[OPERATING_REVENUE_ID] in (None, Decimal(0))):
+                and 'is.TotalRevenue' in state.amounts
+                and state.amounts['is.TotalRevenue'] in (None, Decimal(0))):
             revenue_children = [
                 item_id for item_id in state.amounts
-                if str(item_id).startswith(str(OPERATING_REVENUE_ID))
-                and len(str(item_id)) == len(str(OPERATING_REVENUE_ID)) + 2
+                if item_id_parent(item_id) == 'is.TotalRevenue'
             ]
             if revenue_children:
-                state.amounts[OPERATING_REVENUE_ID] = sum(
+                state.amounts['is.TotalRevenue'] = sum(
                     (state.amounts[item_id] or Decimal(0) for item_id in revenue_children),
                     Decimal(0),
                 )
-                state.derived_items.add(OPERATING_REVENUE_ID)
+                state.derived_items.add('is.TotalRevenue')
         equations = self.equation_builder(state, result)
         excluded_equations = set(self.source_equation_exceptions)
         if excluded_equations:
@@ -103,7 +102,7 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
     def check_required(self, state, row, chart, result):
         stock_code = str(row.get("stock_code"))
         check_required_items(result, state, stock_code, self.required_ids,
-                             self.required_item_exceptions, self.required_numeric_ids)
+                             self.required_item_exceptions, self.required_amount_ids)
 
     def adjust_equations(self, state, row, chart, result, equations,
                          absolute_tolerance, relative_tolerance):
@@ -133,12 +132,12 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
 
 def check_statement(row, chart, statement, required_ids, equation_builder, *,
                     absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE, relative_tolerance=DEFAULT_RELATIVE_TOLERANCE,
-                    required_numeric_ids=(), required_item_exceptions=(),
+                    required_amount_ids=(), required_item_exceptions=(),
                     source_equation_exceptions=(), emit_equations=False):
     """Digest an income or cash-flow statement through the common pipeline."""
     return digest_statement(
         row, chart, statement,
-        policy=_IncomeCashFlowPolicy(required_ids, equation_builder, required_numeric_ids,
+        policy=_IncomeCashFlowPolicy(required_ids, equation_builder, required_amount_ids,
                                      required_item_exceptions, source_equation_exceptions),
         absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
         emit_equations=emit_equations,

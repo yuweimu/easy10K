@@ -11,7 +11,8 @@ from types import TracebackType
 from typing import Literal, Self, get_args
 
 from dotenv import load_dotenv
-from item_ids import EPS_DILUTED_ID, EPS_ID, UNMAPPED_ITEM_ID
+from item_id_utils import stringify_item_ids
+from item_id_utils import canonical_item_id
 
 
 # Resolve beside the program, independently of the working directory.
@@ -291,11 +292,12 @@ class LineItemStorage:
         self,
         stock_code: str | None,
         reporting_date: str | None,
-        item_id: int,
+        item_id: str,
         amount: str | float | Decimal,
     ) -> None:
         """Upsert an item, excluding ignored IDs and unconfigured persistence."""
-        if item_id <= 0 or item_id == UNMAPPED_ITEM_ID or not self.database_url:
+        item_id = canonical_item_id(item_id)
+        if not item_id or item_id == "0" or item_id == '99.00.00.01' or not self.database_url:
             return
         self._ensure_table()
         connection = self._connect()
@@ -468,10 +470,11 @@ class LineItemStorage:
         payload = row[1]
         if isinstance(payload, str):
             payload = json.loads(payload)
-        return {"pdf_hash": row[0], "report": payload or {}}
+        return {"pdf_hash": row[0], "report": stringify_item_ids(payload or {})}
 
     def store_statement_digestion(self, statement: str, row: dict, report: dict, *, allow_any_stage=False) -> None:
         """Commit one statement's items, validation JSON, and processing stage atomically."""
+        report = stringify_item_ids(report)
         if statement not in STATEMENT_DIGESTION:
             raise ValueError("Unsupported statement")
         queued, success, failure, report_field, table = STATEMENT_DIGESTION[statement]
@@ -695,6 +698,13 @@ class LineItemStorage:
                 parameters + (page_size, (page - 1) * page_size),
             )
             items = [dict(zip(fields, row)) for row in cursor.fetchall()]
+        for item in items:
+            for field in ("bs_digestion_report", "is_digestion_report", "cfs_digestion_report"):
+                payload = item.get(field)
+                if isinstance(payload, str):
+                    item[field] = json.dumps(stringify_item_ids(json.loads(payload)), ensure_ascii=False)
+                elif isinstance(payload, dict):
+                    item[field] = stringify_item_ids(payload)
         return dict(items=items, total=total, page=page, page_size=page_size, total_pages=total_pages)
 
     def get_balance_sheet_stock_codes(self) -> list[dict]:
@@ -770,9 +780,10 @@ class LineItemStorage:
             )
             records = [dict(zip(fields, row)) for row in cursor.fetchall()]
         for record in records:
+            record["item_id"] = canonical_item_id(record["item_id"])
             record["amount_unit"] = (
                 "元/股" if statement == "income_statement"
-                and record["item_id"] in {EPS_ID, EPS_DILUTED_ID} else "元"
+                and record["item_id"] in {'is.EPS.01', 'is.EPS.03'} else "元"
             )
         return records
 
@@ -790,9 +801,10 @@ class LineItemStorage:
                 (stock_code,),
             )
             rows = cursor.fetchall()
-        return [dict(zip(("reporting_date", "item_id", "amount"), row)) for row in rows]
+        return [{"reporting_date": row[0], "item_id": canonical_item_id(row[1]), "amount": row[2]} for row in rows]
 
     def get_balance_sheet_source(self, stock_code, reporting_date, item_id):
+        item_id = canonical_item_id(item_id)
         """Resolve the unique registered PDF for a stock, date, and statement item."""
         fields = ("pdf_hash", "local_path", "extraction_report", "balance_sheet", "amount", "pdf_creation_date", "download_url")
         with self._connect().cursor() as cursor:

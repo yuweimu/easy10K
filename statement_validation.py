@@ -3,6 +3,7 @@
 from decimal import Decimal
 from digest_cli import print_equation
 from statement_tolerance import subtotal_tolerance
+from equation_coefficients import resolve_coefficients
 
 
 def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance, *,
@@ -16,27 +17,33 @@ def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance, *
             return Decimal(0)
         return amount
 
+    terms, resolution = resolve_coefficients(
+        equation, values, absolute_tolerance, relative_tolerance,
+    )
     amount = value(equation.target)
-    total = sum((value(item_id) * sign for item_id, sign in equation.terms), Decimal(0))
+    total = sum((value(item_id) * sign for item_id, sign in terms), Decimal(0))
     missing = [item_id for item_id in equation.required_terms if item_id not in values]
     tolerance = subtotal_tolerance(amount, total, absolute_tolerance, relative_tolerance)
-    return {"check": equation.name, "item_id": equation.target,
+    check = {"check": equation.name, "item_id": equation.target,
             "children": [item_id for item_id, _ in equation.terms],
             "child_amounts": {
                 str(item_id): str(value(item_id))
                 for item_id, _ in equation.terms
             },
-            "coefficients": {str(item_id): sign for item_id, sign in equation.terms},
+            "coefficients": {str(item_id): sign for item_id, sign in terms},
             "terms": [{"item_id": item_id, "coefficient": sign,
                        "amount": str(value(item_id))}
-                      for item_id, sign in equation.terms],
+                      for item_id, sign in terms],
             "amount": str(amount), "children_sum": str(total),
             "difference": str(abs(amount - total)), "tolerance": str(tolerance),
             "missing_item_ids": missing, "passed": not missing and abs(amount - total) <= tolerance}
+    if resolution is not None:
+        check["coefficient_resolution"] = resolution
+    return check
 
 
 def check_required_items(result, state, stock_code, required_ids,
-                         required_item_exceptions=(), required_numeric_ids=(), *,
+                         required_item_exceptions=(), required_amount_ids=(), *,
                          require_nonzero=False, excluded_ids=(), source_exceptions=(),
                          chart=None, alternatives=None):
     """Validate shared amounts with explicit statement-family presence/value rules."""
@@ -57,7 +64,7 @@ def check_required_items(result, state, stock_code, required_ids,
         amount = state.amounts[candidate]
         if require_nonzero:
             return amount is not None and amount != 0
-        return required_id not in required_numeric_ids or amount is not None
+        return required_id not in required_amount_ids or amount is not None
 
     missing = [item_id for item_id in required_ids
                if (stock_code, item_id) not in required_item_exceptions
@@ -100,7 +107,7 @@ class EquationCheckingPolicy:
         """Return the amounts to evaluate without changing stored source amounts."""
         return state
 
-    def equations_for_check(self, state, row, result, equations,
+    def equations_for_check(self, state, row, chart, result, equations,
                             absolute_tolerance, relative_tolerance):
         """Return equations in validation order; generators retain lazy side effects."""
         return equations
@@ -122,7 +129,8 @@ class EquationCheckingPolicy:
                                absolute_tolerance, relative_tolerance)
         values = self.equation_values(state)
         for equation in self.equations_for_check(
-                state, row, result, equations, absolute_tolerance, relative_tolerance):
+                state, row, chart, result, equations,
+                absolute_tolerance, relative_tolerance):
             check = evaluate_equation(
                 equation, values, absolute_tolerance, relative_tolerance,
                 preserve_zero_scale=self.preserve_zero_scale,

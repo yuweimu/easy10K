@@ -166,12 +166,12 @@ class ReportDigestionTests(unittest.TestCase):
             with self.subTest(group=group):
                 connection = MagicMock()
                 cursor = connection.cursor.return_value.__enter__.return_value
-                cursor.fetchone.return_value = (11,)
+                cursor.fetchone.return_value = ('11',)
                 cursor.fetchall.return_value = []
                 storage = LineItemStorage("test")
                 with patch.object(storage, "_connect", return_value=connection):
                     result = storage.get_report_digestion(99, 10, report_group=group)
-                self.assertEqual((result["total"], result["page"], result["total_pages"]), (11, 2, 2))
+                self.assertEqual((result["total"], result["page"], result["total_pages"]), ('11', 2, 2))
                 parameters = () if group == "InProgress" else (group,)
                 for call in cursor.execute.call_args_list:
                     if group == "InProgress":

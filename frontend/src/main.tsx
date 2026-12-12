@@ -5,18 +5,18 @@ import { SourcePreview, type SourceSelection } from "./SourcePreview";
 import "./styles.css";
 
 type LineItem = {
-  item_id: number;
+  item_id: string;
   label: string;
   parent: string | null;
 };
 
 type LineItemChartResponse =
-  | Array<{ item_id: number; name_cn: string }>
+  | Array<{ item_id: string; name_cn: string }>
   | Record<string, LineItem>;
 
 type BalanceSheetItem = {
   reporting_date: string;
-  item_id: number;
+  item_id: string;
   amount: number | string | null;
   report_creation_time: string;
   amount_unit?: "元" | "元/股";
@@ -36,7 +36,7 @@ type ReportItem = BalanceSheetItem & {
 };
 
 type GroupedReportItem = {
-  item_id: number;
+  item_id: string;
   label: string;
   indentLevel: number;
   amountUnit: "元" | "元/股";
@@ -45,9 +45,9 @@ type GroupedReportItem = {
 };
 
 type ChartItem = {
-  item_id: number;
+  item_id: string;
   label: string;
-  parent_item_id: number | null;
+  parent_item_id: string | null;
 };
 
 const AMOUNT_UNITS = {
@@ -94,10 +94,38 @@ type Language = "en" | "zh";
 // Legacy income statements classify asset impairment loss under operating
 // costs as item 4227. Keep that storage identity for digestion, but render it
 // under the established item 49 in the dashboard.
-const DISPLAY_ITEM_ID_ALIASES: Record<number, number> = { 4227: 49 };
-const HIDDEN_DISPLAY_ITEM_IDS = new Set([5201, 5301, 110108, 110110, 210108]);
+const DISPLAY_ITEM_ID_ALIASES: Record<string, string> = { "is.TotalCosts.27": "is.49" };
+const HIDDEN_DISPLAY_ITEM_IDS = new Set(["is.52.01", "is.53.01", "bs.Asset.Current.08", "bs.Asset.Current.10", "bs.Liability.Current.08"]);
 
-function displayItemId(itemId: number): number {
+function parentItemId(itemId: string): string | null {
+  const separator = itemId.lastIndexOf(".");
+  const prefixSeparator = itemId.indexOf(".");
+  return separator === prefixSeparator ? null : itemId.slice(0, separator);
+}
+
+function compareItemIds(left: string, right: string): number {
+  const toSegments = (itemId: string) => {
+    const [statement, root, ...hierarchy] = itemId.split(".");
+    const statementOrder: Record<string, number> = { bs: 10, is: 20, cf: 30 };
+    const rootOrder: Record<string, number> = {
+      Asset: 1, Liability: 2, Equity: 3,
+      TotalRevenue: 1, TotalCosts: 2, NetProfit: 16, OCI: 17, TCI: 18, EPS: 19,
+      operating: 1, investing: 2, financing: 3,
+    };
+    const numericRoot = Number(root);
+    const rootRank = rootOrder[root] ?? (numericRoot >= 43 && numericRoot <= 55
+      ? numericRoot - 40 : numericRoot === 60 ? 20 : numericRoot);
+    return [statementOrder[statement] ?? 99, rootRank, ...hierarchy.map(Number)];
+  };
+  const leftSegments = toSegments(left);
+  const rightSegments = toSegments(right);
+  for (let index = 0; index < Math.min(leftSegments.length, rightSegments.length); index += 1) {
+    if (leftSegments[index] !== rightSegments[index]) return leftSegments[index] - rightSegments[index];
+  }
+  return leftSegments.length - rightSegments.length;
+}
+
+function displayItemId(itemId: string): string {
   return DISPLAY_ITEM_ID_ALIASES[itemId] ?? itemId;
 }
 
@@ -204,11 +232,11 @@ function formatReportingDate(date: string, language: Language): string {
   return language === "zh" ? `${year}年${labels[month as keyof typeof labels]}` : `${labels[month as keyof typeof labels]} ${year}`;
 }
 
-function getIndentLevel(itemId: number, chartById: Map<number, ChartItem>): number {
+function getIndentLevel(itemId: string, chartById: Map<string, ChartItem>): number {
   let level = 0;
   let parentId = chartById.get(itemId)?.parent_item_id ?? null;
 
-  while (parentId !== null && parentId > 0 && chartById.has(parentId)) {
+  while (parentId !== null && parentId !== "" && chartById.has(parentId)) {
     level += 1;
     parentId = chartById.get(parentId)?.parent_item_id ?? null;
   }
@@ -378,7 +406,7 @@ function App() {
     const stored = localStorage.getItem(PERIOD_ENDING_PREFERENCE_KEY);
     return PERIOD_FILTERS.some(({ ending }) => ending === stored) ? stored as PeriodEnding : "";
   });
-  const [expandedTrendId, setExpandedTrendId] = useState<number | null>(null);
+  const [expandedTrendId, setExpandedTrendId] = useState<string | null>(null);
   const [sourceSelection, setSourceSelection] = useState<SourceSelection | null>(null);
   const statementTableRef = useRef<HTMLTableElement>(null);
   useEffect(() => {
@@ -395,8 +423,8 @@ function App() {
     const query = stockCode.trim();
     return recentSearches.filter((value) => !query || value.includes(query));
   }, [recentSearches, stockCode]);
-  const [collapsedItemIds, setCollapsedItemIds] = useState<Set<number>>(
-    () => new Set(activeTab === "Balance Sheet" ? [110128, 1102, 21, 31] : activeTab === "Income Statement" ? [56] : []),
+  const [collapsedItemIds, setCollapsedItemIds] = useState<Set<string>>(
+    () => new Set(activeTab === "Balance Sheet" ? ["bs.Asset.Current.28", "bs.Asset.NonCurrent", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.NetProfit"] : []),
   );
   const allReportingDates = useMemo(
     () => Array.from(new Set(report.map((item) => item.reporting_date))).sort().reverse(),
@@ -433,7 +461,7 @@ function App() {
     return () => observer.disconnect();
   }, [amountUnit, reportingDates.length, showDecimals]);
   const groupedReport = useMemo(() => {
-    const grouped = new Map<number, GroupedReportItem>();
+    const grouped = new Map<string, GroupedReportItem>();
 
     for (const item of filteredReport) {
       const existing = grouped.get(item.item_id);
@@ -454,12 +482,12 @@ function App() {
 
     const items = Array.from(grouped.values());
     const itemsById = new Map(items.map((item) => [item.item_id, item]));
-    const childrenByParent = new Map<number, GroupedReportItem[]>();
+    const childrenByParent = new Map<string, GroupedReportItem[]>();
     const roots: GroupedReportItem[] = [];
 
     for (const item of items) {
-      const parentId = Math.floor(item.item_id / 100);
-      if (parentId > 0 && itemsById.has(parentId)) {
+      const parentId = parentItemId(item.item_id);
+      if (parentId !== null && itemsById.has(parentId)) {
         const children = childrenByParent.get(parentId) ?? [];
         children.push(item);
         childrenByParent.set(parentId, children);
@@ -469,7 +497,7 @@ function App() {
     }
 
     const byItemId = (left: GroupedReportItem, right: GroupedReportItem) =>
-      left.item_id - right.item_id;
+      compareItemIds(left.item_id, right.item_id);
     const ordered: GroupedReportItem[] = [];
     const appendWithChildren = (item: GroupedReportItem) => {
       ordered.push(item);
@@ -482,10 +510,10 @@ function App() {
   }, [language, filteredReport]);
   const visibleReport = useMemo(() => {
     return groupedReport.filter((item) => {
-      let parentId = Math.floor(item.item_id / 100);
-      while (parentId > 0) {
+      let parentId = parentItemId(item.item_id);
+      while (parentId !== null) {
         if (collapsedItemIds.has(parentId)) return false;
-        parentId = Math.floor(parentId / 100);
+        parentId = parentItemId(parentId);
       }
       return true;
     });
@@ -494,13 +522,13 @@ function App() {
     () =>
       new Set(
         groupedReport
-          .map((item) => Math.floor(item.item_id / 100))
-          .filter((itemId) => itemId > 0),
+          .map((item) => parentItemId(item.item_id))
+          .filter((itemId): itemId is string => itemId !== null),
       ),
     [groupedReport],
   );
 
-  function toggleItem(itemId: number) {
+  function toggleItem(itemId: string) {
     setCollapsedItemIds((current) => {
       const next = new Set(current);
       if (next.has(itemId)) next.delete(itemId);
@@ -527,8 +555,7 @@ function App() {
 
     setLoading(true);
     setReport([]);
-    setPreviewDate(null);
-    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? [110128, 1102, 21, 31] : activeTab === "Income Statement" ? [56] : []));
+    setCollapsedItemIds(new Set(activeTab === "Balance Sheet" ? ["bs.Asset.Current.28", "bs.Asset.NonCurrent", "bs.Liability", "bs.Equity"] : activeTab === "Income Statement" ? ["is.NetProfit"] : []));
     setSourceSelection(null);
     setExpandedTrendId(null);
     setError(null);
@@ -545,19 +572,18 @@ function App() {
         ? chart.filter((item) => !HIDDEN_DISPLAY_ITEM_IDS.has(item.item_id)).map((item) => ({
             item_id: displayItemId(item.item_id),
             label: item.name_cn ?? text.unknownItem,
-            parent_item_id: Math.floor(item.item_id / 100) || null,
+            parent_item_id: parentItemId(item.item_id),
           }))
         : Object.values(chart).filter((item) => !HIDDEN_DISPLAY_ITEM_IDS.has(item.item_id)).map((item) => ({
             item_id: displayItemId(item.item_id),
             label: item.label,
-            parent_item_id: Math.floor(item.item_id / 100) || null,
+            parent_item_id: parentItemId(item.item_id),
           }));
       const chartById = new Map(
         chartItems.map((item) => [item.item_id, item]),
       );
 
       setReportStockCode(code);
-      setPreviewDate(null);
       setReport(
         statementItems.filter((item) => !HIDDEN_DISPLAY_ITEM_IDS.has(item.item_id)).map((item) => ({
           ...item,
@@ -781,7 +807,6 @@ function App() {
                   onClick={() => {
                     setPeriodEnding(ending);
                     localStorage.setItem(PERIOD_ENDING_PREFERENCE_KEY, ending);
-                    setPreviewDate(null);
                   }}>{label}</button>
               ))}
             </div>

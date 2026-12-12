@@ -8,7 +8,7 @@ Convert financial-report PDFs into Markdown, extract consolidated balance-sheet 
 - Existing Markdown files are skipped unless `--force` is supplied. Conversion writes a temporary file and publishes the final file only after success.
 - Report preprocessing adds stable section anchors, clickable contents entries, and hidden navigation metadata.
 - Balance-sheet names are indented using the hierarchy in [line-item-chart.txt](./line-item-chart.txt); numeric columns are right-aligned and monospaced.
-- PostgreSQL storage upserts extracted items and skips ignored item ID `99000001`.
+- PostgreSQL storage upserts extracted items and skips ignored item ID `99.00.00.01`.
 - React dashboard with Chinese item labels, a Chinese/English interface, recent searches, trends, and a draggable/resizable report viewer.
 - HTML report viewer with a draggable, collapsible navigation panel, page indicator, and persistent custom scrollbar.
 
@@ -256,6 +256,14 @@ For interactive API documentation, open [the API docs](http://localhost:8000/doc
 | GET | `/balance_sheet_items/{stock_code}` | Query stored financial items. |
 | GET | `/health` | Basic application health response. |
 | POST | `/submit/` | Example text-submission endpoint. |
+
+Item IDs are canonical dotted strings throughout the chart, Python models, JSON
+API, database, and dashboard (for example, `"Asset.01.01"`). Each two-digit
+hierarchy segment is separated by a period; chart rows remain `ID|中文名称`.
+Statement item tables store IDs as `TEXT`, and the idempotent schema migration
+converts existing undotted IDs. Legacy undotted IDs are normalized at input
+boundaries and in historical digestion JSON. Amounts and equation coefficients
+remain numeric.
 
 ### Docker setup
 
