@@ -53,6 +53,7 @@ bs.Asset.01.18|应收账款
 
 bs.Asset.01.22|应收款项融资
 bs.Asset.01.23|预付款项
+bs.Asset.01.PremiumsReceivable|应收保费
 
 bs.Asset.01.27|应收分保账款
 bs.Asset.01.28|应收分保合同准备金
@@ -196,6 +197,8 @@ bs.Liability.01.50|应付融资短期款
 bs.Liability.01|流动负债合计
 
 bs.Liability.02|非流动负债
+
+bs.Liability.02.InsuranceContractReserves|保险合同准备金
 bs.Liability.02.01|长期借款
 bs.Liability.02.02|衍生金融负债
 bs.Liability.02.03|应付债券

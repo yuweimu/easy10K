@@ -69,11 +69,9 @@ def write_statement_items_file(statement: str, row: dict, result: dict) -> Path 
     return output_path
 
 
-def _print_result(row: dict, result: dict, storage=None) -> None:
-    statement = result.get("statement")
-    statement_label = f"{statement}" if statement else ""
+def _print_result(statement_family: str, row: dict, result: dict, storage=None) -> None:
     if result["passed"]:
-        print(f"{row['pdf_hash']}: {statement_label} digestion PASS", flush=True)
+        print(f"{row['pdf_hash']}: {statement_family} digestion PASS", flush=True)
     else:
         local_path = row.get("local_path")
         if not local_path and storage is not None:
@@ -86,13 +84,13 @@ def _print_result(row: dict, result: dict, storage=None) -> None:
             if not pdf_path.is_absolute():
                 pdf_path = Path(__file__).resolve().parent / pdf_path
             print(
-                f"{row['pdf_hash']}: {statement_label} digestion failed for PDF: {pdf_path.resolve()}",
+                f"{row['pdf_hash']}: {statement_family} digestion failed for PDF: {pdf_path.resolve()}",
                 file=sys.stderr,
                 flush=True,
             )
         else:
             print(
-                f"{row['pdf_hash']}: {statement_label} digestion failed; PDF file path unavailable",
+                f"{row['pdf_hash']}: {statement_family} digestion failed; PDF file path unavailable",
                 file=sys.stderr,
                 flush=True,
             )
@@ -220,7 +218,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                 succeeded += 1
             else:
                 failures += 1
-            _print_result(row, result, storage)
+            _print_result(statement, row, result, storage)
 
     print(f"Summary: {succeeded} succeeded, {failures} failed", flush=True)
     return int(failures > 0)

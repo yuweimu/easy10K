@@ -3,11 +3,15 @@
 import re
 
 
-_ITEM_BODY_RE = re.compile(r"(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|NetProfit|OCI|TCI|EPS|operating|investing|financing)(?:\.\d{2})*")
+_ID_SEGMENT = r"(?:\d{2}|[A-Za-z][A-Za-z0-9]*)"
+_ITEM_BODY_RE = re.compile(
+    r"(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|NetProfit|OCI|TCI|EPS|"
+    r"operating|investing|financing)(?:\." + _ID_SEGMENT + r")*"
+)
 _PREFIXED_ID_RE = re.compile(
     r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|"
     r"NetProfit|OCI|TCI|EPS|operating|investing|financing|\d{2})"
-    r"(?:\.\d{2})*"
+    r"(?:\." + _ID_SEGMENT + r")*"
 )
 
 
@@ -60,8 +64,8 @@ def item_id_section(item_id: str) -> str | None:
     return ".".join(segments[:3]) if len(segments) > 2 else None
 
 
-def item_id_sort_key(item_id: str) -> tuple[int, ...]:
-    """Sort by statement, chart root, and numeric hierarchy segments."""
+def item_id_sort_key(item_id: str) -> tuple[object, ...]:
+    """Sort by statement, chart root, and hierarchy segments."""
     segments = canonical_item_id(item_id).split(".")
     prefix_order = {"bs": 10, "is": 20, "cf": 30}
     root_order = {
@@ -80,7 +84,12 @@ def item_id_sort_key(item_id: str) -> tuple[int, ...]:
         root_number = 20
     else:
         root_number = int(root) if root.isdigit() else 999
-    return (prefix_order.get(prefix, 0), root_number, *(int(segment) for segment in hierarchy))
+    hierarchy_key = tuple(
+        (0, int(segment)) if segment.isascii() and segment.isdigit()
+        else (1, segment)
+        for segment in hierarchy
+    )
+    return (prefix_order.get(prefix, 0), root_number, *hierarchy_key)
 
 
 def is_item_descendant(item_id: str, parent_id: str) -> bool:
