@@ -130,30 +130,30 @@ SOURCE_PARENT_SUM_EXCEPTIONS = {
     # instrument (mapped below 31.10.02.02); the chart's immediate-child subtotal
     # for 3110 omits that nested detail. Preserve the printed equity totals and
     # validate the balance-sheet identity independently.
-    "5385159e3ae9597face6d92b5da09571": {'31.10'},
-    "74d74c636b9fea39f719ab4d02ccbd5a": {'31.10'},
-    "0bb36ad50ef65cd67af55181bc96b590": {'31.10'},
-    "a5f63b437e5fb4495bbb8bad7d9b270f": {'31.10'},
-    "1265b89a5c4c06c96ad37665532c32cf": {'31.10'},
-    "25a74a1d072ef386ec1d6c57d8852a54": {'31.10'},
-    "b5302811d09e74dca330f3ae745210bf": {'31.10'},
-    "98b598a8c46a99e3ebd1861fa1529228": {'31.10'},
-    "09b49bf7d3c0efceb1f303e8cb675254": {'31.10'},
-    "95287e1ce8ea680e291e23836c51182c": {'31.10'},
-    "854d8d9a387a01e2055144e0f5c189dd": {'31.10'},
-    "98e537eb21dc1642ac42ea0811e48083": {'31.10'},
-    "0a5079b2c865323e3e28e0abcd0b4f00": {'31.10'},
-    "e46f7b516f9008f06d49b4419c3ebe58": {'31.10'},
-    "5d6726030b0901e651a4e9ce52e85c85": {'31.10'},
-    "2bd32626ff07b9cc404e26bd2df093e2": {'31.10'},
-    "8aa39c2f76f22dd406bd69ed3903a87f": {'31.10'},
-    "9e947418fd53c22baab0d5f210ad4fc8": {'31.10'},
-    "a01a7ea52196fa0c7c205af9e65bc338": {'31.10'},
-    "279e3335fa501f3e5ea8ea6327e80954": {'31.10'},
-    "c24e85431307c3458bb30f8406889d58": {'31.10'},
-    "22e761a1dd0637bc7b416cb5a9f421fa": {'31.10'},
-    "ebcf958b0dd4186b9307d21041497479": {'31.10'},
-    "9947a6cbccc9a1b057742b6a21b7c26c": {'31.10'},
+    "5385159e3ae9597face6d92b5da09571": {'Equity.10'},
+    "74d74c636b9fea39f719ab4d02ccbd5a": {'Equity.10'},
+    "0bb36ad50ef65cd67af55181bc96b590": {'Equity.10'},
+    "a5f63b437e5fb4495bbb8bad7d9b270f": {'Equity.10'},
+    "1265b89a5c4c06c96ad37665532c32cf": {'Equity.10'},
+    "25a74a1d072ef386ec1d6c57d8852a54": {'Equity.10'},
+    "b5302811d09e74dca330f3ae745210bf": {'Equity.10'},
+    "98b598a8c46a99e3ebd1861fa1529228": {'Equity.10'},
+    "09b49bf7d3c0efceb1f303e8cb675254": {'Equity.10'},
+    "95287e1ce8ea680e291e23836c51182c": {'Equity.10'},
+    "854d8d9a387a01e2055144e0f5c189dd": {'Equity.10'},
+    "98e537eb21dc1642ac42ea0811e48083": {'Equity.10'},
+    "0a5079b2c865323e3e28e0abcd0b4f00": {'Equity.10'},
+    "e46f7b516f9008f06d49b4419c3ebe58": {'Equity.10'},
+    "5d6726030b0901e651a4e9ce52e85c85": {'Equity.10'},
+    "2bd32626ff07b9cc404e26bd2df093e2": {'Equity.10'},
+    "8aa39c2f76f22dd406bd69ed3903a87f": {'Equity.10'},
+    "9e947418fd53c22baab0d5f210ad4fc8": {'Equity.10'},
+    "a01a7ea52196fa0c7c205af9e65bc338": {'Equity.10'},
+    "279e3335fa501f3e5ea8ea6327e80954": {'Equity.10'},
+    "c24e85431307c3458bb30f8406889d58": {'Equity.10'},
+    "22e761a1dd0637bc7b416cb5a9f421fa": {'Equity.10'},
+    "ebcf958b0dd4186b9307d21041497479": {'Equity.10'},
+    "9947a6cbccc9a1b057742b6a21b7c26c": {'Equity.10'},
 }
 
 
@@ -169,8 +169,8 @@ def has_nonzero_receivables_subtotal(amounts: dict[str, Decimal]) -> bool:
                for item_id in (RECEIVABLES_TOTAL_ID, *RECEIVABLE_COMPONENT_IDS))
 
 
-PAYABLES_TOTAL_ID = '21.01.10'
-PAYABLE_COMPONENT_IDS = ('21.01.11', '21.01.13')
+PAYABLES_TOTAL_ID = 'Liability.01.10'
+PAYABLE_COMPONENT_IDS = ('Liability.01.11', 'Liability.01.13')
 
 
 def has_nonzero_payables_subtotal(amounts: dict[str, Decimal]) -> bool:

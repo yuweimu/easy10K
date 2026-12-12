@@ -5,8 +5,7 @@ from statement_parsing import clean_cell_text, normalize_statement_label
 from item_id_utils import canonical_item_id, item_id_family
 
 from item_ids import (
-    CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID, OPERATING_REVENUE_ID,
-    PER_SHARE_ITEMS_ID,
+    CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID, PER_SHARE_ITEMS_ID,
 )
 
 
@@ -106,7 +105,7 @@ class LineItemChart:
 
     def get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
         """Return every exact normalized-caption match in this chart's statement family."""
-        ranges = {"balance_sheet": None, "income_statement": ('41', '59'),
+        ranges = {"balance_sheet": None, "income_statement": ('42', '59'),
                   "cash_flow_statement": ('81', '87')}
         if statement not in ranges:
             return ()
@@ -119,9 +118,9 @@ class LineItemChart:
                 for item_id in item_ids:
                     family = item_id_family(item_id)
                     in_family = (
-                        family == "Asset" or "21" <= family <= "31"
+                        family in {"Asset", "Liability", "Equity"}
                         if statement == "balance_sheet"
-                        else start <= family <= end
+                        else family == "TotalRevenue" or start <= family <= end
                     )
                     if in_family and item_id not in candidates:
                         candidates.append(item_id)
@@ -175,8 +174,7 @@ class LineItemChart:
             start = end = ""
         elif statement == "income_statement" or "利润表" in statement:
             statement = "income_statement"
-            start = item_id_family(OPERATING_REVENUE_ID)
-            end = item_id_family(PER_SHARE_ITEMS_ID)
+            start, end = "42", item_id_family(PER_SHARE_ITEMS_ID)
         elif statement == "cash_flow_statement" or "现金流量表" in statement:
             statement = "cash_flow_statement"
             start = item_id_family(CASH_FLOW_NET_PARENTS[0])
@@ -187,9 +185,9 @@ class LineItemChart:
         def belongs_to_statement(item_id: str) -> bool:
             family = item_id_family(item_id)
             if statement == "balance_sheet":
-                return family == "Asset" or "21" <= family <= "31"
+                return family in {"Asset", "Liability", "Equity"}
             if statement == "income_statement":
-                return "41" <= family <= "59"
+                return family == "TotalRevenue" or "42" <= family <= "59"
             return "81" <= family <= "87"
 
         canonical_items = [

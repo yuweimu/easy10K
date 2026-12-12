@@ -806,7 +806,7 @@ SOURCE_INCOME_ROWS = {
     # as a detail beneath total investment income. Retain it as the chart's
     # existing investment-income detail item.
     "a7ec8f36b50d490c7bc693e57bcc5386": {
-        "对联营及合营公司的投资收益": '41.11.01',
+        "对联营及合营公司的投资收益": 'TotalRevenue.11.01',
     },
     # Sinopec's 2020 annual report lists comprehensive-income ownership rows
     # beneath a separate "归属于：" heading.
@@ -850,9 +850,9 @@ SOURCE_INCOME_ROWS = {
     # CITIC Securities 2018 Q3 discloses brokerage, investment-banking, and
     # asset-management net fee income with shorter captions than the chart.
     "0f278d59c0c01ec5dc78bd7313591fe7": {
-        "经纪业务净收入": '41.07.05',
-        "投资银行业务净收入": '41.07.06',
-        "资产管理业务净收入": '41.07.07',
+        "经纪业务净收入": 'TotalRevenue.07.05',
+        "投资银行业务净收入": 'TotalRevenue.07.06',
+        "资产管理业务净收入": 'TotalRevenue.07.07',
     },
     # Conch Cement 2017 uses an impairment-loss caption with its reversal sign
     # convention and a variant of the equity-method OCI caption. Resolve both
@@ -913,7 +913,7 @@ SOURCE_INCOME_ROWS = {
     "75139aabfb4003a16eb6a08f619a9ab6": {"所得税": '55'},
     "a91abdfb50609f4a72b0448352d23d7b": {
         "所得税": '55',
-        "债权投资终止确认产生的损益": '41.11.03',
+        "债权投资终止确认产生的损益": 'TotalRevenue.11.03',
     },
     "6b078f775e0653f85ba7733a7014821e": {"所得税": '55'},
     "3a7aed6956e0caed348a0c0aaea81fff": {"所得税": '55'},
@@ -938,13 +938,13 @@ SOURCE_INCOME_ROWS = {
     },
     "4283272c9f516dc260f967cf9f12efcd": {
         "所得税": '55',
-        "以摊余成本计量的金融资产终止确认产生的(损失)/收益": '41.11.03',
+        "以摊余成本计量的金融资产终止确认产生的(损失)/收益": 'TotalRevenue.11.03',
         "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": '57.01.03.03',
         "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": '57.01.03.07',
     },
     "81eb477336b6d18972c3ebd6be09758e": {
         "所得税": '55',
-        "以摊余成本计量的金融资产终止确认产生的损失": '41.11.03',
+        "以摊余成本计量的金融资产终止确认产生的损失": 'TotalRevenue.11.03',
         "债务工具公允价值变动": '57.01.03.03',
         "债务工具信用损失准备": '57.01.03.07',
         "影子会计调整(将重分类进损益)": '57.01.03.25',
@@ -974,7 +974,7 @@ SOURCE_INCOME_ROWS = {
     },
     "c68f6bb2df03fe97f755140de007d56a": {
         "所得税": '55',
-        "收益/": '41.11.03',
+        "收益/": 'TotalRevenue.11.03',
         "以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动": '57.01.03.03',
         "以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备": '57.01.03.07',
     },
@@ -992,8 +992,8 @@ SOURCE_INCOME_ROWS = {
     # Ping An 2018 has loss-side revenue captions and OCI rows whose
     # source hierarchy identifies the appropriate chart item.
     "bbe3abfde36c1f098c58ab22becfd663": {
-        "汇兑损失": '41.17',
-        "资产处置损失": '41.21',
+        "汇兑损失": 'TotalRevenue.17',
+        "资产处置损失": 'TotalRevenue.21',
         "所得税": '55',
         "2018年度三、营业利润": '51',
         "其他债权投资公允价值变动": '57.01.03.03',
@@ -1017,7 +1017,7 @@ SOURCE_INCOME_ROWS = {
     # reclassifiable/non-reclassifiable headings. Treat each as the
     # corresponding insurance-contract finance-change category within that OCI subsection.
     "4397eefe6134bc688c3dc4eda6580d57": {
-        "营业收入合计": '41',
+        "营业收入合计": 'TotalRevenue',
         "影子会计调整(将重分类进损益)": '57.01.03.25',
         "影子会计调整(不能重分类进损益)": '57.01.01.11',
     },
@@ -1027,14 +1027,14 @@ SOURCE_INCOME_ROWS = {
     # Assign the aggregate revenue/cost captions and source-specific bank-style
     # revenue details to the source's hierarchy.
     "1d4f40c8caee1052a5c4bf95ccbdeef5": {
-        "营业收入": '41',
-        "手续费及佣金净收入": '41.07',
-        "投资收益": '41.11',
-        "其他收益": '41.13',
-        "公允价值变动收益": '41.15',
-        "汇兑收益": '41.17',
-        "其他业务收入": '41.19',
-        "资产处置收益": '41.21',
+        "营业收入": 'TotalRevenue',
+        "手续费及佣金净收入": 'TotalRevenue.07',
+        "投资收益": 'TotalRevenue.11',
+        "其他收益": 'TotalRevenue.13',
+        "公允价值变动收益": 'TotalRevenue.15',
+        "汇兑收益": 'TotalRevenue.17',
+        "其他业务收入": 'TotalRevenue.19',
+        "资产处置收益": 'TotalRevenue.21',
         "营业成本": '42',
         "税金及附加": '42.17',
         "业务及管理费": '42.18',

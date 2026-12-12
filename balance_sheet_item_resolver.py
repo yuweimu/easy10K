@@ -39,10 +39,10 @@ class BalanceSheetItemResolver:
         elif label.startswith("流动负债") and "合计" in label:
             self.liability_section = "noncurrent"
         if label.startswith(("所有者权益", "股东权益")):
-            self.sections.observe('31')
+            self.sections.observe('Equity')
             self.liability_section = None
         elif label.startswith(("流动负债", "非流动负债")):
-            self.sections.observe('21.01' if self.liability_section == "current" else '21.02')
+            self.sections.observe('Liability.01' if self.liability_section == "current" else 'Liability.02')
         elif label.startswith(("流动资产", "非流动资产")):
             self.sections.observe('Asset.01' if self.asset_section == "current" else 'Asset.02')
 
@@ -83,12 +83,12 @@ class BalanceSheetItemResolver:
                 prefix = item_id_section(item.item_id)
                 if prefix in {"Asset.01", "Asset.02"}:
                     self.asset_section = "current" if prefix == "Asset.01" else "noncurrent"
-                elif prefix in {"21.01", "21.02"}:
-                    self.liability_section = "current" if prefix == "21.01" else "noncurrent"
+                elif prefix in {"Liability.01", "Liability.02"}:
+                    self.liability_section = "current" if prefix == "Liability.01" else "noncurrent"
             if label.startswith("流动资产") and "合计" in label:
                 self.asset_section = "noncurrent"
                 self.sections.observe('Asset.02')
             elif label.startswith("流动负债") and "合计" in label:
                 self.liability_section = "noncurrent"
-                self.sections.observe('21.02')
+                self.sections.observe('Liability.02')
         return item

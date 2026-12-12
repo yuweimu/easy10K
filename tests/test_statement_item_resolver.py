@@ -23,7 +23,7 @@ class StatementItemResolverTests(unittest.TestCase):
     def test_chart_preserves_all_interest_candidates_in_statement_family(self):
         self.assertEqual(
             {item.item_id for item in self.chart.get_candidates("其中：利息收入", "income_statement")},
-            {'41.03', '41.03.01', '42.25.03'},
+            {'TotalRevenue.03', 'TotalRevenue.03.01', '42.25.03'},
         )
         self.assertEqual(self.chart.get_candidates("利息收入", "balance_sheet"), ())
 
@@ -31,11 +31,11 @@ class StatementItemResolverTests(unittest.TestCase):
         self.assertEqual(self.resolve_rows(self.chart, [
             "营业总收入", "利息收入", "利息净收入", "利息收入", "利息支出",
             "财务费用", "利息费用", "其中：利息收入", "营业利润", "利息收入",
-        ]), ['41', '41.03', '41.03', '41.03.01', '41.03.03', '42.25', '42.25.01', '42.25.03', '51', '41.03'])
+        ]), ['TotalRevenue', 'TotalRevenue.03', 'TotalRevenue.03', 'TotalRevenue.03.01', 'TotalRevenue.03.03', '42.25', '42.25.01', '42.25.03', '51', 'TotalRevenue.03'])
 
     def test_chart_family_uses_native_interest_ids(self):
         root = Path(__file__).resolve().parents[1]
-        for family, expected in (("banking", '41.01.01'), ("insurance", '41.05')):
+        for family, expected in (("banking", 'TotalRevenue.01.01'), ("insurance", 'TotalRevenue.05')):
             with self.subTest(family=family):
                 chart = LineItemChart(root / "item-charts" / f"{family}.txt")
                 self.assertEqual(self.resolve_rows(chart, ["利息收入"]), [expected])
@@ -53,12 +53,12 @@ class StatementItemResolverTests(unittest.TestCase):
             "| 财务费用 | 10 | |",
             "| 利息收入 | 402102001.51 | |",
         ]), self.chart, "income_statement")
-        self.assertEqual(state.amounts['41.03'], Decimal("2312908859.91"))
+        self.assertEqual(state.amounts['TotalRevenue.03'], Decimal("2312908859.91"))
         self.assertEqual(state.amounts['42.25.03'], Decimal("402102001.51"))
         self.assertEqual(state.issues, [])
 
     def test_same_section_conflicts_are_not_hidden(self):
-        for heading, item_id in (("营业总收入", '41.03'), ("财务费用", '42.25.03')):
+        for heading, item_id in (("营业总收入", 'TotalRevenue.03'), ("财务费用", '42.25.03')):
             with self.subTest(heading=heading):
                 state = parse_statement("\n".join([
                     "| 项目 | 本期 | 上期 |", f"| {heading} | 100 | |",
@@ -68,10 +68,10 @@ class StatementItemResolverTests(unittest.TestCase):
                                     for issue in state.issues), state.issues)
 
     def test_report_override_has_precedence_over_section(self):
-        with patch.dict("statement_item_resolver.SOURCE_INCOME_ROWS", {"report": {"利息收入": '41.03.01'}}):
+        with patch.dict("statement_item_resolver.SOURCE_INCOME_ROWS", {"report": {"利息收入": 'TotalRevenue.03.01'}}):
             resolver = StatementItemResolver(self.chart, "income_statement", pdf_hash="report")
             resolver.resolve_item_id("财务费用")
-            self.assertEqual(resolver.resolve_item_id("利息收入"), '41.03.01')
+            self.assertEqual(resolver.resolve_item_id("利息收入"), 'TotalRevenue.03.01')
 
     def duplicate_groups(self):
         groups = {}
@@ -104,22 +104,22 @@ class StatementItemResolverTests(unittest.TestCase):
         cases = {
             "可供出售金融资产": ("非流动资产", 'Asset.02.04'),
             "衍生金融资产": ("非流动资产", 'Asset.02.02'),
-            "应付债券": ("非流动负债", '21.02.03'),
-            "衍生金融负债": ("非流动负债", '21.02.02'),
-            "预计负债": ("非流动负债", '21.02.21'),
-            "租赁负债": ("非流动负债", '21.02.05'),
-            "优先股": ("其他权益工具", '31.10.02.01'),
-            "其中:优先股": ("其他权益工具", '31.10.02.01'),
-            "永续债": ("其他权益工具", '31.10.02.02'),
-            "其中:永续债": ("其他权益工具", '31.10.02.02'),
+            "应付债券": ("非流动负债", 'Liability.02.03'),
+            "衍生金融负债": ("非流动负债", 'Liability.02.02'),
+            "预计负债": ("非流动负债", 'Liability.02.21'),
+            "租赁负债": ("非流动负债", 'Liability.02.05'),
+            "优先股": ("其他权益工具", 'Equity.10.02.01'),
+            "其中:优先股": ("其他权益工具", 'Equity.10.02.01'),
+            "永续债": ("其他权益工具", 'Equity.10.02.02'),
+            "其中:永续债": ("其他权益工具", 'Equity.10.02.02'),
             "利息收入": ("财务费用", '42.25.03'),
-            "利息支出": ("利息净收入", '41.03.03'),
-            "手续费及佣金支出": ("手续费及佣金净收入", '41.07.04'),
-            "投资收益": ("银行投资收益", '41.11'),
+            "利息支出": ("利息净收入", 'TotalRevenue.03.03'),
+            "手续费及佣金支出": ("手续费及佣金净收入", 'TotalRevenue.07.04'),
+            "投资收益": ("银行投资收益", 'TotalRevenue.11'),
             "投资损失": ("营业总收入", '44'),
-            "对联营公司和合营公司的投资收益": ("银行投资收益", '41.11.01'),
+            "对联营公司和合营公司的投资收益": ("银行投资收益", 'TotalRevenue.11.01'),
             "公允价值变动损失": ("营业总收入", '47'),
-            "公允价值变动收益": ("银行投资收益", '41.15'),
+            "公允价值变动收益": ("银行投资收益", 'TotalRevenue.15'),
             "汇兑收益": ("营业总收入", '45'),
             "资产处置损失": ("营业总收入", '50'),
             "资产减值损失": ("营业总成本", '42.27'),
@@ -162,12 +162,12 @@ class StatementItemResolverTests(unittest.TestCase):
         resolver = StatementItemResolver(self.chart, "income_statement")
         resolver.resolve_item_id("营业总收入")
         resolver.resolve_item_id("利息收入")
-        self.assertEqual(resolver.sections.stack, ['41'])
+        self.assertEqual(resolver.sections.stack, ['TotalRevenue'])
         resolver.resolve_item_id("银行投资收益")
-        self.assertEqual(resolver.sections.stack, ['41', '41.11'])
+        self.assertEqual(resolver.sections.stack, ['TotalRevenue', 'TotalRevenue.11'])
         resolver.resolve_item_id("对联营公司和合营公司的投资收益")
         resolver.resolve_item_id("银行其他收益")
-        self.assertEqual(resolver.sections.stack, ['41'])
+        self.assertEqual(resolver.sections.stack, ['TotalRevenue'])
         resolver.resolve_item_id("财务费用")
         self.assertEqual(resolver.sections.stack, ['42', '42.25'])
 
@@ -179,10 +179,10 @@ class StatementItemResolverTests(unittest.TestCase):
         for label, current, noncurrent in (
                 ("可供出售金融资产", 'Asset.01.06', 'Asset.02.04'),
                 ("衍生金融资产", 'Asset.01.09', 'Asset.02.02'),
-                ("应付债券", '21.01.06', '21.02.03'),
-                ("衍生金融负债", '21.01.09', '21.02.02'),
-                ("预计负债", '21.01.46', '21.02.21'),
-                ("租赁负债", '21.01.48', '21.02.05')):
+                ("应付债券", 'Liability.01.06', 'Liability.02.03'),
+                ("衍生金融负债", 'Liability.01.09', 'Liability.02.02'),
+                ("预计负债", 'Liability.01.46', 'Liability.02.21'),
+                ("租赁负债", 'Liability.01.48', 'Liability.02.05')):
             resolver = BalanceSheetItemResolver(self.chart)
             kind = "资产" if str(current).startswith("Asset") else "负债"
             for heading, expected in (("流动" + kind, current), ("非流动" + kind, noncurrent)):
@@ -192,21 +192,21 @@ class StatementItemResolverTests(unittest.TestCase):
         resolver = BalanceSheetItemResolver(self.chart)
         resolver.update_sections("非流动负债")
         resolver.resolve("应付债券")
-        self.assertEqual(resolver.resolve("优先股").item_id, '21.02.03.01')
-        self.assertEqual(resolver.resolve("永续债").item_id, '21.02.03.02')
+        self.assertEqual(resolver.resolve("优先股").item_id, 'Liability.02.03.01')
+        self.assertEqual(resolver.resolve("永续债").item_id, 'Liability.02.03.02')
         resolver.resolve("其他权益工具")
-        self.assertEqual(resolver.resolve("永续债").item_id, '31.10.02.02')
+        self.assertEqual(resolver.resolve("永续债").item_id, 'Equity.10.02.02')
         resolver.resolve("资本公积")
         self.assertIsNone(resolver.resolve("永续债"))
 
     def test_general_and_banking_presentations_for_each_alternative(self):
         for label, banking, general in (
-                ("投资收益", '41.11', '44'), ("投资损失", '41.11', '44'),
-                ("对联营公司和合营公司的投资收益", '41.11.01', '44.01'),
-                ("公允价值变动收益", '41.15', '47'), ("公允价值变动损失", '41.15', '47'),
-                ("汇兑收益", '41.17', '45'), ("资产处置损失", '41.21', '50'),
+                ("投资收益", 'TotalRevenue.11', '44'), ("投资损失", 'TotalRevenue.11', '44'),
+                ("对联营公司和合营公司的投资收益", 'TotalRevenue.11.01', '44.01'),
+                ("公允价值变动收益", 'TotalRevenue.15', '47'), ("公允价值变动损失", 'TotalRevenue.15', '47'),
+                ("汇兑收益", 'TotalRevenue.17', '45'), ("资产处置损失", 'TotalRevenue.21', '50'),
                 ("信用减值损失", '42.29', '48'), ("资产减值损失", '42.27', '49'),
-                ("手续费及佣金支出", '41.07.04', '42.05'), ("利息支出", '41.03.03', '42.03')):
+                ("手续费及佣金支出", 'TotalRevenue.07.04', '42.05'), ("利息支出", 'TotalRevenue.03.03', '42.03')):
             for heading, expected in (("银行其他收益", banking), ("营业总收入", general)):
                 with self.subTest(label=label, heading=heading):
                     self.assertEqual(self.resolve_rows(self.chart, [heading, label])[-1], expected)
@@ -256,7 +256,7 @@ class StatementItemResolverTests(unittest.TestCase):
     def test_explicit_business_headings_switch_presentation(self):
         self.assertEqual(self.resolve_rows(self.chart, [
             "银行业务", "投资收益", "非银行业务", "投资收益",
-        ]), [None, '41.11', None, '44'])
+        ]), [None, 'TotalRevenue.11', None, '44'])
 
     def test_chart_file_order_does_not_choose_ambiguous_ids(self):
         root = Path(__file__).resolve().parents[1]
@@ -271,7 +271,7 @@ class StatementItemResolverTests(unittest.TestCase):
             self.assertEqual(self.resolve_rows(chart, [
                 "投资收益", "银行业务", "投资收益", "非银行业务", "投资收益",
                 "财务费用", "利息收入",
-            ]), [None, None, '41.11', None, '44', '42.25', '42.25.03'])
+            ]), [None, None, 'TotalRevenue.11', None, '44', '42.25', '42.25.03'])
 
 
 if __name__ == "__main__":

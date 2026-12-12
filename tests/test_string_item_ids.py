@@ -15,11 +15,16 @@ class StringItemIdTests(unittest.TestCase):
     def test_chart_normalizes_legacy_ids_to_dotted_canonical_ids(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "chart.txt"
-            path.write_text("001101|保留前导零\n1101|流动资产\n110101|货币资金\n31100203|示例项目\n")
+            path.write_text(
+                "001101|保留前导零\n1101|流动资产\n110101|货币资金\n"
+                "210101|短期借款\n31100203|示例项目\n4101|营业收入\n"
+            )
             chart = LineItemChart(path)
             self.assertEqual(chart.get_item_id("保留前导零"), "00.11.01")
             self.assertEqual(chart.get_item_id("流动资产"), "Asset.01")
-            self.assertEqual(chart.get_item_id("示例项目"), "31.10.02.03")
+            self.assertEqual(chart.get_item_id("短期借款"), "Liability.01.01")
+            self.assertEqual(chart.get_item_id("示例项目"), "Equity.10.02.03")
+            self.assertEqual(chart.get_item_id("营业收入"), "TotalRevenue.01")
             self.assertIsNone(chart.get("保留前导零", statement_type="balance_sheet"))
             self.assertTrue(all(isinstance(item_id, str) for item_id in chart._items_by_id))
 
@@ -27,7 +32,7 @@ class StringItemIdTests(unittest.TestCase):
         chart = LineItemChart()
         for statement, label, expected in (
                 ("balance_sheet", "货币资金", "Asset.01.01"),
-                ("income_statement", "营业总收入", "41"),
+                ("income_statement", "营业总收入", "TotalRevenue"),
                 ("cash_flow_statement", "经营活动产生的现金流量净额", "81")):
             with self.subTest(statement=statement):
                 state = parse_statement(f"| 项目 | 本期 | 上期 |\n| {label} | 12.50 | |", chart, statement)

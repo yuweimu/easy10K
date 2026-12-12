@@ -39,8 +39,8 @@ def _has_missing_quarters(reporting_dates: list[date]) -> bool:
     return any(
         first <= quarter_end <= last and quarter_end not in available
         for year in range(first.year, last.year + 1)
-        for quarter_end in (date(year, 3, '31'), date(year, 6, 30),
-                            date(year, 9, 30), date(year, 12, '31'))
+        for quarter_end in (date(year, 3, 31), date(year, 6, 30),
+                            date(year, 9, 30), date(year, 12, 31))
     )
 
 

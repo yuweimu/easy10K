@@ -82,8 +82,8 @@ class StatementItemResolver:
         # These are alternative accounting presentations, not interchangeable
         # aliases. Infer the presentation from independently identified captions.
         alternatives = (
-            ('41.11', '44'), ('41.11.01', '44.01'), ('41.15', '47'), ('41.17', '45'),
-            ('41.21', '50'), ('42.29', '48'), ('41.07.04', '42.05'), ('41.03.03', '42.03'),
+            ('TotalRevenue.11', '44'), ('TotalRevenue.11.01', '44.01'), ('TotalRevenue.15', '47'), ('TotalRevenue.17', '45'),
+            ('TotalRevenue.21', '50'), ('42.29', '48'), ('TotalRevenue.07.04', '42.05'), ('TotalRevenue.03.03', '42.03'),
         )
         ids = {candidate.item_id for candidate in candidates}
         for banking, general in alternatives:
@@ -93,8 +93,8 @@ class StatementItemResolver:
         if {'42.27', '49'} <= ids and self.presentation is not None:
             wanted = '42.27' if self.in_operating_costs or self.presentation == "banking" else '49'
             return [candidate for candidate in candidates if candidate.item_id == wanted]
-        if {'41.03', '41.03.01', '42.25.03'} <= ids and self.presentation is not None:
-            return [candidate for candidate in candidates if candidate.item_id == '41.03']
+        if {'TotalRevenue.03', 'TotalRevenue.03.01', '42.25.03'} <= ids and self.presentation is not None:
+            return [candidate for candidate in candidates if candidate.item_id == 'TotalRevenue.03']
         return candidates
 
     def _update_income_section(self, item_id, label):

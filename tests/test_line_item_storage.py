@@ -30,7 +30,7 @@ class LineItemStorageTests(unittest.TestCase):
 
     def test_statement_reads_preserve_units_and_use_parameters_without_writes(self):
         for statement in ("income_statement", "cash_flow_statement"):
-            self.cursor.fetchall.return_value = [(date(2025, 12, '31'), '59.01', Decimal("0.1256"), "created", "元/股")]
+            self.cursor.fetchall.return_value = [(date(2025, 12, 31), '59.01', Decimal("0.1256"), "created", "元/股")]
             with LineItemStorage("postgresql://test") as storage:
                 result = storage.get_statement_items(statement, "300750")
             query, parameters = self.cursor.execute.call_args.args
@@ -38,7 +38,7 @@ class LineItemStorageTests(unittest.TestCase):
             self.assertEqual(parameters, ("300750",))
             self.assertEqual(result[0]["amount_unit"], "元/股" if statement == "income_statement" else "元")
             self.assertEqual(result[0]["amount"], Decimal("0.1256"))
-            self.cursor.fetchall.return_value = [("300750", 2, "宁德时代", "Done", [date(2025, 12, '31')])]
+            self.cursor.fetchall.return_value = [("300750", 2, "宁德时代", "Done", [date(2025, 12, 31)])]
             with LineItemStorage("postgresql://test") as storage:
                 self.assertEqual(storage.get_statement_stock_codes(statement)[0]["report_count"], 2)
             self.assertIn(f"FROM {statement}_items", self.cursor.execute.call_args.args[0])
@@ -203,11 +203,11 @@ class LineItemStorageTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_get_reports_at_FileOK_filters_stage_without_schema_writes(self):
-        self.cursor.fetchall.return_value = [("hash", "reports/report.pdf", "600519", date(2025, 12, '31'))]
+        self.cursor.fetchall.return_value = [("hash", "reports/report.pdf", "600519", date(2025, 12, 31))]
         with LineItemStorage("postgresql://test") as storage:
             rows = storage.get_reports_at_FileOK()
         self.assertEqual(rows, [{"pdf_hash": "hash", "local_path": "reports/report.pdf",
-                                 "stock_code": "600519", "reporting_date": date(2025, 12, '31')}])
+                                 "stock_code": "600519", "reporting_date": date(2025, 12, 31)}])
         self.cursor.execute.assert_called_once_with(
             "SELECT pdf_hash, local_path, stock_code, reporting_date FROM report_digestion "
             "WHERE digestion_stage = %s ORDER BY pdf_hash", ("FileOK",))
@@ -223,11 +223,11 @@ class LineItemStorageTests(unittest.TestCase):
             "WHERE digestion_stage = %s ORDER BY pdf_hash", ("ExtractErr",))
 
     def test_get_report_by_hash_reads_registered_report(self):
-        self.cursor.fetchone.return_value = ("hash", "reports/report.pdf", "600519", date(2025, 12, '31'))
+        self.cursor.fetchone.return_value = ("hash", "reports/report.pdf", "600519", date(2025, 12, 31))
         with LineItemStorage("postgresql://test") as storage:
             row = storage.get_report_by_hash("hash")
         self.assertEqual(row, {"pdf_hash": "hash", "local_path": "reports/report.pdf",
-                               "stock_code": "600519", "reporting_date": date(2025, 12, '31')})
+                               "stock_code": "600519", "reporting_date": date(2025, 12, 31)})
         self.cursor.execute.assert_called_once_with(
             "SELECT pdf_hash, local_path, stock_code, reporting_date FROM report_digestion WHERE pdf_hash = %s",
             ("hash",))
@@ -773,8 +773,8 @@ class LineItemStorageTests(unittest.TestCase):
 
     def test_stock_directory_reads_distinct_codes_without_writes(self) -> None:
         self.cursor.fetchall.return_value = [
-            ("000001", 3, "平安银行", "Done", [date(2025, 3, '31'), date(2025, 9, 30)]),
-            ("300750", 7, None, "InProgress", [date(2025, 3, '31'), date(2025, 6, 30), date(2025, 9, 30)]),
+            ("000001", 3, "平安银行", "Done", [date(2025, 3, 31), date(2025, 9, 30)]),
+            ("300750", 7, None, "InProgress", [date(2025, 3, 31), date(2025, 6, 30), date(2025, 9, 30)]),
         ]
         with LineItemStorage("postgresql://test") as storage:
             self.assertEqual(storage.get_balance_sheet_stock_codes(), [
@@ -794,8 +794,8 @@ class LineItemStorageTests(unittest.TestCase):
 
     def test_quarter_completeness_handles_year_boundary_and_duplicate_dates(self):
         for dates, missing in (
-            ([date(2024, 12, '31'), date(2025, 3, '31')], False),
-            ([date(2024, 9, 30), date(2025, 3, '31')], True),
+            ([date(2024, 12, 31), date(2025, 3, 31)], False),
+            ([date(2024, 9, 30), date(2025, 3, 31)], True),
             ([date(2025, 6, 30), date(2025, 6, 30)], False),
             ([date(2025, 1, 15), date(2025, 4, 1)], True),
             ([], True),
@@ -804,7 +804,7 @@ class LineItemStorageTests(unittest.TestCase):
                 self.assertEqual(line_item_storage._has_missing_quarters(dates), missing)
 
     def test_read_uses_parameters_and_preserves_values(self) -> None:
-        reporting_date = date(2025, 12, '31')
+        reporting_date = date(2025, 12, 31)
         self.cursor.fetchall.return_value = [(reporting_date, 101, Decimal("1234.50"), "created")]
         with LineItemStorage("postgresql://test") as storage:
             result = storage.get_balance_sheet_items("300750")
@@ -839,7 +839,7 @@ class LineItemStorageTests(unittest.TestCase):
 
     def test_registry_pagination_returns_all_fields_in_stable_order(self) -> None:
         self.cursor.fetchone.return_value = ('51',)
-        row = ("hash", "created", None, date(2025, 12, '31'), "local", "a.pdf", "a.md", None, "DONE", None)
+        row = ("hash", "created", None, date(2025, 12, 31), "local", "a.pdf", "a.md", None, "DONE", None)
         self.cursor.fetchall.return_value = [row]
         with LineItemStorage("postgresql://test") as storage:
             result = storage.get_report_registry(2, 25)

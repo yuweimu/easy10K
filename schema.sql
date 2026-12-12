@@ -176,6 +176,17 @@ BEGIN
             'WHERE item_id = ''11'' OR item_id LIKE ''11.%%''',
             item_table
         );
+        EXECUTE format($migration$
+            UPDATE %I
+            SET item_id = CASE
+                WHEN item_id = '21' OR item_id LIKE '21.%%' THEN 'Liability' || substr(item_id, 3)
+                WHEN item_id = '31' OR item_id LIKE '31.%%' THEN 'Equity' || substr(item_id, 3)
+                WHEN item_id = '41' OR item_id LIKE '41.%%' THEN 'TotalRevenue' || substr(item_id, 3)
+            END
+            WHERE item_id = '21' OR item_id LIKE '21.%%'
+               OR item_id = '31' OR item_id LIKE '31.%%'
+               OR item_id = '41' OR item_id LIKE '41.%%'
+        $migration$, item_table);
     END LOOP;
 END $$;
 

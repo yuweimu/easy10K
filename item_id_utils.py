@@ -3,19 +3,26 @@
 import re
 
 
-_DOTTED_ID_RE = re.compile(r"(?:Asset|\d{2})(?:\.\d{2})*")
+_DOTTED_ID_RE = re.compile(r"(?:Asset|Liability|Equity|TotalRevenue|\d{2})(?:\.\d{2})*")
+_NAMED_ROOTS = {"11": "Asset", "21": "Liability", "31": "Equity", "41": "TotalRevenue"}
+
+
+def _name_root(item_id: str) -> str:
+    root, separator, descendants = item_id.partition(".")
+    named_root = _NAMED_ROOTS.get(root, root)
+    return named_root + (separator + descendants if separator else "")
 
 
 def canonical_item_id(value: str | int) -> str:
-    """Return a canonical ID, mapping the legacy ``11`` asset family to ``Asset``."""
+    """Return a canonical ID, replacing legacy numeric roots with named roots."""
     text = str(value).strip()
     if text == "0":
         return text
     if _DOTTED_ID_RE.fullmatch(text):
-        return "Asset" + text[2:] if text == "11" or text.startswith("11.") else text
+        return _name_root(text)
     if text.isascii() and text.isdigit() and len(text) >= 2 and (len(text) - 2) % 2 == 0:
         dotted = ".".join((text[:2], *(text[index:index + 2] for index in range(2, len(text), 2))))
-        return "Asset" + dotted[2:] if dotted == "11" or dotted.startswith("11.") else dotted
+        return _name_root(dotted)
     raise ValueError(f"Invalid statement item ID: {value!r}")
 
 
@@ -39,8 +46,10 @@ def item_id_section(item_id: str) -> str | None:
 def item_id_sort_key(item_id: str) -> tuple[int, ...]:
     """Sort families in chart order while keeping their segments numeric."""
     segments = canonical_item_id(item_id).split(".")
-    family_order = {"Asset": 11}
-    return (family_order.get(segments[0], int(segments[0]) if segments[0].isdigit() else 999),
+    family_order = {"Asset": 11, "Liability": 21, "Equity": 31, "TotalRevenue": 41}
+    family = segments[0]
+    root_order = family_order[family] if family in family_order else int(family) if family.isdigit() else 999
+    return (root_order,
             *(int(segment) for segment in segments[1:]))
 
 

@@ -15,7 +15,7 @@ from statement_digestion import parse_statement
 class StatementDigestionTests(unittest.TestCase):
     def setUp(self):
         self.chart = LineItemChart()
-        self.income = {'41': "1000", '41.01': "900", '41.03': "100", '42': "600", '42.01': "500",
+        self.income = {'TotalRevenue': "1000", 'TotalRevenue.01': "900", 'TotalRevenue.03': "100", '42': "600", '42.01': "500",
                        '42.17': "50", '42.21': "30", '42.25': "20", '42.25.01': "5", '42.25.03': "3",
                        '43': "10", '44': "5", '47': "-2", '48': "-3", '51': "410", '52': "2", '53': "12",
                        '54': "400", '55': "100", '56': "300", '56.01.01': "300", '56.01.03': "0",
@@ -69,11 +69,11 @@ class StatementDigestionTests(unittest.TestCase):
     def test_income_all_equations_and_duplicate_interest_context(self):
         for notes in (False, True):
             result = self.check(income, "income_statement", self.income, notes=notes,
-                                labels={'41.01': "其中：营业收入", '42.25.01': "其中：利息费用", '42.25.03': "利息收入"})
+                                labels={'TotalRevenue.01': "其中：营业收入", '42.25.01': "其中：利息费用", '42.25.03': "利息收入"})
             self.assertTrue(result["passed"], result["issues"])
             self.assertEqual(result["unmapped_rows"], [])
             items = {item["item_id"]: item for item in result["items"]}
-            self.assertEqual(items['41.03']["statement_amount"], "100")
+            self.assertEqual(items['TotalRevenue.03']["statement_amount"], "100")
             self.assertEqual(items['42.25.03']["statement_amount"], "3")
             self.assertFalse(any(check.get("item_id") in ('42.25', '44', '59') for check in result["checks"]))
             self.assertTrue(all(check["passed"] for check in result["checks"]))
@@ -197,8 +197,8 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertEqual(state.unmapped_rows, [])
 
     def test_no_total_revenue_or_total_cost_row_uses_details_without_double_counting(self):
-        values = {key: value for key, value in self.income.items() if key not in ('41', '42', '41.03')}
-        values['41.01'] = "1000"
+        values = {key: value for key, value in self.income.items() if key not in ('TotalRevenue', '42', 'TotalRevenue.03')}
+        values['TotalRevenue.01'] = "1000"
         result = self.check(income, "income_statement", values)
         self.assertTrue(result["passed"], result["issues"])
 
@@ -206,19 +206,19 @@ class StatementDigestionTests(unittest.TestCase):
         result = self.check(income, "income_statement", self.income, unit="万元")
         self.assertTrue(result["passed"], result["issues"])
         items = {item["item_id"]: item for item in result["items"]}
-        self.assertEqual(items['41']["amount"], "10000000")
+        self.assertEqual(items['TotalRevenue']["amount"], "10000000")
         self.assertEqual(items['59.01']["amount"], "0.1256")
         self.assertEqual(items['59.01']["amount_unit"], "元/股")
 
     def test_profit_losses_and_zero_profit_are_valid(self):
         for profit in ("-100", "0"):
-            values = {'41': "100", '41.01': "100", '42': str(100 - Decimal(profit)),
+            values = {'TotalRevenue': "100", 'TotalRevenue.01': "100", '42': str(100 - Decimal(profit)),
                       '42.01': str(100 - Decimal(profit)), '51': profit, '54': profit, '55': "0", '56': profit}
             result = self.check(income, "income_statement", values)
             self.assertTrue(result["passed"], result["issues"])
 
     def test_loss_sign_conventions_and_refunds(self):
-        values = {'41': "100", '41.01': "100", '42': "50", '42.01': "50", '48': "3", '51': "47", '54': "47", '55': "-2", '56': "49"}
+        values = {'TotalRevenue': "100", 'TotalRevenue.01': "100", '42': "50", '42.01': "50", '48': "3", '51': "47", '54': "47", '55': "-2", '56': "49"}
         result = self.check(income, "income_statement", values, labels={'48': "减：信用减值损失"})
         self.assertTrue(result["passed"], result["issues"])
         cost_check = next(check for check in result["checks"]
@@ -454,7 +454,7 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertTrue(all(any(item["item_id"] == item_id for item in result["items"]) for item_id in ('82.02.05', '82.02.09')))
 
     def test_empty_required_income_totals_and_empty_closing_cash_fail(self):
-        values = {'41': "0", '41.01': "0", '42': "0", '42.01': "0", '51': "", '54': "", '55': "0", '56': ""}
+        values = {'TotalRevenue': "0", 'TotalRevenue.01': "0", '42': "0", '42.01': "0", '51': "", '54': "", '55': "0", '56': ""}
         self.assertFalse(self.check(income, "income_statement", values)["passed"])
         self.assertFalse(self.check(cash, "cash_flow_statement", {**self.cash, '87': ""})["passed"])
 
