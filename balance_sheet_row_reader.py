@@ -114,19 +114,21 @@ def read_balance_sheet_rows(markdown, resolver, issues):
         if line_label == "金融投资":
             if not any(clean_cell_text(cell) for cell in cells[1:]):
                 continue
-        resolver.update_sections(line_label)
         if is_section_heading and "合计" not in line_label and line_label.startswith((
                 "流动资产", "非流动资产", "流动负债", "非流动负债", "所有者权益",
         )):
+            resolver.update_sections(line_label)
             continue
         if (line_label in ("股东权益", "所有者权益", "所有者权益(或股东权益)",
                           "负债和股东权益", "负债和股东权益(续)")
                 and all(clean_cell_text(cell) in ("", "-", "--", "/")
                         for cell in cells[1:])):
+            resolver.update_sections(line_label)
             # bs.Equity section headings can contain dash placeholders without
             # a trailing colon. Leave item 31 for the populated total row.
             continue
         if line_label in ("流动负债", "非流动负债"):
+            resolver.update_sections(line_label)
             continue
         row = StatementRow(line_number, line_label, raw_line_label, cells, amount_column,
                            is_final_total=is_final_total)

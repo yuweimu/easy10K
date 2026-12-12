@@ -237,7 +237,6 @@ bs.Equity.10|归属于母公司股东的权益
 bs.Equity.10|归属于母公司所有者权益合计
 bs.Equity.10|归属于母公司所有者权益(或股东权益)合计
 bs.Equity.10.01|股本
-bs.Equity.10.02|永续债
 bs.Equity.10.01|普通股股本
 bs.Equity.10.01|实收资本
 bs.Equity.10.01|实收资本(或股本)

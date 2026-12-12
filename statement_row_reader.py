@@ -220,8 +220,6 @@ def read_statement_rows(markdown, resolver, issues, reporting_date=None):
             pending_label = ""
             pending_amount_cells = None
 
-        resolver.observe_sections(normalized_label_name)
-
         if table_width is not None and len(cells) != table_width:
             # Retain strict table-width validation and its original row order.
             issues.append(
@@ -234,7 +232,8 @@ def read_statement_rows(markdown, resolver, issues, reporting_date=None):
                 and normalized_label_name.endswith(("产生的现金流量", "使用的现金流量"))
                 and not any(clean_cell_text(cell) for cell in cells[1:])):
             # Normalization makes headings and net subtotals share a label.
-            # Skip only empty headings; populated rows must reach item lookup.
+            # Resolve empty headings without treating them as amounts.
+            resolver.observe_sections(normalized_label_name)
             continue
         if (not any(normalize_statement_label(name) == normalized_label_name for name in item_chart_names)
                 and _continues_after_project_header(lines, index, normalized_label_name, item_chart_names)):

@@ -44,7 +44,7 @@ class StringItemIdTests(unittest.TestCase):
         chart = LineItemChart()
         sections = AccountingSections(chart)
         sections.observe("bs.Asset.Current.01")
-        self.assertEqual(sections.stack, ["bs.Asset", "bs.Asset.Current"])
+        self.assertEqual(sections.stack, ["bs", "Asset", "Current", "01"])
         state = ParsedStatement(amounts={"cf.operating": Decimal("3"), "cf.operating.Inflow": Decimal("5"), "cf.operating.Outflow": Decimal("2")})
         equation = Equation("net_cash_flow", "cf.operating", (("cf.operating.Inflow", 1), ("cf.operating.Outflow", -1)))
         check = evaluate_equation(equation, state, Decimal("0.01"), Decimal("0.00001"))

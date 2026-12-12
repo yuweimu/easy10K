@@ -9,7 +9,7 @@ from decimal import Decimal
 from statement_tolerance import DEFAULT_ABSOLUTE_TOLERANCE, DEFAULT_RELATIVE_TOLERANCE
 
 from statement_digestion import Equation, check_statement, run_cli
-from item_id_utils import is_item_descendant, item_id_child, item_id_parent
+from item_id_utils import is_item_descendant, item_id_parent
 
 
 REQUIRED_IDS = ('cf.operating', 'cf.investing', 'cf.85', 'cf.86', 'cf.87')
@@ -123,7 +123,7 @@ def accounting_equations(state, result):
                             if item_id in values)
         equations.append(Equation("children_sum", parent, tuple(children)))
     for parent in ('cf.operating', 'cf.investing', 'cf.financing'):
-        inflow, outflow = item_id_child(parent, "01"), item_id_child(parent, "02")
+        inflow, outflow = f"{parent}.Inflow", f"{parent}.Outflow"
         # A financing inflow subtotal is often omitted when the company had
         # no financing receipts. Infer an explicit zero only when the reported
         # net cash flow is exactly explained by the reported outflow subtotal.

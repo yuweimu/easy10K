@@ -2,12 +2,11 @@
 
 import re
 from statement_item_matching import _find_statement_item
-from statement_parsing import normalize_statement_label
 from digest_cli import is_banking_company, is_insurance_company
 from line_item_chart import LineItem
 from statement_report_rules import SOURCE_CASH_FLOW_ROWS, SOURCE_INCOME_ROWS
 from statement_resolution_context import AccountingSections, ambiguity_message
-from item_id_utils import is_item_descendant, item_id_child
+from item_id_utils import item_id_child
 
 
 def _dynamic_other_item(chart, parent_id):
@@ -31,108 +30,62 @@ class StatementItemResolver:
         self.pdf_hash = pdf_hash
         self.stock_code = stock_code
         self.names = chart.item_names(statement_type)
-        self.sections = AccountingSections(chart)
-        self.presentation = None
+        prefix = {"income_statement": "is", "cash_flow_statement": "cf"}[statement_type]
+        self.sections = AccountingSections(chart, prefix)
         self.last_ambiguity = None
-        self.financing_instrument = None
-        self.active_income_parent_id = None
-        self.oci_group = None
-        self.in_operating_costs = False
-        self.in_comprehensive_income_section = False
         self.in_cash_reconciliation = False
         self.in_cash_reconciliation_totals = False
-        self.in_operating_cash_outflows = False
-        self.in_investing_cash_flow_section = False
-        self.in_financing_cash_flow_section = False
+
+    @property
+    def active_path(self):
+        return ".".join(self.sections.stack)
+
+    def _within(self, parent):
+        return self.active_path == parent or self.active_path.startswith(parent + ".")
+
+    @property
+    def oci_group(self):
+        for parent in ("is.OCI.01.01", "is.OCI.01.03"):
+            if self._within(parent):
+                return parent
+        return None
+
+    @property
+    def in_operating_cash_outflows(self):
+        return self._within("cf.operating.Outflow")
+
+    @property
+    def in_investing_cash_flow_section(self):
+        return self._within("cf.investing")
+
+    @property
+    def in_financing_cash_flow_section(self):
+        return self._within("cf.financing")
+
+    @property
+    def in_comprehensive_income_section(self):
+        return self._within("is.TCI")
 
     def find(self, label):
+        """Rank all exact caption candidates before considering caption repairs."""
+        candidates = self.chart.get_candidates(label, self.statement_type)
+        if candidates:
+            selected = self.sections.scope(list(candidates))
+            return selected[0] if len(selected) == 1 else None
         overrides = (SOURCE_INCOME_ROWS if self.statement_type == "income_statement"
                      else SOURCE_CASH_FLOW_ROWS).get(self.pdf_hash, {})
         if label in overrides:
-            item = self.chart._items_by_id.get(overrides[label])
-            return item if item and self.sections.scope([item]) else None
+            return self.chart._items_by_id.get(overrides[label])
         item, _, _ = _find_statement_item(
             label, self.chart, self.statement_type, self.names,
             pdf_hash=self.pdf_hash, oci_group=self.oci_group,
             source_rows=SOURCE_CASH_FLOW_ROWS.get(self.pdf_hash, {}),
         )
-        candidates = self.chart.get_candidates(label, self.statement_type)
-        if len(candidates) < 2:
-            return item if item and self.sections.scope([item]) else None
-        selected = self._context_candidates(self.sections.scope(list(candidates)))
-        return selected[0] if len(selected) == 1 else None
+        return item
 
-    def _context_candidates(self, candidates):
-        if self.statement_type == "cash_flow_statement":
-            if self.financing_instrument == "debt" and any(item.item_id == 'cf.financing.Inflow.04' for item in candidates):
-                return [item for item in candidates if item.item_id == 'cf.financing.Inflow.04']
-            return self.sections.scope(candidates)
-        # Detail sections take precedence over the broad statement presentation.
-        parent = self.oci_group or self.active_income_parent_id
-        if parent is not None:
-            scoped = [candidate for candidate in candidates
-                      if is_item_descendant(candidate.item_id, parent)]
-            if scoped:
-                return scoped
-        # These are alternative accounting presentations, not interchangeable
-        # aliases. Infer the presentation from independently identified captions.
-        alternatives = (
-            ('is.TotalRevenue.11', 'is.44'), ('is.TotalRevenue.11.01', 'is.44.01'), ('is.TotalRevenue.15', 'is.47'), ('is.TotalRevenue.17', 'is.45'),
-            ('is.TotalRevenue.21', 'is.50'), ('is.TotalCosts.29', 'is.48'), ('is.TotalRevenue.07.04', 'is.TotalCosts.05'), ('is.TotalRevenue.03.03', 'is.TotalCosts.03'),
-        )
-        ids = {candidate.item_id for candidate in candidates}
-        for banking, general in alternatives:
-            if {banking, general} <= ids and self.presentation is not None:
-                wanted = banking if self.presentation == "banking" else general
-                return [candidate for candidate in candidates if candidate.item_id == wanted]
-        if {'is.TotalCosts.27', 'is.49'} <= ids and self.presentation is not None:
-            wanted = 'is.TotalCosts.27' if self.in_operating_costs or self.presentation == "banking" else 'is.49'
-            return [candidate for candidate in candidates if candidate.item_id == wanted]
-        if {'is.TotalRevenue.03', 'is.TotalRevenue.03.01', 'is.TotalCosts.25.03'} <= ids and self.presentation is not None:
-            return [candidate for candidate in candidates if candidate.item_id == 'is.TotalRevenue.03']
-        return candidates
-
-    def _update_income_section(self, item_id, label):
-        if item_id is None:
-            return
-        candidates = self.chart.get_candidates(label, self.statement_type)
-        self.sections.observe(item_id, can_open=len(candidates) <= 1)
-        self.active_income_parent_id = next(
-            (parent for parent in reversed(self.sections.stack) if len(str(parent)) > 2), None)
-        if len(candidates) <= 1:
-            if "银行" in label and "非银行" not in label:
-                self.presentation = "banking"
-            elif label in {"营业总收入", "营业总成本", "营业收入", "营业成本"} or "非银行" in label:
-                self.presentation = "general"
-
-    def observe_sections(self, normalized_label_name):
-        if self.statement_type == "income_statement":
-            heading = normalized_label_name.rstrip(":")
-            if heading in {"银行业务", "银行业务收入", "非银行业务", "非银行业务收入"}:
-                self.presentation = "general" if heading.startswith("非银行") else "banking"
-                self.sections.stack.clear()
-                self.active_income_parent_id = None
-                self.oci_group = None
-        if self.statement_type == "cash_flow_statement":
-            for caption, parent in (("经营活动", 'cf.operating'), ("投资活动", 'cf.investing'), ("筹资活动", 'cf.financing')):
-                if re.search(caption + r"(?:产生|使用)的现金流量", normalized_label_name):
-                    self.sections.observe(parent)
-                    self.financing_instrument = None
-            if re.search(r"投资活动(?:产生|使用)的现金流量", normalized_label_name):
-                self.in_investing_cash_flow_section = True
-                self.in_financing_cash_flow_section = False
-            elif any(section in normalized_label_name for section in (
-                    "经营活动产生的现金流量", "筹资活动产生的现金流量",
-                    "汇率变动对现金及现金等价物的影响")):
-                self.in_investing_cash_flow_section = False
-            if "筹资活动产生的现金流量" in normalized_label_name:
-                self.in_financing_cash_flow_section = True
-                self.in_investing_cash_flow_section = False
-            elif ("经营活动产生的现金流量" in normalized_label_name
-                  or re.search(r"投资活动(?:产生|使用)的现金流量", normalized_label_name)
-                  or "汇率变动对现金及现金等价物的影响" in normalized_label_name):
-                self.in_financing_cash_flow_section = False
-
+    def observe_sections(self, label):
+        """Resolve a consumed heading just like any other statement row."""
+        return self.resolve_item_id(label)
 
     def should_skip(self, normalized_label_name):
         if self.statement_type == "income_statement" and normalized_label_name == "按所有权属分类":
@@ -158,57 +111,22 @@ class StatementItemResolver:
         return False
 
     def resolve_item_id(self, normalized_label_name):
-        chart = self.chart
-        self.observe_sections(normalized_label_name)
         self.last_ambiguity = None
+        candidates = self.chart.get_candidates(normalized_label_name, self.statement_type)
         item = self.find(normalized_label_name)
-        item_id = self._match_item_id(normalized_label_name, item)
-        # Apply the same gate after report-specific and heuristic remapping.
-        # Overrides may choose an ID, but cannot open its parent implicitly.
-        if item_id is not None:
-            resolved = chart._items_by_id.get(item_id)
-            if resolved is None or not self.sections.scope([resolved]):
-                item_id = None
-        candidates = chart.get_candidates(normalized_label_name, self.statement_type)
+        if candidates:
+            # Exact chart matches, including ties, cannot be overridden by
+            # presentation heuristics or report-specific section switches.
+            item_id = item.item_id if item else None
+        else:
+            item_id = self._match_item_id(normalized_label_name, item)
+            if normalized_label_name.lstrip("－-–—−") == "其他" and self.oci_group:
+                item_id = _dynamic_other_item(self.chart, self.oci_group)
         if len(candidates) > 1 and item_id is None:
-            self.last_ambiguity = ambiguity_message(normalized_label_name, candidates, {
-                "sections": self.sections.stack, "presentation": self.presentation,
-                "oci": self.oci_group,
-            })
-        if self.statement_type == "income_statement":
-            source_override = normalized_label_name in SOURCE_INCOME_ROWS.get(self.pdf_hash, {})
-            if (not source_override and item_id is not None
-                    and normalized_label_name == "资产减值损失" and self.in_operating_costs):
-                item_id = 'is.TotalCosts.27'
-            if normalized_label_name.lstrip("－-–—−") == "其他" and self.oci_group in ('is.OCI.01.01',
-                                                    'is.OCI.01.03'):
-                item_id = _dynamic_other_item(chart, self.oci_group)
-                if not self.sections.scope([chart._items_by_id[item_id]]):
-                    item_id = None
-            normalized_oci_heading = normalize_statement_label(normalized_label_name)
-            if "不能重分类进损益的其他综合收益" in normalized_oci_heading:
-                # Some OCR/manual tables join an OCI subsection heading to
-                # the first detail row; retain that subsection for following
-                # context-sensitive disclosures such as shadow accounting.
-                self.oci_group = 'is.OCI.01.01'
-            elif "将重分类进损益的其他综合收益" in normalized_oci_heading:
-                self.oci_group = 'is.OCI.01.03'
-            elif item_id in ('is.OCI.01.01',
-                             'is.OCI.01.03'):
-                self.oci_group = item_id
-            elif (self.oci_group is not None and item_id is not None
-                  and not is_item_descendant(item_id, self.oci_group)):
-                self.oci_group = None
-            self.in_operating_costs = item_id is not None and (
-                item_id == 'is.TotalCosts' or is_item_descendant(item_id, 'is.TotalCosts')
+            self.last_ambiguity = ambiguity_message(
+                normalized_label_name, self.sections.scope(list(candidates)), self.sections.stack,
             )
-            if item_id is not None and not self.sections.scope([chart._items_by_id[item_id]]):
-                item_id = None
-            self._update_income_section(item_id, normalized_label_name)
-        elif item_id is not None:
-            self.sections.observe(item_id, can_open=len(candidates) <= 1)
-            if len(candidates) <= 1:
-                self.financing_instrument = "debt" if item_id == 'cf.financing.Inflow.04' else None
+        self.sections.observe(item_id)
         return item_id
 
     def _match_item_id(self, label, item):
@@ -229,18 +147,6 @@ class StatementItemResolver:
             # A malformed Markdown row can concatenate the financing section
             # caption with its first cash inflow item.
             item_id = 'cf.financing.Inflow.01'
-            self.in_financing_cash_flow_section = True
-        if self.statement_type == "cash_flow_statement":
-            if item_id == 'cf.operating.Inflow':
-                self.in_operating_cash_outflows = True
-            elif (item_id in ('cf.operating', 'cf.operating.Outflow')
-                  or self.in_investing_cash_flow_section
-                  or self.in_financing_cash_flow_section):
-                self.in_operating_cash_outflows = False
-            if self.in_operating_cash_outflows and item_id == 'cf.operating.Inflow.03':
-                # Some reports retain a net-increase deposit caption in the
-                # outflow section. Preserve its signed amount in that subtotal.
-                item_id = 'cf.operating.Outflow.21'
         if (self.statement_type == "cash_flow_statement"
                 and self.in_investing_cash_flow_section
                 and not is_insurance_company(str(self.stock_code or ""))
@@ -255,13 +161,6 @@ class StatementItemResolver:
                 and 'cf.financing.Outflow.03' in chart._items_by_id
                 and re.search(r"分配.{0,16}股利.{0,12}支付的现金", label)):
             item_id = 'cf.financing.Outflow.03'
-        if item_id == 'is.TCI':
-            self.in_comprehensive_income_section = True
-        elif (self.in_comprehensive_income_section
-              and label not in {"归属于母公司股东", "归属于少数股东"}
-              and item_id not in {'is.TCI.01',
-                                  'is.TCI.03'}):
-            self.in_comprehensive_income_section = False
         if self.in_comprehensive_income_section:
             if label == "归属于母公司股东":
                 item_id = 'is.TCI.01'
