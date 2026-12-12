@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from digest_bs import REQUIRED_IDS, check_report, main, parse_amount
+from digest_bs import REQUIRED_IDS, check_report, main, parse_cell_amount
 from line_item_chart import LineItemChart
 
 
@@ -96,7 +96,9 @@ class DigestLineItemsTests(unittest.TestCase):
         self.assertEqual(check["difference"], "1")
         self.assertFalse(check["passed"])
         values[11] = "300.01"
-        self.assertTrue(check_report(self.row(values=values), self.chart)["passed"])
+        self.assertFalse(check_report(self.row(values=values), self.chart)["passed"])
+        self.assertTrue(check_report(self.row(values=values), self.chart,
+                                     absolute_tolerance=Decimal("0.01"))["passed"])
         self.assertTrue(check_report(self.row(values={**values, 11: "301"}), self.chart,
                                      absolute_tolerance=Decimal("1"))["passed"])
 
@@ -152,7 +154,8 @@ class DigestLineItemsTests(unittest.TestCase):
         self.assertIn(110113, check["children"])
 
     def test_combined_receivables_must_equal_components_when_all_exist(self):
-        for combined, expected_pass in (("30", True), ("30.001", True), ("31", False)):
+        for combined, expected_pass in (("30", True), ("30.0001", True),
+                                        ("30.001", False), ("31", False)):
             with self.subTest(combined=combined), redirect_stdout(io.StringIO()) as output:
                 values = self.values_with_receivables(
                     {110110: combined, 110111: "10", 110113: "20"}, "130")
@@ -335,13 +338,13 @@ class DigestLineItemsTests(unittest.TestCase):
                 self.assertTrue(all(check["passed"] for check in result["checks"]))
 
     def test_cli_unmapped_rows_are_saved_as_failed_digestion(self):
-        with patch("digest_bs.LineItemStorage") as factory, patch("builtins.print"):
+        with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print"):
             storage = factory.return_value.__enter__.return_value
             row = self.row()
             row["balance_sheet"] += "\n| 未知科目 | 100 | 0 |"
-            storage.get_audit_pass_reports.return_value = [row]
+            storage.get_statement_markdown.return_value = [row]
             self.assertEqual(main([]), 1)
-            report = storage.store_line_item_digestion.call_args.args[1]
+            report = storage.store_statement_digestion.call_args.args[2]
             self.assertFalse(report["passed"])
             self.assertTrue(report["unmapped_rows"])
 
@@ -401,6 +404,7 @@ class DigestLineItemsTests(unittest.TestCase):
                 if not keep:
                     adjustment = result["column_adjustments"][0]
                     self.assertEqual(adjustment["item_id"], 210147)
+                    self.assertEqual(Decimal(adjustment["excluded_amount"]), 20)
                     self.assertEqual(Decimal(adjustment["sum_with"]), 80)
                     self.assertEqual(Decimal(adjustment["sum_without"]), 60)
                 else:
@@ -446,12 +450,12 @@ class DigestLineItemsTests(unittest.TestCase):
                                ("（123.45）", "-123.45"),
                                ("−12.50", "-12.50"), ("**0.00**", "0.00"),
                                ("/", "0"), ("-", "0"), (" / ", "0")):
-            self.assertEqual(parse_amount(text), Decimal(expected))
+            self.assertEqual(parse_cell_amount(text), Decimal(expected))
         for value in ("", "—", "--"):
-            self.assertIsNone(parse_amount(value))
+            self.assertIsNone(parse_cell_amount(value))
         for value in ("NaN", "Infinity", "abc", "1,2", "1,234<sup>note</sup>"):
             with self.assertRaises(ValueError):
-                parse_amount(value)
+                parse_cell_amount(value)
 
     def test_slash_and_hyphen_are_zero_in_report_checks(self):
         for marker in ("/", "-"):
@@ -468,81 +472,83 @@ class DigestLineItemsTests(unittest.TestCase):
 
     def test_cli_hash_selects_one_report_and_allows_any_stage(self):
         pdf_hash = "007b7f4055bbfeedac1e0742338e0f00"
-        with patch("digest_bs.LineItemStorage") as factory, patch("builtins.print"):
+        with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print"):
             storage = factory.return_value.__enter__.return_value
             row = {**self.row(), "pdf_hash": pdf_hash}
-            storage.get_audit_pass_reports.return_value = [row]
+            storage.get_statement_markdown.return_value = [row]
             self.assertEqual(main(["--hash", pdf_hash.upper()]), 0)
-            storage.get_audit_pass_reports.assert_called_once_with(pdf_hash=pdf_hash, retry=False)
-            storage.store_line_item_digestion.assert_called_once()
-            self.assertEqual(storage.store_line_item_digestion.call_args.kwargs, {"allow_any_stage": True})
-            self.assertEqual(storage.store_line_item_digestion.call_args.args[0]["pdf_hash"], pdf_hash)
+            storage.get_statement_markdown.assert_called_once_with("balance_sheet", pdf_hash=pdf_hash, retry=False)
+            storage.store_statement_digestion.assert_called_once()
+            self.assertEqual(storage.store_statement_digestion.call_args.args[0], "balance_sheet")
+            self.assertEqual(storage.store_statement_digestion.call_args.kwargs, {"allow_any_stage": True})
+            self.assertEqual(storage.store_statement_digestion.call_args.args[1]["pdf_hash"], pdf_hash)
 
     def test_cli_hash_without_report_does_not_write(self):
         pdf_hash = "007b7f4055bbfeedac1e0742338e0f00"
-        with patch("digest_bs.LineItemStorage") as factory, patch("builtins.print") as output:
+        with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print") as output:
             storage = factory.return_value.__enter__.return_value
-            storage.get_audit_pass_reports.return_value = []
+            storage.get_statement_markdown.return_value = []
             self.assertEqual(main(["--hash", pdf_hash]), 1)
-            storage.store_line_item_digestion.assert_not_called()
+            storage.store_statement_digestion.assert_not_called()
             self.assertIn("Summary: 0 succeeded, 1 failed", output.call_args.args[0])
 
     def test_cli_rejects_invalid_hash_before_database_access(self):
         for value in ("", "xyz", "a" * 31, "g" * 32):
-            with self.subTest(value=value), patch("digest_bs.LineItemStorage") as factory, patch("sys.stderr"):
+            with self.subTest(value=value), patch("statement_digestion.LineItemStorage") as factory, patch("sys.stderr"):
                 with self.assertRaises(SystemExit) as error:
                     main(["--hash", value])
                 self.assertEqual(error.exception.code, 2)
                 factory.assert_not_called()
 
     def test_cli_json_output_omits_items(self):
-        with patch("digest_bs.LineItemStorage") as factory, patch("builtins.print") as output:
+        with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print") as output:
             storage = factory.return_value.__enter__.return_value
-            storage.get_audit_pass_reports.return_value = [self.row()]
+            storage.get_statement_markdown.return_value = [self.row()]
             self.assertEqual(main([]), 0)
         reports = [json.loads(call.args[0]) for call in output.call_args_list if call.args[0].startswith("{")]
         self.assertEqual(reports, [])
         self.assertTrue(any(call.args[0].endswith(": PASS") for call in output.call_args_list))
 
     def test_cli_processes_audit_pass_queue_and_saves_failure_details(self):
-        with patch("digest_bs.LineItemStorage") as factory, patch("builtins.print") as output:
+        with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print") as output:
             storage = factory.return_value.__enter__.return_value
             invalid = self.row(values={**self.values, 110101: "0"})
             invalid["pdf_hash"] = "bad"
-            storage.get_audit_pass_reports.return_value = [self.row(), invalid]
+            storage.get_statement_markdown.return_value = [self.row(), invalid]
             self.assertEqual(main([]), 1)
-            storage.get_audit_pass_reports.assert_called_once_with(pdf_hash=None, retry=False)
-            saved = storage.store_line_item_digestion.call_args_list
+            storage.get_statement_markdown.assert_called_once_with("balance_sheet", pdf_hash=None, retry=False)
+            saved = storage.store_statement_digestion.call_args_list
             self.assertEqual(len(saved), 2)
-            self.assertTrue(saved[0].args[1]["passed"])
-            self.assertFalse(saved[1].args[1]["passed"])
-            self.assertTrue(saved[1].args[1]["issues"])
+            self.assertTrue(saved[0].args[2]["passed"])
+            self.assertFalse(saved[1].args[2]["passed"])
+            self.assertTrue(saved[1].args[2]["issues"])
             json_reports = [json.loads(call.args[0]) for call in output.call_args_list
                             if call.args[0].startswith("{")]
             self.assertEqual(len(json_reports), 1)
             self.assertFalse(json_reports[0]["passed"])
 
     def test_cli_handles_empty_queue_and_database_failure(self):
-        with patch("digest_bs.LineItemStorage") as factory, patch("builtins.print"):
+        with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print"):
             storage = factory.return_value.__enter__.return_value
-            storage.get_audit_pass_reports.return_value = []
+            storage.get_statement_markdown.return_value = []
             self.assertEqual(main([]), 0)
-            storage.store_line_item_digestion.assert_not_called()
-            storage.get_audit_pass_reports.side_effect = RuntimeError("unavailable")
+            storage.store_statement_digestion.assert_not_called()
+            storage.get_statement_markdown.side_effect = RuntimeError("unavailable")
             self.assertEqual(main([]), 1)
 
     def test_cli_records_storage_failure_and_continues(self):
-        with patch("digest_bs.LineItemStorage") as factory, patch("builtins.print"):
+        with patch("statement_digestion.LineItemStorage") as factory, patch("builtins.print"):
             storage = factory.return_value.__enter__.return_value
-            storage.get_audit_pass_reports.return_value = [self.row(), {**self.row(), "pdf_hash": "next"}]
+            storage.get_statement_markdown.return_value = [self.row(), {**self.row(), "pdf_hash": "next"}]
             saved = []
 
-            def save(row, report):
+            def save(statement, row, report):
+                self.assertEqual(statement, "balance_sheet")
                 saved.append(copy.deepcopy(report))
                 if len(saved) == 1:
                     raise RuntimeError("write failed")
 
-            storage.store_line_item_digestion.side_effect = save
+            storage.store_statement_digestion.side_effect = save
             self.assertEqual(main([]), 1)
             self.assertEqual(len(saved), 3)
             self.assertFalse(saved[1]["passed"])

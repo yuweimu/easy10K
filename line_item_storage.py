@@ -25,6 +25,7 @@ ReportDigestionStage = Literal[
 StockEnrollment = Literal["Pending", "InProgress", "Error", "Done"]
 
 STATEMENT_DIGESTION = {
+    "balance_sheet": ("AuditOK", "BalanceOK", "BalanceErr", "bs_digestion_report", "balance_sheet_items"),
     "income_statement": ("BalanceOK", "IncomeOK", "IncomeErr", "is_digestion_report", "income_statement_items"),
     "cash_flow_statement": ("IncomeOK", "CashFlowOK", "CashFlowErr", "cfs_digestion_report", "cash_flow_statement_items"),
 }
@@ -422,78 +423,15 @@ class LineItemStorage:
                 + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 
-    def get_audit_pass_reports(self, pdf_hash: str | None = None, *, retry: bool = False,
-                               stock_code: str | None = None) -> list[dict]:
-        """Read queued balance sheets, retrying BalanceErr reports when requested."""
-        fields = ("pdf_hash", "balance_sheet", "stock_code", "reporting_date", "pdf_creation_date")
-        conditions = ["digestion_stage = %s"]
-        parameters = ["BalanceErr" if retry else "AuditOK"]
-        if pdf_hash is not None:
-            conditions = ["pdf_hash = %s"]
-            parameters = [pdf_hash]
-        if stock_code:
-            conditions.append("stock_code = %s")
-            parameters.append(stock_code)
-        with self._connect().cursor() as cursor:
-            cursor.execute(
-                "SELECT pdf_hash, balance_sheet, stock_code, reporting_date, pdf_creation_date FROM report_digestion " +
-                "WHERE " + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters),
-            )
-            return [dict(zip(fields, row)) for row in cursor.fetchall()]
-
-    def store_line_item_digestion(self, row: dict, report: dict, *, allow_any_stage: bool = False) -> None:
-        """Commit validated items, the JSON check report, and the stage together."""
-        pdf_hash = row["pdf_hash"]
-        if not isinstance(pdf_hash, str) or not pdf_hash.strip():
-            raise ValueError("PDF hash must be a nonblank string")
-        payload = json.dumps({key: value for key, value in report.items() if key != "items"},
-                             ensure_ascii=False, allow_nan=False)
-        passed = report["passed"]
-        if passed:
-            self._ensure_table()
-        connection = self._connect()
-        try:
-            with connection.cursor() as cursor:
-                if not self._report_digestion_ready:
-                    cursor.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
-                cursor.execute(
-                    "SELECT digestion_stage FROM report_digestion WHERE pdf_hash = %s FOR UPDATE", (pdf_hash,))
-                current = cursor.fetchone()
-                if current is None:
-                    raise ValueError(f"Report {pdf_hash} not found")
-                queued = "AuditOK"
-                if not allow_any_stage and current[0] != queued:
-                    raise ValueError(f"Report {pdf_hash} is no longer at {queued}")
-                if passed:
-                    cursor.executemany(
-                        "INSERT INTO balance_sheet_items "
-                        "(stock_code, reporting_date, item_id, amount) "
-                        "VALUES (%s, %s, %s, %s) "
-                        "ON CONFLICT (stock_code, reporting_date, item_id) "
-                        "DO UPDATE SET amount = EXCLUDED.amount",
-                        [(row["stock_code"], row["reporting_date"], item["item_id"],
-                          item["amount"]) for item in report["items"]],
-                    )
-                cursor.execute(
-                    "UPDATE report_digestion SET bs_digestion_report = %s, digestion_stage = %s, "
-                    "updated_at = CURRENT_TIMESTAMP WHERE pdf_hash = %s",
-                    (payload, "BalanceOK" if passed else "BalanceErr", pdf_hash),
-                )
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        self._report_digestion_ready = True
-
-    def get_statement_reports(self, statement: str, *, pdf_hash: str | None = None,
+    def get_statement_markdown(self, statement_type: str, *, pdf_hash: str | None = None,
                               retry: bool = False, stock_code: str | None = None) -> list[dict]:
         """Read queued statements, retrying only the matching error stage when requested."""
-        if statement not in STATEMENT_DIGESTION:
+        if statement_type not in STATEMENT_DIGESTION:
             raise ValueError("Unsupported statement")
-        fields = ("pdf_hash", statement, "stock_code", "reporting_date", "pdf_creation_date")
-        if statement != "balance_sheet":
+        fields = ("pdf_hash", statement_type, "stock_code", "reporting_date", "pdf_creation_date")
+        if statement_type != "balance_sheet":
             fields += ("fallback_balance_sheet",)
-        stage = STATEMENT_DIGESTION[statement][2] if retry else STATEMENT_DIGESTION[statement][0]
+        stage = STATEMENT_DIGESTION[statement_type][2] if retry else STATEMENT_DIGESTION[statement_type][0]
         conditions = ["pdf_hash = %s" if pdf_hash is not None else "digestion_stage = %s"]
         parameters = [pdf_hash if pdf_hash is not None else stage]
         if stock_code:
@@ -501,10 +439,10 @@ class LineItemStorage:
             parameters.append(stock_code)
         fallback_column = (
             ", balance_sheet AS fallback_balance_sheet"
-            if statement != "balance_sheet" else ""
+            if statement_type != "balance_sheet" else ""
         )
         with self._connect().cursor() as cursor:
-            cursor.execute("SELECT pdf_hash, " + statement + ", stock_code, reporting_date, pdf_creation_date" + fallback_column + " FROM report_digestion WHERE "
+            cursor.execute("SELECT pdf_hash, " + statement_type + ", stock_code, reporting_date, pdf_creation_date" + fallback_column + " FROM report_digestion WHERE "
                            + " AND ".join(conditions) + " ORDER BY pdf_hash", tuple(parameters))
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 

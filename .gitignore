@@ -55,5 +55,6 @@ preprocessed/
 extracted/
 tmp/
 .review-pages/
-.generated_images/
+generated_images/
+statement-items/
 

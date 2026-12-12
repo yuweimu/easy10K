@@ -27,7 +27,7 @@ from line_item_chart import LineItemChart
 from line_item_storage import LineItemStorage
 from exported_markdown import has_exported_markdown, markdown_source
 from report_sources import normalized_bbox, warm_statement_previews
-from statement_digestion import normalize_label
+from statement_parsing import normalize_statement_label
 from statement_parsing import AMOUNT_UNIT_PATTERN
 
 
@@ -60,6 +60,7 @@ STATEMENTS = {
 }
 STATEMENT_FIELDS = tuple(dict.fromkeys(STATEMENTS.values()))
 PROJECT_DIR = Path(__file__).resolve().parent
+_LINE_ITEM_CHART = LineItemChart()
 # This report's balance-sheet table date detector picks up the audit/sign-off
 # date (2017-03-16) instead of the reporting period (2016-12-31).
 REPORTING_DATE_OVERRIDES = {
@@ -124,34 +125,11 @@ def is_statement_lookahead_line(line: str) -> bool:
 
 
 def _statement_item_names(title: str) -> list[str]:
-    is_balance_sheet = title == "balance_sheet" or "资产负债表" in title
-    if is_balance_sheet:
-        prefixes = range(11, 32)
-    elif title == "income_statement" or "利润表" in title:
-        prefixes = range(41, 60)
-    elif title == "cash_flow_statement" or "现金流量表" in title:
-        prefixes = range(81, 88)
-    else:
-        return []
-    chart = LineItemChart()
-    # Keep every item ID's canonical name for labels shared across contexts,
-    # and also include aliases that share an ID. Extraction retains section
-    # rows so digestion can resolve context-dependent names later.
-    names = [item.name for item in chart._items_by_id.values()
-             if int(str(item.item_id)[:2]) in prefixes]
-    names.extend(name for name, item in chart.items.items()
-                 if int(str(item.item_id)[:2]) in prefixes)
-    if is_balance_sheet:
-        # Grand totals use item 0 for digestion, but their full names are
-        # still needed to recognize wrapped labels during extraction.
-        names.extend(name for name, item in chart.items.items()
-                     if item.item_id == 0
-                     and re.fullmatch(r"负债[和及].*权益.*(?:总计|合计)", name))
-    return list(dict.fromkeys(names))
+    return list(_LINE_ITEM_CHART.item_names(title, canonical_names_first=True))
 
 
 def normalize_item_name(label):
-    # return normalize_label(label)
+    # return normalize_statement_label(label)
     label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．])", "", label)
     label = re.sub(r"^(?:其中|加|减)[：:]", "", label)
     label = re.sub(r"（减少）", "", label)
@@ -228,7 +206,7 @@ def _combine_split_item_names(
 def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[list[str]]:
     """Merge nonnumeric label fragments when they form a chart item."""
     item_names = _statement_item_names(statement)
-    compact_label = lambda value: re.sub(r"\s+", "", normalize_label(value))
+    compact_label = lambda value: re.sub(r"\s+", "", normalize_statement_label(value))
     names = {compact_label(name) for name in item_names}
     canonical_names = {}
     for name in item_names:
@@ -488,7 +466,7 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
     if not rows:
         return []
     width = max(map(len, rows))
-    def clean_cell(cell: str | None) -> str:
+    def clean_cell_text(cell: str | None) -> str:
         text = re.sub(r"\s+", " ", cell or "").strip()
         # Some PDFs glue a footnote marker such as ``1-001`` to the end of
         # the preceding two-decimal amount (for example ``719.811-001``).
@@ -500,7 +478,7 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
         )
 
     cleaned = [
-        [clean_cell(cell) for cell in row]
+        [clean_cell_text(cell) for cell in row]
         + [""] * (width - len(row))
         for row in rows
     ]
@@ -583,7 +561,7 @@ def _reconcile_income_tax_benefit(statement: Statement | None) -> None:
         return
 
     def compact_label(row: list[str]) -> str:
-        return normalize_label(re.sub(r"\s+", "", row[0])) if row else ""
+        return normalize_statement_label(re.sub(r"\s+", "", row[0])) if row else ""
 
     def find_row(prefix: str) -> list[str] | None:
         return next((row for row in statement.rows
@@ -811,7 +789,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             # Unruled combined/company statements still have aligned text
             # columns. A 项目 header identifies where the label columns end;
             # indentation can otherwise split one label across several cells.
-            names = {normalize_label(name)
+            names = {normalize_statement_label(name)
                      for name in _statement_item_names(STATEMENTS[active.title])}
             text_tables = page.find_tables(clip=table_clip, strategy="text")
             text_data = []
@@ -826,7 +804,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                     continue
                 rows = [["".join(cell or "" for cell in cells[:label_column + 1]),
                          *cells[label_column + 1:]] for cells in extracted]
-                if sum(normalize_label(cells[0]) in names for cells in rows) >= 5:
+                if sum(normalize_statement_label(cells[0]) in names for cells in rows) >= 5:
                     text_data.append((candidate, rows))
             if text_data:
                 table_data = text_data
@@ -1265,7 +1243,19 @@ def _print_extraction_summary(result: ReportExtraction) -> None:
             print(f"\t{label} {statement.title}\t@ {statement.pages}")
 
 
-def     _extract_one_report(storage: LineItemStorage, report: dict, output_dir: Path | None, root: Path) -> None:
+def _skip_exported_extraction(storage: LineItemStorage, report: dict) -> bool:
+    """Complete extraction from manual exports without reading the PDF."""
+    if not has_exported_markdown(report):
+        return False
+    pdf_hash = report["pdf_hash"]
+    storage.update_report_digestion_stage(pdf_hash, "ExtractOK")
+    print(f"{pdf_hash}: exported Markdown found; skipping extraction and setting ExtractOK", flush=True)
+    return True
+
+
+def _extract_one_report(storage: LineItemStorage, report: dict, output_dir: Path | None, root: Path) -> None:
+    if _skip_exported_extraction(storage, report):
+        return
     pdf_hash = report["pdf_hash"]
     path_value = report["local_path"]
     if not path_value:
@@ -1354,11 +1344,8 @@ def main() -> int:
             pdf_hash = report["pdf_hash"]
             path = report["local_path"]
             try:
-                print(f"{pdf_hash}: Markdown source: {markdown_source(report)}", flush=True)
-                if has_exported_markdown(report):
-                    storage.update_report_digestion_stage(pdf_hash, "ExtractOK")
-                    print(f"{pdf_hash}: exported Markdown found; skipping extraction and setting ExtractOK",
-                          flush=True)
+                print(f"Extract {pdf_hash} {report['stock_code']} {report['reporting_date']}: Markdown source: {markdown_source(report)}", flush=True)
+                if _skip_exported_extraction(storage, report):
                     succeeded += 1
                     continue
                 _extract_one_report(storage, report, args.output_dir, root)

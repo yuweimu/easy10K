@@ -372,7 +372,7 @@ function render(items: Report[]): void {
     deleteButton.setAttribute("aria-label", deleteButton.title);
     deleteButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.5 4h11M6 4V2.5h4V4m2.5 0-.6 9.2a1 1 0 0 1-1 .8H5.1a1 1 0 0 1-1-.8L3.5 4m3 2.2v5m3-5v5"/></svg>';
     deleteButton.addEventListener("click", async () => {
-      if (!window.confirm(`Permanently delete this report's enrollment and local PDF file?\n\n${report.pdf_hash}\n${report.stock_code || "—"} · ${report.reporting_date || "—"}`)) return;
+      if (!window.confirm(`Permanently remove this report's enrollment? The PDF will be deleted only if it is inside the reports directory.\n\n${report.pdf_hash}\n${report.stock_code || "—"} · ${report.reporting_date || "—"}`)) return;
       deleteButton.disabled = true;
       error.hidden = true;
       try {

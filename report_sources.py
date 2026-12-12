@@ -13,7 +13,9 @@ import tempfile
 
 import pymupdf
 
-from digest_bs import clean_cell, parse_amount, UNITS
+from statement_parsing import clean_cell_text, parse_cell_amount
+from statement_metadata import UNITS
+from digest_cli import is_banking_company, is_insurance_company
 from line_item_chart import LineItemChart
 
 
@@ -108,27 +110,33 @@ def locate_source(record, item_id, path, cache_dir):
     extraction = json.loads(record.get("extraction_report") or "{}")
     statement = extraction.get("balance_sheet") or {}
     units = set(re.findall(r"(?:金额)?单位[：:（(]?(?:均为|为)?(?:人民币)?(百万元|亿元|万元|千元|元)",
-                           clean_cell(record.get("balance_sheet") or "")))
+                           clean_cell_text(record.get("balance_sheet") or "")))
     if len(units) != 1:
         raise ValueError("The source statement's currency unit cannot be verified")
     unit = next(iter(units))
     target = Decimal(str(record["amount"])) / UNITS[unit]
-    chart = LineItemChart()
+    stock_code = str(record.get("stock_code") or "")
+    chart_path = None
+    if is_insurance_company(stock_code):
+        chart_path = Path(__file__).with_name("item-charts") / "insurance.txt"
+    elif is_banking_company(stock_code):
+        chart_path = Path(__file__).with_name("item-charts") / "banking.txt"
+    chart = LineItemChart(chart_path) if chart_path else LineItemChart()
     matches = {}
     for row in _source_rows(path, statement, record["pdf_hash"], cache_dir):
         cells = row.get("cells") or []
-        while cells and not clean_cell(cells[0]):
+        while cells and not clean_cell_text(cells[0]):
             cells = cells[1:]
         if not cells:
             continue
-        label = clean_cell(re.sub(r"【[^】]*(?:】|$)", "", cells[0])).replace("(", "（").replace(")", "）")
+        label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", cells[0]))
         label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label).rstrip("：:")
-        item = chart.get(label)
+        item = chart.get(label, statement_type=statement)
         if item is None or item.item_id != item_id:
             continue
         for cell in cells[1:]:
             try:
-                amount = parse_amount(cell)
+                amount = parse_cell_amount(cell)
             except ValueError:
                 continue
             if amount == target:

@@ -2,47 +2,66 @@
 
 Run: python digest_bs.py [--hash PDF_HASH] [--retry] [--dry-run]
 Amounts are checked in statement units, then converted to yuan for storage.
-The default tolerance is the greater of 0.01 statement units and 0.1 percent,
+The default tolerance is the greater of 0.00001 statement units and 0.001 percent,
 capped at 3.0 statement units for subtotal equations.
 """
 
-from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
+from statement_tolerance import DEFAULT_ABSOLUTE_TOLERANCE, DEFAULT_RELATIVE_TOLERANCE
 import re
 
-from line_item_chart import LineItem, LineItemChart
-from digest_cli import print_equation, run_digest_cli
-from statement_tolerance import subtotal_tolerance
+from line_item_chart import LineItemChart
+from digest_cli import print_skipped_subtotal
+from shifted_amounts import ShiftEquation, resolve_shifted_amounts
 from item_ids import (
-    ASSETS_ID, CAPITAL_RESERVE_ID, CASH_ID, CURRENT_ASSETS_ID,
-    CURRENT_ASSETS_OTHER_DETAIL_ID, CURRENT_ASSETS_TOTAL_DETAIL_ID,
-    CURRENT_ASSETS_TOTAL_ID, CURRENT_ASSETS_AMBIGUOUS_IDS,
-    CURRENT_ASSETS_LOANS_ID, NONCURRENT_ASSETS_LOANS_ID,
-    CURRENT_LIABILITIES_AMBIGUOUS_IDS, CURRENT_LIABILITIES_LEASE_ID,
-    NONCURRENT_LIABILITIES_LEASE_ID, EQUITY_ID, EQUITY_TOTAL_ID,
-    CURRENT_LIABILITIES_ID, LIABILITIES_ID, OTHER_EQUITY_DETAIL_ID,
-    OTHER_RECEIVABLES_ID, OTHER_EQUITY_TOTAL_ID,
-    RECEIVABLE_COMPONENT_IDS, RECEIVABLES_TOTAL_ID, RECEIVABLE_ACCOUNTS_ID,
-    RECEIVABLE_NOTES_ID, RETAINED_EARNINGS_ID, ROOT_ITEM_ID, SHARE_CAPITAL_ID,
-    TREASURY_STOCK_ID, UNMAPPED_ITEM_ID,
+    ASSETS_ID,
+    CAPITAL_RESERVE_ID,
+    CASH_ID,
+    CURRENT_ASSETS_ID,
+    CURRENT_ASSETS_OTHER_DETAIL_ID,
+    CURRENT_ASSETS_TOTAL_DETAIL_ID,
+    CURRENT_ASSETS_TOTAL_ID,
+    CURRENT_ASSETS_AMBIGUOUS_IDS,
+    CURRENT_LIABILITIES_AMBIGUOUS_IDS,
+    EQUITY_ID,
+    EQUITY_TOTAL_ID,
+    CURRENT_LIABILITIES_ID,
+    LIABILITIES_ID,
+    OTHER_EQUITY_DETAIL_ID,
+    OTHER_RECEIVABLES_ITEM,
+    RECEIVABLE_COMPONENT_IDS,
+    RECEIVABLES_TOTAL_ID,
+    ROOT_ITEM_ID,
+    SHARE_CAPITAL_ID,
+    TREASURY_STOCK_ID,
+    UNMAPPED_ITEM_ID,
 )
-from line_item_storage import LineItemStorage
-from statement_parsing import AMOUNT_UNIT_PATTERN, split_cells
+from statement_parsing import (
+    NUMBER,
+    split_cells,
+    clean_cell_text,
+    parse_cell_amount,
+    normalize_statement_label,
+    select_amount_column,
+)
+from statement_metadata import UNITS, check_report_metadata
+from statement_item_matching import _find_statement_item
+from statement_models import ParsedStatement, Equation
+from statement_validation import EquationCheckingPolicy, evaluate_equation, check_required_items
+from statement_pipeline import digest_statement
+from statement_serialization import serialize_statement_items
+from statement_digestion import parse_statement, run_cli
+from statement_accumulator import (
+    BALANCE_SHEET_DUPLICATE_AMOUNT_TOLERANCE as DUPLICATE_AMOUNT_ROUNDING_TOLERANCE,
+)
 
 
-REQUIRED_IDS = (ASSETS_ID, CURRENT_ASSETS_ID, CASH_ID, OTHER_RECEIVABLES_ID,
+REQUIRED_IDS = (ASSETS_ID, CURRENT_ASSETS_ID, CASH_ID, OTHER_RECEIVABLES_ITEM[0],
                 CURRENT_ASSETS_TOTAL_ID, CURRENT_ASSETS_TOTAL_DETAIL_ID,
                 CURRENT_ASSETS_OTHER_DETAIL_ID, LIABILITIES_ID,
                 CURRENT_LIABILITIES_ID, EQUITY_ID, EQUITY_TOTAL_ID,
                 SHARE_CAPITAL_ID, CAPITAL_RESERVE_ID, OTHER_EQUITY_DETAIL_ID)
-UNITS = {"元": 1, "千元": 1000, "万元": 10000, "百万元": 1000000, "亿元": 100000000}
-NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
-DUPLICATE_AMOUNT_ROUNDING_TOLERANCE = Decimal("0.01")
-OPTIONAL_FINANCIAL_INSTITUTION_ROWS = {
-    "现金及存放中央银行款项", "存放同业款项", "贵金属",
-    "同业及其他金融机构存放款项", "吸收存款",
-}
 OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {110242}}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
@@ -135,423 +154,13 @@ SOURCE_PARENT_SUM_EXCEPTIONS = {
     "ebcf958b0dd4186b9307d21041497479": {3110},
     "9947a6cbccc9a1b057742b6a21b7c26c": {3110},
 }
-BANK_LAYOUT_MARKERS = (
-    "现金及存放中央银行款项", "存放同业款项", "贵金属",
-    "同业及其他金融机构存放款项", "吸收存款",
-)
-SECURITIES_LAYOUT_MARKERS = (
-    "融出资金", "存出保证金", "代理买卖证券款", "应付短期融资款",
-)
 
 
-def is_bank_balance_sheet(markdown: str) -> bool:
-    compact = clean_cell(markdown)
-    return (
-        sum(marker in compact for marker in BANK_LAYOUT_MARKERS) >= 2
-        or sum(marker in compact for marker in SECURITIES_LAYOUT_MARKERS) >= 2
-    )
-
-
-def clean_cell(text: str) -> str:
-    text = re.sub(r"<br\s*/?>", "", text, flags=re.I)
-    return (re.sub(r"\s+", "", text).replace("*", "").replace("，", ",")
-            .replace("−", "-").replace("－", "-"))
-
-
-def parse_amount(text: str) -> Decimal | None:
-    value = clean_cell(text)
-    value = re.sub(r"(?:<sup>\d+</sup>)+$", "", value, flags=re.I)
-    # OCR occasionally drops one or more thousands separators inside a
-    # grouped integer (for example, 3,747736847.46). If the digits following
-    # the first separator form complete three-digit groups, restore them.
-    malformed_grouped_integer = re.fullmatch(
-        r"([+-]?\d{1,3}),([0-9]{6,})(\.\d+)?", value
-    )
-    if malformed_grouped_integer:
-        leading, trailing, fractional = malformed_grouped_integer.groups()
-        if len(trailing) % 3 == 0:
-            value = leading + "," + ",".join(
-                trailing[index:index + 3] for index in range(0, len(trailing), 3)
-            ) + (fractional or "")
-    # OCR can misread the thousands separator after a grouped amount as a
-    # decimal point (for example, 24,553.431.07 -> 24,553,431.07).
-    malformed_grouped_decimal = re.fullmatch(
-        r"([+-]?\d{1,3}(?:,\d{3})*)\.(\d{3})\.(\d{2})", value
-    )
-    if malformed_grouped_decimal:
-        integer, extra_group, cents = malformed_grouped_decimal.groups()
-        value = f"{integer},{extra_group}.{cents}"
-    if value in ("/", "-", "不适用", "不适用。"):
-        return Decimal(0)
-    if value in ("", "--", "—", "——", "–", "－－"):
-        return None
-    if value.startswith(("(", "（")) and value.endswith((")", "）")):
-        value = "-" + value[1:-1]
-    if not NUMBER.fullmatch(value):
-        raise ValueError(f"Invalid amount: {text!r}")
-    return Decimal(value.replace(",", ""))
-
-
-@dataclass
-class ParsedBalanceSheet:
-    """Parsed amounts and the evidence needed to resolve shifted columns."""
-
-    items: dict[int, tuple[LineItem, Decimal | None]] = field(default_factory=dict)
-    ambiguous_rows: dict[int, int] = field(default_factory=dict)
-    shifted_items: set[int] = field(default_factory=set)
-    issues: list[str] = field(default_factory=list)
-    unmapped_rows: list[dict] = field(default_factory=list)
-
-
-def check_report_metadata(row: dict, result: dict) -> tuple[str, int | None]:
-    """Validate report metadata and determine the displayed currency unit."""
-    issues = result["issues"]
-    markdown = row.get("balance_sheet") or ""
-    if not markdown.strip():
-        issues.append("Missing balance_sheet Markdown")
-    for field in ("stock_code", "reporting_date", "pdf_creation_date"):
-        if not row.get(field):
-            issues.append(f"Missing {field}")
-    if row.get("reporting_date"):
-        try:
-            date.fromisoformat(str(row["reporting_date"]))
-        except ValueError:
-            issues.append("Invalid reporting_date")
-    def caption_units(statement_markdown: str) -> set[str]:
-        # Only read the statement caption. Per-share rows in an income
-        # statement can say ``人民币元`` and must not conflict with the
-        # statement-wide unit (for example, ``人民币百万元``).
-        caption_lines = []
-        for line in statement_markdown.splitlines():
-            if line.lstrip().startswith("|"):
-                break
-            caption_lines.append(line)
-        return set(AMOUNT_UNIT_PATTERN.findall(clean_cell("\n".join(caption_lines))))
-
-    units = caption_units(markdown)
-    # Income and cash-flow statements sometimes omit their unit even though
-    # the balance sheet gives it. Reuse that unit only when this statement
-    # has no unit caption of its own.
-    if not units and row.get("fallback_balance_sheet"):
-        fallback_units = caption_units(row["fallback_balance_sheet"])
-        if len(fallback_units) == 1:
-            units = fallback_units
-    multiplier = UNITS[next(iter(units))] if len(units) == 1 else None
-    result["amount_unit"] = next(iter(units)) if len(units) == 1 else None
-    if multiplier is None:
-        issues.append("Missing or conflicting currency unit")
-    return markdown, multiplier
-
-
-def select_amount_column(cells: list[str], amount_column: int) -> int:
-    """Recognize monetary values shifted into the nominal notes column."""
-    row_amount_column = amount_column
-    if amount_column == 2:
-        # Continued PDF tables can lose the notes column while retaining
-        # its header and padding at the end of each extracted row. A
-        # monetary value here is the current amount, not a note reference.
-        candidate = clean_cell(cells[1]).strip("()（）")
-        if (NUMBER.fullmatch(candidate) and
-                ("," in candidate or re.search(r"\.\d{2,}$", candidate))):
-            row_amount_column = 1
-    return row_amount_column
-
-
-def parse_balance_sheet(markdown: str, chart: LineItemChart, pdf_hash: str | None = None) -> ParsedBalanceSheet:
-    """Map Markdown rows to items, retaining column-shift evidence and errors."""
-    amount_column = 1
-    state = ParsedBalanceSheet()
-    # Match Unicode suffixes of long names and aliases after label normalization.
-    long_names = [clean_cell(name).replace("(", "（").replace(")", "）")
-                  for name in chart.items if len(clean_cell(name)) >= 16]
-    parsed, ambiguous_rows, shifted_items = state.items, state.ambiguous_rows, state.shifted_items
-    issues = state.issues
-    def normalize_balance_label(text):
-        label = clean_cell(re.sub(r"【[^】]*(?:】|$)", "", text)).replace("(", "（").replace(")", "）")
-        label = re.sub(r"^[☆★]+", "", label)
-        label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
-        return label.replace(":", "：").rstrip("=＝")
-
-    lines = markdown.splitlines()
-    bank_layout = is_bank_balance_sheet(markdown)
-    insurance_layout = "保险合同负债" in markdown and "分出再保险合同负债" in markdown
-    table_width = None
-    # Consolidated balance sheets normally list current assets first, but some
-    # reports omit the section-heading row and begin directly with its items.
-    asset_section = "current"
-    liability_section = None
-    equity_instruments_context = False
-    normalized_chart_labels = sorted(
-        ((clean_cell(name).replace("(", "（").replace(")", "）"), name)
-         for name in chart.items),
-        key=lambda pair: len(pair[0]), reverse=True,
-    )
-    for index, line in enumerate(lines):
-        line_number = index + 1
-        if not line.strip().startswith("|"):
-            continue
-        cells = split_cells(line)
-        if len(cells) < 2:
-            continue
-        label = normalize_balance_label(cells[0])
-        # Some PDF text extraction joins the current-period amount directly
-        # onto the item label in the first cell, while leaving the prior
-        # period in the next cell (for example, "货币资金6,397,133,233.34").
-        # Split only when a known chart label is an exact prefix and the
-        # remaining suffix parses as one complete amount.
-        if label.startswith(("项目", "科目")) and "期末" in label and "期初" in label:
-            cells = ["项目", "期末余额", "期初余额"]
-            label = "项目"
-        elif len(cells) >= 2:
-            for chart_label, _ in normalized_chart_labels:
-                if not label.startswith(chart_label) or len(label) == len(chart_label):
-                    continue
-                suffix = label[len(chart_label):]
-                concatenated_amounts = re.fullmatch(
-                    r"([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})"
-                    r"([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})",
-                    suffix,
-                )
-                if concatenated_amounts:
-                    current_amount, prior_amount = concatenated_amounts.groups()
-                    cells = [chart_label, current_amount, prior_amount]
-                    label = chart_label
-                    break
-                try:
-                    parse_amount(suffix)
-                except ValueError:
-                    continue
-                cells = [chart_label, suffix, *cells[1:]]
-                label = chart_label
-                break
-        # These rows disclose components already included in a parent balance
-        # sheet item; they are not separate items to map or sum again.
-        if (pdf_hash == "0f278d59c0c01ec5dc78bd7313591fe7"
-                and label == "其中：客户存款"):
-            # CITIC Securities' 2018 Q3 cash balance includes this customer-
-            # deposit breakdown; retain it in the export without counting it
-            # as a separate balance-sheet asset.
-            continue
-        if label in ("其中：衍生金融资产", "其中：衍生金融负债", "其中：可续期公司债",
-                     "其中：存放财务公司款项", "其中：已完工尚未结算",
-                     "其中：已结算尚未完工"):
-            continue
-        is_final_total = bool(re.search(
-            r"负债[和及].*权益.*(?:总计|合计)", label
-        ))
-        notes_header = (
-            len(cells) >= 4
-            and re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
-            and re.search(r"期末|期初|上年年末|20\d{2}", clean_cell(cells[2]))
-        )
-        blank_note_header = (
-            len(cells) == 4
-            and not clean_cell(cells[1])
-            and re.search(r"期末|期初|上年年末|20\d{2}", clean_cell(cells[2]))
-        )
-        if label in ("项目", "科目") or notes_header or blank_note_header:
-            table_width = len(cells)
-            has_note_column = re.search(r"附注|注释|行次|^注$", clean_cell(cells[1]))
-            amount_column = 2 if has_note_column or blank_note_header else 1
-            continue
-        if (table_width is not None and len(cells) > table_width
-                and not any(clean_cell(cell) for cell in cells[table_width:])):
-            cells = cells[:table_width]
-        if table_width is not None and len(cells) != table_width:
-            issues.append(f"Line {line_number}: expected {table_width} table columns, got {len(cells)}")
-            if is_final_total:
-                break
-            continue
-        if not label or re.fullmatch(r"[:\-]+", label):
-            continue
-        # External PDF extraction sometimes emits page markers as table rows.
-        if re.fullmatch(r"\[\d+", label):
-            continue
-        label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])", "", label)
-        section_heading = label.rstrip().endswith(("：", ":"))
-        label = label.rstrip("：:")
-        if (label in OPTIONAL_FINANCIAL_INSTITUTION_ROWS
-                and not any(clean_cell(cell) for cell in cells[1:])):
-            # Some industrial-group reports include a banking template with
-            # optional financial-institution rows that are blank throughout.
-            continue
-        if label.startswith("流动资产") and "合计" not in label:
-            asset_section = "current"
-        elif label.startswith("非流动资产") and "合计" not in label:
-            asset_section = "noncurrent"
-        elif label.startswith("流动资产") and "合计" in label:
-            # Some reports omit the section-heading rows and show only the
-            # current-assets subtotal between the current and non-current
-            # detail. Use that subtotal as the context boundary for ambiguous
-            # labels such as 衍生金融资产.
-            asset_section = "noncurrent"
-        if label.startswith("流动负债") and "合计" not in label:
-            liability_section = "current"
-        elif label.startswith("非流动负债") and "合计" not in label:
-            liability_section = "noncurrent"
-        elif label.startswith("流动负债") and "合计" in label:
-            liability_section = "noncurrent"
-        if section_heading and "合计" not in label and label.startswith((
-                "流动资产", "非流动资产", "流动负债", "非流动负债", "所有者权益",
-        )):
-            continue
-        if (label in ("股东权益", "所有者权益", "所有者权益（或股东权益）",
-                          "负债和股东权益", "负债和股东权益（续）")
-                and all(clean_cell(cell) in ("", "-", "--", "—", "–", "/")
-                        for cell in cells[1:])):
-            # Equity section headings can contain dash placeholders without
-            # a trailing colon. Leave item 31 for the populated total row.
-            continue
-        if label in ("流动负债", "非流动负债"):
-            continue
-        item = chart.get(label)
-        if label == "贷款" and pdf_hash in {
-                "a46ca96e6e0d9da29bb63307a1d502bc",
-                "de6c601a996aa46079fb9deb8596c572",
-                "bc1f07a260e88050a555931b2f3bd621",
-        }:
-            # China Life's legacy "贷款" balance-sheet presentation maps to
-            # the chart's loans-and-advances line; keep the source label.
-            item = chart._items_by_id.get(110201)
-        if insurance_layout and label == "应付债券":
-            # Insurer statements present debt without a current/non-current split.
-            item = chart._items_by_id.get(210203)
-        elif insurance_layout and label == "租赁负债":
-            item = chart._items_by_id.get(210205)
-        if label == "可供出售金融资产":
-            # Legacy available-for-sale assets can be reported in either
-            # current or non-current assets. Resolve the shared source
-            # caption using the active balance-sheet section.
-            item = chart._items_by_id.get(
-                110106 if asset_section == "current" else 110204
-            )
-        elif (item is not None and item.item_id == 110108
-                and asset_section == "noncurrent"):
-            # The same legacy label can appear under non-current assets; map
-            # that occurrence to other non-current financial assets.
-            item = chart._items_by_id.get(110217)
-        elif label == "衍生金融资产":
-            # The same line-item name is used for current (110109) and
-            # non-current (110202) assets; resolve it from the active section.
-            item = chart._items_by_id.get(
-                110109 if asset_section == "current" else 110202
-            )
-        elif label in ("发放贷款和垫款", "发放贷款及垫款"):
-            item = chart._items_by_id.get(
-                CURRENT_ASSETS_LOANS_ID if asset_section == "current"
-                else NONCURRENT_ASSETS_LOANS_ID
-            )
-        elif label == "租赁负债":
-            lease_item_id = {
-                "current": CURRENT_LIABILITIES_LEASE_ID,
-                "noncurrent": NONCURRENT_LIABILITIES_LEASE_ID,
-            }.get(liability_section)
-            if (bank_layout or insurance_layout) and lease_item_id is None:
-                lease_item_id = NONCURRENT_LIABILITIES_LEASE_ID
-            item = (chart._items_by_id.get(lease_item_id)
-                    if lease_item_id is not None else None)
-        elif label == "预计负债":
-            provision_item_id = {
-                "current": 210146,
-                "noncurrent": 210221,
-            }.get(liability_section)
-            if bank_layout and provision_item_id is None:
-                provision_item_id = 210146
-            item = (chart._items_by_id.get(provision_item_id)
-                    if provision_item_id is not None else None)
-        elif label == "衍生金融负债":
-            derivative_liability_id = {
-                "current": 210109,
-                "noncurrent": 210202,
-            }.get(liability_section)
-            if bank_layout and derivative_liability_id is None:
-                derivative_liability_id = 210202
-            item = (chart._items_by_id.get(derivative_liability_id)
-                    if derivative_liability_id is not None else None)
-        elif label == "应付债券":
-            bonds_payable_id = {
-                "current": 210106,
-                "noncurrent": 210203,
-            }.get(liability_section)
-            if (bank_layout or insurance_layout) and bonds_payable_id is None:
-                bonds_payable_id = 210203
-            item = (chart._items_by_id.get(bonds_payable_id)
-                    if bonds_payable_id is not None else None)
-        if label == "其他权益工具":
-            equity_instruments_context = True
-        elif equity_instruments_context:
-            equity_detail_ids = {
-                "优先股": 31100201,
-                "其中：优先股": 31100201,
-                "永续债": 31100202,
-                "其中：永续债": 31100202,
-            }
-            equity_detail_id = equity_detail_ids.get(label)
-            if equity_detail_id is not None:
-                item = chart._items_by_id.get(equity_detail_id)
-            else:
-                equity_instruments_context = False
-        elif liability_section == "noncurrent" and label in {
-            "优先股", "其中：优先股", "永续债", "其中：永续债",
-        }:
-            # These names also occur below 其他权益工具. In the liability
-            # section, they are the children of 应付债券 instead.
-            bond_detail_id = 21020301 if "优先股" in label else 21020302
-            item = chart._items_by_id.get(bond_detail_id)
-        if item is None or item.item_id in (0, ROOT_ITEM_ID, UNMAPPED_ITEM_ID):
-            continue_if_total = re.search(r"负债[和及].*权益.*(?:总计|合计)", label)
-            truncated_suffix = len(label) >= 3 and any(
-                len(name) > len(label) and name.endswith(label) for name in long_names)
-            explicitly_skipped = chart.item_ids.get(label) == 0
-            if (item is None and not explicitly_skipped
-                    and not continue_if_total and not truncated_suffix):
-                state.unmapped_rows.append({"line": line_number, "label": label})
-            if is_final_total:
-                break
-            continue
-        row_amount_column = select_amount_column(cells, amount_column)
-        if len(cells) <= row_amount_column:
-            issues.append(f"Line {line_number}: missing first amount column for {label}")
-            continue
-        try:
-            amount = parse_amount(cells[row_amount_column])
-        except ValueError as error:
-            issues.append(f"Line {line_number}: {label}: {error}")
-            if is_final_total:
-                break
-            continue
-        previous = parsed.get(item.item_id)
-        if previous is not None and previous[1] is not None:
-            if item.item_id == 110107 and amount == 0 and previous[1] != 0:
-                # A legacy fair-value category can appear as a dash beside
-                # the populated trading-financial-assets line.
-                continue
-            if item.item_id == 110107 and previous[1] == 0 and amount not in (None, 0):
-                parsed[item.item_id] = (item, amount)
-                continue
-            if item.item_id == 110217 and amount == 0 and previous[1] != 0:
-                # Some reports repeat this legacy financial-asset label with
-                # a zero placeholder; keep the populated non-current amount.
-                continue
-            if item.item_id == 110217 and previous[1] == 0 and amount not in (None, 0):
-                # Prefer the actual amount if the zero placeholder appeared first.
-                parsed[item.item_id] = (item, amount)
-                continue
-            if (amount is not None
-                    and abs(previous[1] - amount) >= DUPLICATE_AMOUNT_ROUNDING_TOLERANCE):
-                issues.append(f"Conflicting amounts for item {item.item_id}: {previous[1]} and {amount}")
-            if is_final_total:
-                break
-            continue
-        parsed[item.item_id] = (item, amount)
-        if amount is not None and row_amount_column == 1 and amount_column == 2:
-            shifted_items.add(item.item_id)
-        if (amount is not None and amount_column == row_amount_column == 2
-                and not clean_cell(cells[1]) and len(cells) >= 4 and not clean_cell(cells[-1])):
-            ambiguous_rows[item.item_id] = line_number
-        if is_final_total:
-            break
-    return state
+def parse_balance_sheet(markdown: str, item_chart: LineItemChart, pdf_hash: str | None = None,
+                        stock_code: str | None = None) -> ParsedStatement:
+    """Parse a balance sheet into the same state used by income and cash flow."""
+    return parse_statement(markdown, item_chart, "balance_sheet", pdf_hash=pdf_hash,
+                            stock_code=stock_code)
 
 
 def has_nonzero_receivables_subtotal(amounts: dict[int, Decimal]) -> bool:
@@ -607,266 +216,193 @@ def subtotal_child_options(parent_id: int, amounts: dict[int, Decimal],
     return options
 
 
-def resolve_shifted_amounts(state: ParsedBalanceSheet, absolute_tolerance: Decimal,
-                            relative_tolerance: Decimal, *,
-                            reporting_date: str | date | None = None) -> list[dict]:
-    """Omit a possible prior-period amount only when one omission reconciles."""
-    parsed, ambiguous_rows, shifted_items = state.items, state.ambiguous_rows, state.shifted_items
-    # A blank notes/current cell followed by one number can also be a shifted
-    # row with only a prior-period amount. Resolve it against its subtotal only
-    # when the surrounding group demonstrably contains shifted rows.
-    column_adjustments = []
-    for parent_id, (_, parent_amount) in list(parsed.items()):
+def resolve_balance_sheet_shifted_amounts(
+    state: ParsedStatement,
+    absolute_tolerance: Decimal,
+    relative_tolerance: Decimal,
+    *,
+    reporting_date: str | date | None = None,
+) -> list[dict]:
+    """Resolve shifted rows by applying the shared rule to subtotal options."""
+    amounts = {
+        item_id: amount
+        for item_id, amount in state.amounts.items()
+        if amount is not None
+    }
+    equations = []
+    for parent_id, parent_amount in state.amounts.items():
         if parent_amount is None or len(str(parent_id)) not in (2, 4):
             continue
-        amounts = {item_id: amount for item_id, (_, amount) in parsed.items() if amount is not None}
-        options = subtotal_child_options(parent_id, amounts, reporting_date, set(parsed))
-        totals = [sum((-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
-                       for item_id in children), Decimal(0)) for children in options]
-        if any(abs(parent_amount - total) <= subtotal_tolerance(
-                parent_amount, total, absolute_tolerance, relative_tolerance)
-               for total in totals):
-            continue
-        alternatives = {}
-        for children, total in zip(options, totals):
-            if not (shifted_items & (set(children) | {parent_id})):
-                continue
-            for item_id in children:
-                contribution = -abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
-                if item_id not in ambiguous_rows or contribution == 0:
-                    continue
-                alternative = total - contribution
-                tolerance = subtotal_tolerance(
-                    parent_amount, alternative, absolute_tolerance, relative_tolerance)
-                if abs(parent_amount - alternative) <= tolerance:
-                    alternatives[item_id] = (alternative, total)
-        if len(alternatives) == 1:
-            item_id, (alternative, total) = next(iter(alternatives.items()))
-            item, amount = parsed[item_id]
-            parsed[item_id] = (item, None)
-            column_adjustments.append({"item_id": item_id, "line": ambiguous_rows[item_id],
-                                       "parent_id": parent_id, "excluded_amount": str(amount),
-                                       "sum_with": str(total), "sum_without": str(alternative),
-                                       "reason": "Possible prior-period value in a shifted row; only omission reconciles subtotal"})
-    return column_adjustments
+        options = subtotal_child_options(
+            parent_id, amounts, reporting_date, set(state.amounts))
+        equations.extend(
+            ShiftEquation(
+                parent_id,
+                tuple((item_id, -1 if item_id == TREASURY_STOCK_ID else 1)
+                      for item_id in children),
+                group=parent_id,
+            )
+            for children in options
+        )
+
+    adjustments = resolve_shifted_amounts(
+        amounts,
+        equations,
+        state.ambiguous_rows,
+        state.shifted_items,
+        (),
+        absolute_tolerance,
+        relative_tolerance,
+    )
+    for adjustment in adjustments:
+        state.amounts[adjustment.item_id] = None
+    return [{
+        "item_id": adjustment.item_id,
+        "line": adjustment.line,
+        "parent_id": adjustment.parent_id,
+        "excluded_amount": str(adjustment.excluded_amount),
+        "sum_with": str(adjustment.sum_with),
+        "sum_without": str(adjustment.sum_without),
+        "reason": "Only this ambiguous shifted-row omission reconciles without breaking passing equations",
+    } for adjustment in adjustments]
 
 
-def check_required_items(parsed: dict[int, tuple[LineItem, Decimal | None]], result: dict,
-                         stock_code: str | None = None,
-                         source_exceptions=()) -> None:
-    """Summarize the required nonzero checks and record any failures."""
+def accounting_equations(state, result, row, absolute_tolerance, relative_tolerance):
+    """Yield balance-sheet equations with report-specific child selection."""
     issues, checks = result["issues"], result["checks"]
-    failed_required_ids = []
-    required_ids = REQUIRED_IDS
-    if result.get("_bank_layout"):
-        # Bank balance sheets present one combined asset/liability listing and
-        # do not publish current/non-current subtotals or other receivables.
-        required_ids = tuple(item_id for item_id in REQUIRED_IDS
-                             if item_id not in {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID,
-                                                CURRENT_LIABILITIES_ID, OTHER_RECEIVABLES_ID})
-    optional_ids = OPTIONAL_REQUIRED_ITEMS_BY_STOCK.get(str(stock_code), set())
-    optional_ids = optional_ids | set(source_exceptions)
-    required_ids = tuple(item_id for item_id in required_ids if item_id not in optional_ids)
-    if source_exceptions:
-        checks.append({"check": "source_report_required_item_exception",
-                       "pdf_hash": result["pdf_hash"],
-                       "excluded_item_ids": sorted(source_exceptions), "passed": True})
-    for item_id in required_ids:
-        amount = parsed[item_id][1] if item_id in parsed else None
-        if amount is None or amount == 0:
-            if item_id == CASH_ID:
-                alternate_cash = parsed.get(110102)
-                if alternate_cash is not None and alternate_cash[1] not in (None, Decimal(0)):
-                    continue
-            failed_required_ids.append(item_id)
-    checks.append({"check": "required_nonzero", "checked": len(required_ids),
-                   "passed": not failed_required_ids, "failed_item_ids": failed_required_ids})
-    if failed_required_ids:
-        issues.append("Required items missing, empty, or zero: " + ", ".join(map(str, failed_required_ids)))
-
-
-def check_parent_totals(row: dict, parsed: dict[int, tuple[LineItem, Decimal | None]],
-                        result: dict, absolute_tolerance: Decimal, relative_tolerance: Decimal,
-                        *, emit_equations: bool = False) -> None:
-    """Validate subtotals and print their arithmetic equations."""
-    issues, checks = result["issues"], result["checks"]
-    amounts = {item_id: amount for item_id, (_, amount) in parsed.items() if amount is not None}
+    original_names = state.original_names
+    amounts = {item_id: amount for item_id, amount in state.amounts.items() if amount is not None}
+    evaluation_state = _equation_state(state)
     # A blank combined row is a zero placeholder when its components are
     # also blank or zero. Nonzero components still require a stated subtotal.
-    if (RECEIVABLES_TOTAL_ID in parsed and RECEIVABLES_TOTAL_ID not in amounts
+    if (RECEIVABLES_TOTAL_ID in state.amounts and RECEIVABLES_TOTAL_ID not in amounts
             and any(amounts.get(item_id) for item_id in RECEIVABLE_COMPONENT_IDS)):
         issues.append(f"Item {RECEIVABLES_TOTAL_ID}: missing amount for 应收票据及应收账款")
     for parent_id, parent_amount in amounts.items():
         if parent_id in SOURCE_PARENT_SUM_EXCEPTIONS.get(row["pdf_hash"], set()):
+            print_skipped_subtotal(row["pdf_hash"], parent_id,
+                                   "report-specific source subtotal exception",
+                                   original_names.get(parent_id, state.labels[parent_id]))
             checks.append({"check": "source_report_parent_sum_exception",
                            "pdf_hash": row["pdf_hash"], "item_id": parent_id,
                            "amount": str(parent_amount), "passed": True})
             continue
-        if result.get("_bank_layout") and (
-                (parent_id == ASSETS_ID and not {CURRENT_ASSETS_ID, CURRENT_ASSETS_TOTAL_ID} <= amounts.keys())
-                or (parent_id == LIABILITIES_ID and not {CURRENT_LIABILITIES_ID, 2102} <= amounts.keys())):
-            continue
         if parent_id == RECEIVABLES_TOTAL_ID and not has_nonzero_receivables_subtotal(amounts):
+            print_skipped_subtotal(row["pdf_hash"], parent_id,
+                                   "receivable components are not all nonzero",
+                                   original_names.get(parent_id, state.labels[parent_id]))
             continue
         if parent_id == PAYABLES_TOTAL_ID and not has_nonzero_payables_subtotal(amounts):
+            print_skipped_subtotal(row["pdf_hash"], parent_id,
+                                   "payable components are not all nonzero",
+                                   original_names.get(parent_id, state.labels[parent_id]))
             continue
-        options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(parsed))
+        options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(state.amounts))
         def option_difference(children):
-            total = sum((-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
-                         for item_id in children), Decimal(0))
-            tolerance = subtotal_tolerance(
-                parent_amount, total, absolute_tolerance, relative_tolerance)
-            difference = abs(parent_amount - total)
-            return (difference > tolerance, difference)
+            equation = Equation("parent_sum", parent_id, tuple((item_id, 1) for item_id in children))
+            check = evaluate_equation(equation, evaluation_state, absolute_tolerance,
+                                      relative_tolerance, preserve_zero_scale=True)
+            return (not check["passed"], Decimal(check["difference"]))
         children = min(options, key=option_difference)
         if not children and parent_id not in (RECEIVABLES_TOTAL_ID, PAYABLES_TOTAL_ID):
+            print_skipped_subtotal(row["pdf_hash"], parent_id,
+                                   "no mapped child items are available",
+                                   original_names.get(parent_id, state.labels[parent_id]))
             continue
-        child_amounts = [-abs(amounts[item_id]) if item_id == TREASURY_STOCK_ID else amounts[item_id]
-                         for item_id in children]
-        total = sum(child_amounts, Decimal(0))
-        difference = abs(parent_amount - total)
-        tolerance = subtotal_tolerance(
-            parent_amount, total, absolute_tolerance, relative_tolerance)
-        passed = difference <= tolerance
-        expression = " + ".join(
-            (f"({amount})" if amount < 0 else str(amount)) + f"({parsed[item_id][0].name}, {item_id})"
-            for item_id, amount in zip(children, child_amounts))
-        print_equation(
-            row["pdf_hash"], parent_id, parsed[parent_id][0].name,
-            parent_amount, expression, total, difference, tolerance, passed,
-            show_passed=emit_equations,
-        )
-        checks.append({"check": "parent_sum", "item_id": parent_id, "children": sorted(children),
-                       "child_amounts": {
-                           str(item_id): str(amount)
-                           for item_id, amount in zip(children, child_amounts)
-                       },
-                       "terms": [{"item_id": item_id, "coefficient": 1,
-                                  "amount": str(amount)}
-                                 for item_id, amount in zip(children, child_amounts)],
-                       "amount": str(parent_amount), "children_sum": str(total),
-                       "difference": str(difference), "tolerance": str(tolerance), "passed": passed})
-        if not passed:
-            issues.append(f"Item {parent_id}: {parent_amount} differs from immediate children sum {total}")
+        yield Equation("parent_sum", parent_id, tuple((item_id, 1) for item_id in children))
+    yield Equation("balance_sheet_equation", ASSETS_ID,
+                   ((LIABILITIES_ID, 1), (EQUITY_ID, 1)),
+                   (ASSETS_ID, LIABILITIES_ID, EQUITY_ID))
 
-    # Check the balance-sheet identity independently of the asset/liability
-    # subtotal equations: Assets = Liabilities + Equity.
-    identity_ids = (ASSETS_ID, LIABILITIES_ID, EQUITY_ID)
-    missing_ids = [item_id for item_id in identity_ids if item_id not in amounts]
-    assets_amount = amounts.get(ASSETS_ID)
-    identity_children = [LIABILITIES_ID, EQUITY_ID]
-    available_children = [item_id for item_id in identity_children if item_id in amounts]
-    child_amounts = {str(item_id): str(amounts[item_id]) for item_id in available_children}
-    if missing_ids:
-        checks.append({
-            "check": "balance_sheet_equation", "item_id": ASSETS_ID,
-            "children": identity_children,
-            "child_amounts": child_amounts,
-            "coefficients": {str(item_id): 1 for item_id in identity_children},
-            "terms": [
-                {"item_id": item_id, "coefficient": 1,
-                 "amount": str(amounts[item_id])}
-                for item_id in available_children
-            ],
-            "amount": str(assets_amount) if assets_amount is not None else None,
-            "children_sum": None, "difference": None, "tolerance": None,
-            "missing_item_ids": missing_ids, "passed": False,
-        })
-    else:
-        total = amounts[LIABILITIES_ID] + amounts[EQUITY_ID]
-        difference = abs(assets_amount - total)
-        tolerance = subtotal_tolerance(
-            assets_amount, total, absolute_tolerance, relative_tolerance)
-        passed = difference <= tolerance
-        expression = (
-            f"{amounts[LIABILITIES_ID]}({parsed[LIABILITIES_ID][0].name}, {LIABILITIES_ID}) + "
-            f"{amounts[EQUITY_ID]}({parsed[EQUITY_ID][0].name}, {EQUITY_ID})"
+
+def _equation_state(state):
+    """Normalize treasury stock only for evaluation, never for stored amounts."""
+    return ParsedStatement(amounts={
+        item_id: -abs(amount) if item_id == TREASURY_STOCK_ID else amount
+        for item_id, amount in state.amounts.items() if amount is not None
+    })
+
+
+class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
+    """Balance-sheet rules plugged into the shared statement pipeline."""
+
+    include_statement = False
+    validate_stock_code = False
+    require_numeric_amounts = False
+    preserve_zero_scale = True
+
+    def parse(self, markdown, row, chart, statement):
+        return parse_balance_sheet(markdown, chart, row["pdf_hash"], row.get("stock_code"))
+
+    def prepare(self, state, row, chart, result, absolute_tolerance, relative_tolerance):
+        adjustments = resolve_balance_sheet_shifted_amounts(
+            state, absolute_tolerance, relative_tolerance,
+            reporting_date=row.get("reporting_date"),
         )
-        print_equation(
-            row["pdf_hash"], ASSETS_ID, parsed[ASSETS_ID][0].name,
-            assets_amount, expression, total, difference, tolerance, passed,
-            show_passed=emit_equations,
+        if adjustments:
+            result["column_adjustments"] = adjustments
+
+    def check_required(self, state, row, chart, result):
+        stock_code = str(row.get("stock_code"))
+        check_required_items(
+            result, state, stock_code, REQUIRED_IDS, require_nonzero=True,
+            excluded_ids=OPTIONAL_REQUIRED_ITEMS_BY_STOCK.get(stock_code, ()),
+            source_exceptions=SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()),
+            chart=chart, alternatives={CASH_ID: (110102,)},
         )
-        checks.append({
-            "check": "balance_sheet_equation", "item_id": ASSETS_ID,
-            "children": identity_children,
-            "child_amounts": child_amounts,
-            "coefficients": {str(item_id): 1 for item_id in identity_children},
-            "terms": [
-                {"item_id": item_id, "coefficient": 1,
-                 "amount": str(amounts[item_id])}
-                for item_id in identity_children
-            ],
-            "amount": str(assets_amount), "children_sum": str(total),
-            "difference": str(difference), "tolerance": str(tolerance),
-            "missing_item_ids": [], "passed": passed,
-        })
-        if not passed:
-            issues.append(
-                f"Item {ASSETS_ID} (balance_sheet_equation): {assets_amount} "
-                f"differs from liabilities plus equity {total}"
+
+    def equation_values(self, state):
+        return _equation_state(state)
+
+    def equations_for_check(self, state, row, result, equations,
+                            absolute_tolerance, relative_tolerance):
+        return accounting_equations(state, result, row, absolute_tolerance, relative_tolerance)
+
+    def format_equation_check(self, equation, check, values, chart):
+        """Retain the balance-sheet check schema and missing-identity treatment."""
+        item = chart._items_by_id.get(equation.target)
+        item_label = f"{equation.target}({item.name})" if item else str(equation.target)
+        if equation.name == "parent_sum":
+            check["children"] = sorted(check["children"])
+            check.pop("coefficients")
+            check.pop("missing_item_ids")
+            if not check["passed"]:
+                return (
+                    f"Item {item_label}: {check['amount']} differs from immediate children sum {check['children_sum']}"
+                )
+        elif check["missing_item_ids"]:
+            # Missing identity operands remain a failed check, not an extra issue.
+            check["child_amounts"] = {
+                str(item_id): str(values.amounts[item_id])
+                for item_id, _ in equation.terms if item_id in values.amounts
+            }
+            check["terms"] = [term for term in check["terms"] if term["item_id"] in values.amounts]
+            check["amount"] = str(values.amounts[ASSETS_ID]) if ASSETS_ID in values.amounts else None
+            check.update(children_sum=None, difference=None, tolerance=None)
+        elif not check["passed"]:
+            return (
+                f"Item {item_label} (balance_sheet_equation): {check['amount']} "
+                f"differs from liabilities plus equity {check['children_sum']}"
             )
 
-
-def build_line_items(parsed: dict[int, tuple[LineItem, Decimal | None]], multiplier: int | None) -> list[dict]:
-    """Convert validated statement amounts to proposed database item values."""
-    items = []
-    for item_id, (item, amount) in parsed.items():
-        if amount is not None:
-            items.append({"item_id": item_id, "english_name": item.english_name,
-                          "statement_amount": str(amount),
-                          "amount": str(amount * multiplier) if multiplier is not None else None})
-    return items
+    def serialize(self, state, chart, statement, multiplier):
+        return serialize_statement_items(state, chart, statement, multiplier)
 
 
-def check_report(row: dict, chart: LineItemChart, *, absolute_tolerance: Decimal = Decimal("0.001"),
-                 relative_tolerance: Decimal = Decimal("0.0001"),
+def check_report(row: dict, chart: LineItemChart, *,
+                 absolute_tolerance: Decimal = DEFAULT_ABSOLUTE_TOLERANCE,
+                 relative_tolerance: Decimal = DEFAULT_RELATIVE_TOLERANCE,
                  emit_equations: bool = False) -> dict:
-    """Return JSON-serializable parsing details, checks, and proposed line items."""
-    result = {"pdf_hash": row["pdf_hash"], "passed": False, "issues": [], "checks": [],
-              "items": [], "unmapped_rows": [],
-              "tolerance": {"absolute_statement_units": str(absolute_tolerance),
-                            "relative": str(relative_tolerance)}}
-    markdown, multiplier = check_report_metadata(row, result)
-    state = parse_balance_sheet(markdown, chart, row["pdf_hash"])
-    result["_bank_layout"] = is_bank_balance_sheet(markdown)
-    result["issues"].extend(state.issues)
-    result["unmapped_rows"] = state.unmapped_rows
-    adjustments = resolve_shifted_amounts(state, absolute_tolerance, relative_tolerance,
-                                          reporting_date=row.get("reporting_date"))
-    if adjustments:
-        result["column_adjustments"] = adjustments
-    if state.unmapped_rows:
-        result["issues"].append(f"Unmapped balance-sheet rows: {len(state.unmapped_rows)}")
-    check_required_items(
-        state.items, result, row.get("stock_code"),
-        SOURCE_REQUIRED_ITEM_EXCEPTIONS.get(row["pdf_hash"], ()))
-    check_parent_totals(row, state.items, result, absolute_tolerance, relative_tolerance,
-                        emit_equations=emit_equations)
-    result["items"] = build_line_items(state.items, multiplier)
-    result.pop("_bank_layout", None)
-    result["passed"] = not result["issues"]
-    return result
+    """Digest a balance sheet with shared orchestration and its own accounting policies."""
+    return digest_statement(
+        row, chart, "balance_sheet", policy=BalanceSheetDigestionPolicy(),
+        absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
+        emit_equations=emit_equations,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
-    def load_rows(storage, args):
-        options = {"pdf_hash": args.pdf_hash, "retry": args.retry}
-        if args.stock_code:
-            options["stock_code"] = args.stock_code
-        return storage.get_audit_pass_reports(**options)
-
-    def save_row(storage, row, result, args, retry_failure=False):
-        options = {"allow_any_stage": True} if args.pdf_hash or (args.retry and not retry_failure) else {}
-        storage.store_line_item_digestion(row, result, **options)
-
-    return run_digest_cli(
-        "balance_sheet", check_report, load_rows, save_row, argv,
-        description=__doc__, absolute_tolerance=Decimal("0.00001"),
-        relative_tolerance=Decimal("0.00001"),
-        retry_help="Retry reports at the BalanceErr stage",
-        storage_class=LineItemStorage,
-    )
+    return run_cli("balance_sheet", check_report, argv)
 
 
 if __name__ == "__main__":

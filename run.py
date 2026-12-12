@@ -26,6 +26,7 @@ import digest_bs
 import digest_cf
 import digest_is
 from extract import _extract_one_report
+from exported_markdown import has_exported_markdown
 from line_item_storage import LineItemStorage
 
 
@@ -169,7 +170,7 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
             return
         attempted_stages.add(stage)
 
-        if stage == "ExtractErr" and not reextract:
+        if stage == "ExtractErr" and not reextract and not has_exported_markdown(report):
             reporting_date = report.get("reporting_date")
             report_label = f"{pdf_hash}({str(reporting_date)[:10] if reporting_date else ''})"
             try:
@@ -227,8 +228,8 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
             report = _refresh_report(storage, stock_code, pdf_hash)
             continue
 
-        if stage == "AuditErr" and reextract:
-            print(f"{pdf_hash}: re-extracting after AuditErr (--reextract)", flush=True)
+        if stage == "AuditErr" and (reextract or has_exported_markdown(report)):
+            print(f"{pdf_hash}: restarting extraction stage after AuditErr", flush=True)
             try:
                 _extract_one_report(storage, report, None, PROJECT_DIR)
             except Exception as error:

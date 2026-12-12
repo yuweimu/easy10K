@@ -24,6 +24,51 @@ def pdf_hash_argument(value: str) -> str:
     return value.strip().lower()
 
 
+def write_statement_items_file(statement: str, row: dict, result: dict) -> Path | None:
+    """Write the digested statement items in the compact public JSON format."""
+    stock_code = str(row.get("stock_code") or "").strip()
+    reporting_date = str(row.get("reporting_date") or "").strip()
+    if (not stock_code or not re.fullmatch(r"\d{6}", stock_code)
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", reporting_date)):
+        return None
+    suffix = {
+        "balance_sheet": "bs",
+        "income_statement": "is",
+        "cash_flow_statement": "cf",
+    }.get(statement)
+    if suffix is None:
+        return None
+
+    items = []
+    for item in result.get("items", []):
+        amount = item.get("amount")
+        if amount is None:
+            continue
+        items.append({
+            "k": int(item["item_id"]),
+            "v": float(Decimal(str(amount))),
+            "original_name": item.get("original_name") or item.get("matched_name") or str(item["item_id"]),
+            "matched_name": item.get("matched_name") or item.get("original_name") or str(item["item_id"]),
+        })
+
+    payload = {
+        "pdf_hash": row.get("pdf_hash"),
+        "stock_code": stock_code,
+        "reporting_date": reporting_date,
+        "items": items,
+    }
+    output_dir = Path(__file__).resolve().parent / "statement-items" / stock_code[-2:] / stock_code
+    output_dir.mkdir(parents=True, exist_ok=True)
+    pdf_hash = str(row.get("pdf_hash") or "").strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", pdf_hash):
+        return None
+    output_path = output_dir / f"{stock_code}.{reporting_date}.{pdf_hash.lower()}.{suffix}.json"
+    temporary_path = output_path.with_suffix(output_path.suffix + ".tmp")
+    temporary_path.write_text(json.dumps(payload, ensure_ascii=False, indent=4) + "\n", encoding="utf-8")
+    temporary_path.replace(output_path)
+    return output_path
+
+
 def _print_result(row: dict, result: dict, storage=None) -> None:
     if result["passed"]:
         print(f"{row['pdf_hash']}: PASS", flush=True)
@@ -52,6 +97,28 @@ def _print_result(row: dict, result: dict, storage=None) -> None:
         print(json.dumps({key: value for key, value in result.items()
                           if key != "items"}, ensure_ascii=False), flush=True)
 
+def is_insurance_company(code: str) -> bool:
+    return code in {"601318", "601319", "601628"}
+
+def is_banking_company(code: str) -> bool:
+    return code in {
+        "000001", "001227",
+        "002142", "600000", "600015", "600016", "600036",
+        "600919", "601398", "601288", "601988"
+    }
+
+
+def select_item_chart(stock_code):
+    """Load the insurance, banking, or default item chart for a stock code."""
+    from line_item_chart import LineItemChart
+
+    stock_code = str(stock_code)
+    if is_insurance_company(stock_code):
+        return LineItemChart(Path(__file__).with_name("item-charts") / "insurance.txt")
+    if is_banking_company(stock_code):
+        return LineItemChart(Path(__file__).with_name("item-charts") / "banking.txt")
+    return LineItemChart()
+
 
 def print_equation(pdf_hash: str, item_id: int, item_name: str,
                    amount, expression: str, total, difference, tolerance,
@@ -66,6 +133,14 @@ def print_equation(pdf_hash: str, item_id: int, item_name: str,
             f"{amount} {operator} {expression or '0'} = {total}; "
             f"difference={difference}, tolerance={tolerance}: {status}")
     print(f"\033[{color}m{line}\033[0m", flush=True)
+
+
+def print_skipped_subtotal(pdf_hash: str, item_id: int, reason: str,
+                           item_name: str | None = None) -> None:
+    """Explain a deliberately skipped subtotal check in orange."""
+    label = f"{item_name},{item_id}" if item_name else str(item_id)
+    print(f"\033[33m{pdf_hash} subtotal check skipped for item {label}: {reason}\033[0m",
+          flush=True)
 
 
 def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
@@ -89,7 +164,6 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
     dry_run = getattr(args, "dry_run", False)
     succeeded = failures = 0
 
-    from line_item_chart import LineItemChart
     from exported_markdown import load_exported_markdown, markdown_source
     if storage_class is None:
         from line_item_storage import LineItemStorage as storage_class
@@ -106,15 +180,16 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
             print("Summary: 0 succeeded, 1 failed", flush=True)
             return 1
 
-        chart = LineItemChart()
         for row in rows:
             try:
-                print(f"{row['pdf_hash']}: Markdown source: {markdown_source(row)}", flush=True)
+                print(f"Digest {statement} {row['pdf_hash']} {row['stock_code']} {row['reporting_date']}:"
+                      f" Markdown source: {markdown_source(row)}", flush=True)
                 exported = load_exported_markdown(row)
                 if exported is not None:
                     row = {**row, statement: exported[statement]}
                 result = check_report(
-                    row, chart,
+                    row,
+                    select_item_chart(row.get("stock_code", "")),
                     absolute_tolerance=args.absolute_tolerance,
                     relative_tolerance=args.relative_tolerance,
                     emit_equations=args.equation,
@@ -127,6 +202,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
             if not dry_run:
                 try:
                     save_row(storage, row, result, args)
+                    write_statement_items_file(statement, row, result)
                 except Exception as error:
                     storage.close()
                     result["passed"] = False

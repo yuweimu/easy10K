@@ -6,6 +6,7 @@ EPS is stored in yuan per share and is never scaled by the statement unit.
 """
 
 from decimal import Decimal
+from statement_tolerance import DEFAULT_ABSOLUTE_TOLERANCE, DEFAULT_RELATIVE_TOLERANCE
 
 from item_ids import (
     ASSET_DISPOSAL_INCOME_ID, ASSET_DISPOSAL_LOSS_ID, ASSET_IMPAIRMENT_LOSS_ID,
@@ -25,6 +26,7 @@ from item_ids import (
     PROFIT_BEFORE_TAX_ID,
 )
 from statement_digestion import Equation, check_statement, run_cli
+from digest_cli import print_skipped_subtotal
 from statement_tolerance import subtotal_tolerance
 
 
@@ -483,7 +485,7 @@ def accounting_equations(state, result):
     # children have themselves been derived from their reported components.
     for parent in sorted((OTHER_COMPREHENSIVE_TOTAL_ID, OTHER_COMPREHENSIVE_INCOME_ID,
                           OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
-                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID,
+                          OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID, 570102,
                           OTHER_COMPREHENSIVE_INCOME_NONCONTROLLING_ID),
                          key=lambda item_id: len(str(item_id)), reverse=True):
         children = [item_id for item_id in values
@@ -528,6 +530,8 @@ def accounting_equations(state, result):
             # Investment income from associates and joint ventures (4401) is
             # disclosed as a component already included in the 44 total.
             if parent == INVESTMENT_INCOME_ID and 4401 in children:
+                print_skipped_subtotal(result["pdf_hash"], parent,
+                                       "associate and joint-venture income is already included")
                 continue
             # Some reports provide a nonzero OCI subtotal while all of its
             # component rows are blank or zero. In that layout, zero
@@ -537,8 +541,12 @@ def accounting_equations(state, result):
                            OTHER_COMPREHENSIVE_GROUP_CURRENT_ID,
                            OTHER_COMPREHENSIVE_GROUP_NONCONTROLLING_ID)
                     and all((values.get(item_id) or Decimal(0)) == 0 for item_id in children)):
+                print_skipped_subtotal(result["pdf_hash"], parent,
+                                       "all component rows are blank or zero placeholders")
                 continue
             if parent == OPERATING_REVENUE_ID and derive_zero_revenue:
+                print_skipped_subtotal(result["pdf_hash"], parent,
+                                       "zero revenue parent was derived from detail rows")
                 continue
             add("children_sum", parent, [(item_id, 1) for item_id in children])
     revenue = OPERATING_REVENUE_ID if OPERATING_REVENUE_ID in values else OPERATING_REVENUE_DETAIL_ID
@@ -546,8 +554,8 @@ def accounting_equations(state, result):
     finance_net_income = (
         FINANCE_INCOME_ID in values
         and (finance_label == "财务净收益"
-             or (finance_label.startswith("财务费用（收益以")
-                 and "号填列）" in finance_label
+             or (finance_label.startswith("财务费用(收益以")
+                 and "号填列)" in finance_label
                  and values.get(FINANCE_INCOME_ID) is not None
                  and values[FINANCE_INCOME_ID] < 0))
     )
@@ -576,16 +584,7 @@ def accounting_equations(state, result):
         result["issues"].append("Missing revenue: expected 营业总收入 or 营业收入")
     if not costs:
         result["issues"].append("Missing operating cost or expense items")
-    # Blank generic template rows can map to bank-specific IDs. Only treat
-    # the statement as a bank layout when at least one such line has an amount.
-    # These IDs have aliases shared by ordinary industrial statements
-    # (investment income, fair-value changes, and asset disposals). They do
-    # not establish a bank presentation by themselves. Use only disclosures
-    # that are specific to the banking layout.
-    bank_income_statement = any(values.get(item_id) is not None
-                                for item_id in (410301, 410303, 410701, 410703,
-                                                4113, 4229))
-    adjustment_ids = () if bank_income_statement else PROFIT_ADJUSTMENT_IDS
+    adjustment_ids = PROFIT_ADJUSTMENT_IDS
     if credit_impairment_is_cost_child:
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != CREDIT_IMPAIRMENT_ID)
     elif (CREDIT_IMPAIRMENT_ID in state.labels and OPERATING_PROFIT_ID in state.labels
@@ -599,7 +598,7 @@ def accounting_equations(state, result):
         # The source's negative amount denotes income, so invert its sign in
         # the operating-profit equation while preserving the reported amount.
         adjustments.append((FINANCE_INCOME_ID,
-                            -1 if finance_label.startswith("财务费用（收益以") else 1))
+                            -1 if finance_label.startswith("财务费用(收益以") else 1))
     if (CREDIT_IMPAIRMENT_ID in adjustment_ids and CREDIT_IMPAIRMENT_ID in values
             and values.get(CREDIT_IMPAIRMENT_ID) is not None
             and OPERATING_PROFIT_ID in values and values.get(OPERATING_PROFIT_ID) is not None):
@@ -714,8 +713,8 @@ def accounting_equations(state, result):
     return equations
 
 
-def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
-                 relative_tolerance=Decimal("0.00001"), emit_equations=False):
+def check_report(row, chart, *, absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE,
+                 relative_tolerance=DEFAULT_RELATIVE_TOLERANCE, emit_equations=False):
     return check_statement(row, chart, "income_statement", REQUIRED_IDS, accounting_equations,
                            absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
                            required_numeric_ids=REQUIRED_IDS,

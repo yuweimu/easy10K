@@ -6,6 +6,7 @@ included disclosures, not additional cash receipts or payments.
 """
 
 from decimal import Decimal
+from statement_tolerance import DEFAULT_ABSOLUTE_TOLERANCE, DEFAULT_RELATIVE_TOLERANCE
 
 from item_ids import (
     CASH_FLOW_DETAIL_PARENTS, CASH_FLOW_NET_PARENTS, CLOSING_CASH_ID,
@@ -221,8 +222,8 @@ def accounting_equations(state, result):
     return equations
 
 
-def check_report(row, chart, *, absolute_tolerance=Decimal("0.00001"),
-                 relative_tolerance=Decimal("0.00001"), emit_equations=False):
+def check_report(row, chart, *, absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE,
+                 relative_tolerance=DEFAULT_RELATIVE_TOLERANCE, emit_equations=False):
     required_ids = REQUIRED_IDS
     required_numeric_ids = (OPENING_CASH_ID, CLOSING_CASH_ID)
     if row["pdf_hash"] in {"a9c5681027c8013b66700cc552647ee4",

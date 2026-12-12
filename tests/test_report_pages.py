@@ -111,8 +111,8 @@ class ReportPageTests(unittest.TestCase):
 
         english = main.get_public_statement_page("300750", "balance-sheet", "en").body.decode()
         self.assertIn("Balance Sheet", english)
-        self.assertIn("Capital Reserves", english)
-        self.assertNotIn("资本公积</span>", english)
+        self.assertNotIn("Capital Reserves", english)
+        self.assertIn("资本公积</span>", english)
         self.assertIn('class="site-brand" href="/?lang=en"', english)
         self.assertIn("ValuePaper home", english)
         self.assertIn('lang="en"', english)
