@@ -10,7 +10,6 @@ from statement_tolerance import DEFAULT_ABSOLUTE_TOLERANCE, DEFAULT_RELATIVE_TOL
 
 from statement_digestion import Equation, check_statement, run_cli
 from digest_cli import print_skipped_subtotal
-from statement_tolerance import subtotal_tolerance
 from item_id_utils import item_id_parent
 
 
@@ -477,18 +476,10 @@ def accounting_equations(state, result):
 
     repair_comprehensive_income(state)
 
-    def add(name, target, terms, required=()):
+    def add(name, target, terms, required=(), *, coefficient_options=(), coefficient_groups=()):
         if target in values:
-            equations.append(Equation(name, target, tuple(terms), tuple(required)))
-
-    def operating_profit_reconciles(total):
-        reported_profit = values['is.51']
-        tolerance = subtotal_tolerance(
-            reported_profit, total,
-            Decimal(result["tolerance"]["absolute_statement_units"]),
-            Decimal(result["tolerance"]["relative"]),
-        )
-        return abs(reported_profit - total) <= tolerance
+            equations.append(Equation(name, target, tuple(terms), tuple(required),
+                                      tuple(coefficient_options), tuple(coefficient_groups)))
 
     credit_impairment_is_cost_child = False
     for parent in ('is.TotalRevenue', 'is.TotalCosts', 'is.OCI.01',
@@ -578,94 +569,28 @@ def accounting_equations(state, result):
         # the operating-profit equation while preserving the reported amount.
         adjustments.append(('is.TotalCosts.25',
                             -1 if finance_label.startswith("财务费用(收益以") else 1))
-    if ('is.48' in adjustment_ids and 'is.48' in values
-            and values.get('is.48') is not None
-            and 'is.51' in values and values.get('is.51') is not None):
-        base = sum((values.get(item_id, Decimal(0)) or Decimal(0)) * coefficient
-                   for item_id, coefficient in [(revenue, 1), *costs, *adjustments]
-                   if item_id != 'is.48')
-        credit_amount = values['is.48']
-        existing_coefficient = next(
-            coefficient for item_id, coefficient in adjustments
-            if item_id == 'is.48'
-        )
-        alternate_coefficient = -existing_coefficient
-        existing_total = base + existing_coefficient * credit_amount
-        alternate_total = base + alternate_coefficient * credit_amount
-        credit_coefficient = (
-            alternate_coefficient
-            if (not operating_profit_reconciles(existing_total)
-                and operating_profit_reconciles(alternate_total))
-            else existing_coefficient
-        )
-        adjustments = [
-            (item_id, credit_coefficient if item_id == 'is.48' else coefficient)
-            for item_id, coefficient in adjustments
-        ]
-    impairment_ids = ('is.49', 'is.TotalCosts.27')
-    for impairment_id in impairment_ids:
-        terms = [(revenue, 1), *costs, *adjustments]
-        if ('is.51' not in values
-                or values.get('is.51') is None
-                or values.get(impairment_id) is None):
-            continue
-        existing_coefficient = next(
-            (coefficient for item_id, coefficient in terms if item_id == impairment_id),
-            None,
-        )
-        if existing_coefficient != -1:
-            continue
-        base = sum(
-            (values.get(item_id, Decimal(0)) or Decimal(0)) * coefficient
-            for item_id, coefficient in terms if item_id != impairment_id
-        )
-        impairment_amount = values[impairment_id]
-        if (not operating_profit_reconciles(base - impairment_amount)
-                and operating_profit_reconciles(base + impairment_amount)):
-            costs = [
-                (item_id, 1 if item_id == impairment_id else coefficient)
-                for item_id, coefficient in costs
-            ]
-            adjustments = [
-                (item_id, 1 if item_id == impairment_id else coefficient)
-                for item_id, coefficient in adjustments
-            ]
-    add("operating_profit", 'is.51', [(revenue, 1), *costs, *adjustments], [revenue])
-    non_operating_expense_coefficient = -1
-    if (values.get('is.53') is not None
-            and values.get('is.54') is not None
-            and values.get('is.51') is not None):
-        expense = values['is.53']
-        reported_profit_before_tax = values['is.54']
-        operating_profit = values['is.51']
-        non_operating_income = values.get('is.52') or Decimal(0)
-        add_expense_difference = abs(
-            reported_profit_before_tax - (operating_profit + non_operating_income + expense)
-        )
-        subtract_expense_difference = abs(
-            reported_profit_before_tax - (operating_profit + non_operating_income - expense)
-        )
-        if add_expense_difference < subtract_expense_difference:
-            non_operating_expense_coefficient = 1
-    income_tax_coefficient = -1
-    reported_net_profit = values.get('is.NetProfit')
-    profit_before_tax = values.get('is.54')
-    income_tax = values.get('is.55')
-    if (reported_net_profit is not None and profit_before_tax is not None
-            and income_tax is not None):
-        # Reports vary in how they sign a negative income-tax amount. Choose
-        # the sign convention that reconciles the reported net-profit total.
-        add_tax = abs(reported_net_profit - (profit_before_tax + income_tax))
-        subtract_tax = abs(reported_net_profit - (profit_before_tax - income_tax))
-        if add_tax < subtract_tax:
-            income_tax_coefficient = 1
+    # Label and presentation signs are preferences, not separate sign solvers.
+    # Resolve all ambiguous inputs jointly against the reported subtotal.
+    operating_terms = [(revenue, 1), *costs, *adjustments]
+    ambiguous_ids = set(cost_ids) | set(adjustment_ids)
+    if finance_net_income:
+        ambiguous_ids.add('is.TotalCosts.25')
+    operating_options = tuple(
+        (item_id, (coefficient, -coefficient))
+        for item_id, coefficient in operating_terms if item_id in ambiguous_ids
+    )
+    # The overall cost presentation is one convention, not an independently
+    # flippable sign for every ordinary expense row.
+    cost_group = tuple(item_id for item_id, _ in costs if item_id != 'is.TotalCosts.27')
+    add("operating_profit", 'is.51', operating_terms, [revenue],
+        coefficient_options=operating_options,
+        coefficient_groups=(cost_group,) if cost_group else ())
     add("profit_before_tax", 'is.54',
-        [('is.51', 1), ('is.52', 1),
-         ('is.53', non_operating_expense_coefficient)],
-        ['is.51'])
+        [('is.51', 1), ('is.52', 1), ('is.53', -1)], ['is.51'],
+        coefficient_options=(('is.53', (-1, 1)),))
     add("net_profit", 'is.NetProfit',
-        [('is.54', 1), ('is.55', income_tax_coefficient)],
-        ['is.54', 'is.55'])
+        [('is.54', 1), ('is.55', -1)], ['is.54', 'is.55'],
+        coefficient_options=(('is.55', (-1, 1)),))
     if any(values.get(item_id) is not None for item_id in (
             'is.NetProfit.01.01', 'is.NetProfit.01.03')):
         add("net_profit_by_operations", 'is.NetProfit',

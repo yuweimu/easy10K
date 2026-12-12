@@ -3,6 +3,7 @@
 from decimal import Decimal
 from digest_cli import print_equation
 from statement_tolerance import subtotal_tolerance
+from equation_coefficients import resolve_coefficients
 
 
 def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance, *,
@@ -16,23 +17,29 @@ def evaluate_equation(equation, state, absolute_tolerance, relative_tolerance, *
             return Decimal(0)
         return amount
 
+    terms, resolution = resolve_coefficients(
+        equation, values, absolute_tolerance, relative_tolerance,
+    )
     amount = value(equation.target)
-    total = sum((value(item_id) * sign for item_id, sign in equation.terms), Decimal(0))
+    total = sum((value(item_id) * sign for item_id, sign in terms), Decimal(0))
     missing = [item_id for item_id in equation.required_terms if item_id not in values]
     tolerance = subtotal_tolerance(amount, total, absolute_tolerance, relative_tolerance)
-    return {"check": equation.name, "item_id": equation.target,
+    check = {"check": equation.name, "item_id": equation.target,
             "children": [item_id for item_id, _ in equation.terms],
             "child_amounts": {
                 str(item_id): str(value(item_id))
                 for item_id, _ in equation.terms
             },
-            "coefficients": {str(item_id): sign for item_id, sign in equation.terms},
+            "coefficients": {str(item_id): sign for item_id, sign in terms},
             "terms": [{"item_id": item_id, "coefficient": sign,
                        "amount": str(value(item_id))}
-                      for item_id, sign in equation.terms],
+                      for item_id, sign in terms],
             "amount": str(amount), "children_sum": str(total),
             "difference": str(abs(amount - total)), "tolerance": str(tolerance),
             "missing_item_ids": missing, "passed": not missing and abs(amount - total) <= tolerance}
+    if resolution is not None:
+        check["coefficient_resolution"] = resolution
+    return check
 
 
 def check_required_items(result, state, stock_code, required_ids,

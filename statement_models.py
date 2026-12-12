@@ -25,3 +25,5 @@ class Equation:
     target: str
     terms: tuple[tuple[str, int], ...]
     required_terms: tuple[str, ...] = ()
+    coefficient_options: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    coefficient_groups: tuple[tuple[str, ...], ...] = ()

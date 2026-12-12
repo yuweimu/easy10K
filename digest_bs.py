@@ -200,6 +200,15 @@ def _print_skipped_subtotal_if_chart_has_children(
         print_skipped_subtotal(pdf_hash, parent_id, reason, item_name)
 
 
+def _subtotal_equation(parent_id, children):
+    """Treasury stock can be a positive deduction or an already-signed amount."""
+    terms = tuple((item_id, -1 if item_id == 'bs.Equity.10.03' else 1)
+                  for item_id in children)
+    options = tuple((item_id, (-1, 1)) for item_id in children
+                    if item_id == 'bs.Equity.10.03')
+    return Equation("parent_sum", parent_id, terms, coefficient_options=options)
+
+
 def resolve_balance_sheet_shifted_amounts(
     state: ParsedStatement,
     absolute_tolerance: Decimal,
@@ -225,6 +234,7 @@ def resolve_balance_sheet_shifted_amounts(
                 tuple((item_id, -1 if item_id == 'bs.Equity.10.03' else 1)
                       for item_id in children),
                 group=parent_id,
+                coefficient_options=_subtotal_equation(parent_id, children).coefficient_options,
             )
             for children in options
         )
@@ -286,7 +296,7 @@ def accounting_equations(state, result, row, chart, absolute_tolerance, relative
             continue
         options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(state.amounts))
         def option_difference(children):
-            equation = Equation("parent_sum", parent_id, tuple((item_id, 1) for item_id in children))
+            equation = _subtotal_equation(parent_id, children)
             check = evaluate_equation(equation, evaluation_state, absolute_tolerance,
                                       relative_tolerance, preserve_zero_scale=True)
             return (not check["passed"], Decimal(check["difference"]))
@@ -298,16 +308,16 @@ def accounting_equations(state, result, row, chart, absolute_tolerance, relative
                 original_names.get(parent_id, state.labels[parent_id]),
             )
             continue
-        yield Equation("parent_sum", parent_id, tuple((item_id, 1) for item_id in children))
+        yield _subtotal_equation(parent_id, children)
     yield Equation("balance_sheet_equation", 'bs.Asset',
                    (('bs.Liability', 1), ('bs.Equity', 1)),
                    ('bs.Asset', 'bs.Liability', 'bs.Equity'))
 
 
 def _equation_state(state):
-    """Normalize treasury stock only for evaluation, never for stored amounts."""
+    """Use source amounts unchanged; equations declare ambiguous coefficients."""
     return ParsedStatement(amounts={
-        item_id: -abs(amount) if item_id == 'bs.Equity.10.03' else amount
+        item_id: amount
         for item_id, amount in state.amounts.items() if amount is not None
     })
 
@@ -354,7 +364,8 @@ class BalanceSheetDigestionPolicy(EquationCheckingPolicy):
         item_label = f"{equation.target}({item.name})" if item else str(equation.target)
         if equation.name == "parent_sum":
             check["children"] = sorted(check["children"])
-            check.pop("coefficients")
+            if "coefficient_resolution" not in check:
+                check.pop("coefficients")
             check.pop("missing_item_ids")
             if not check["passed"]:
                 return (

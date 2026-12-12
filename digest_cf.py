@@ -9,6 +9,7 @@ from decimal import Decimal
 from statement_tolerance import DEFAULT_ABSOLUTE_TOLERANCE, DEFAULT_RELATIVE_TOLERANCE
 
 from statement_digestion import Equation, check_statement, run_cli
+from statement_validation import evaluate_equation
 from item_id_utils import is_item_descendant, item_id_parent
 
 
@@ -50,19 +51,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # while its disclosed detail rows sum to 77,103,924,759.94. Preserve the
     # source subtotal and amounts; omit only this source-inconsistent detail sum.
     "a7ec8f36b50d490c7bc693e57bcc5386": {("children_sum", 'cf.financing.Inflow')},
-    # CITIC Securities 2021 H1 reports investing outflow subtotal as a
-    # negative amount and net investing cash flow using that negative as a
-    # deduction from inflows; retain the source signs and omit only the
-    # generic net-flow equation for this presentation.
-    "b93a057e271eff8afb6a6adcb7ca7293": {("net_cash_flow", 'cf.investing')},
-    # CITIC Securities 2021 Q1 prints investing outflows as negative amounts;
-    # the source net flow is inflow minus the signed outflow subtotal.
-    "6636dd29e93ffc65dc7e8dee4c2e0a76": {("net_cash_flow", 'cf.investing')},
     "e1fef0f044ad65649890b7c2ff382720": {("children_sum", 'cf.investing.Outflow')},
-    # CITIC Securities 2020 Q1 reports an acquisition cash receipt as a
-    # negative amount within investing outflows, making the signed outflow
-    # subtotal negative while the printed investing net cash flow is positive.
-    "757ade6391dbc76afb0c2cd5a64fccff": {("net_cash_flow", 'cf.investing')},
 }
 # These source rows are included details of their printed parent line. Keep
 # their chart items, but do not add them a second time to the parent subtotal.
@@ -131,10 +120,12 @@ def accounting_equations(state, result):
                 and parent in values and outflow in values):
             # Present but blank cash-flow cells count as zero in the
             # equations; apply the same convention before comparing signs.
-            outflow_amount = values[outflow] or Decimal(0)
-            net_amount = values[parent] or Decimal(0)
-            outflow_coefficient = 1 if outflow_amount < 0 else -1
-            if net_amount == outflow_amount * outflow_coefficient:
+            zero_inflow = Equation(
+                "net_cash_flow", parent, ((outflow, -1),), (outflow,),
+                coefficient_options=((outflow, (-1, 1)),),
+            )
+            check = evaluate_equation(zero_inflow, state, Decimal(0), Decimal(0))
+            if check["passed"]:
                 values[inflow] = Decimal(0)
         # The outflow section may likewise be omitted when there were no
         # financing payments. Require an exact reconciliation and no reported
@@ -150,17 +141,11 @@ def accounting_equations(state, result):
         if (parent not in values and values.get(inflow) == 0 and values.get(outflow) == 0):
             values[parent] = Decimal(0)
         if parent in values:
-            # Reports use both signed (negative outflows) and unsigned
-            # (positive outflows) presentations. Match the source subtotal.
-            outflow_amount = values.get(outflow)
-            outflow_coefficient = 1 if outflow_amount is not None and outflow_amount < 0 else -1
-            if result["pdf_hash"] == "fb18485fa8b13fd9b0c4da235ab49b47" and parent == 'cf.investing':
-                # This report subtracts its negative signed investing-outflow
-                # subtotal when deriving net investing cash flow.
-                outflow_coefficient = -1
-            equations.append(Equation("net_cash_flow", parent,
-                                      ((inflow, 1), (outflow, outflow_coefficient)),
-                                      (inflow, outflow)))
+            equations.append(Equation(
+                "net_cash_flow", parent, ((inflow, 1), (outflow, -1)),
+                (inflow, outflow),
+                coefficient_options=((outflow, (-1, 1)),),
+            ))
     if 'cf.85' in values:
         cash_flow_terms = tuple((item_id, 1) for item_id in (*('cf.operating', 'cf.investing', 'cf.financing'), 'cf.84'))
         # Financing cash flow may be omitted when it is zero. Keep it in the

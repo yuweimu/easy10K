@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Protocol
 
 from statement_tolerance import subtotal_tolerance
+from equation_coefficients import resolve_coefficients
 
 
 class EquationLike(Protocol):
@@ -22,6 +23,7 @@ class ShiftEquation:
     terms: tuple[tuple[str, int], ...]
     required_terms: tuple[str, ...] = ()
     group: str | None = None
+    coefficient_options: tuple[tuple[str, tuple[int, ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -50,9 +52,10 @@ def _evaluate(
     relative_tolerance: Decimal,
 ) -> _EquationCheck:
     target_amount = amounts.get(equation.target) or Decimal(0)
+    terms, _ = resolve_coefficients(equation, amounts, absolute_tolerance, relative_tolerance)
     children_sum = sum(
         ((amounts.get(item_id) or Decimal(0)) * coefficient
-         for item_id, coefficient in equation.terms),
+         for item_id, coefficient in terms),
         Decimal(0),
     )
     missing = [

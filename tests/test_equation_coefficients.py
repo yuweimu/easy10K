@@ -1,0 +1,101 @@
+from decimal import Decimal
+import unittest
+
+from digest_bs import _subtotal_equation
+from digest_cf import accounting_equations as cash_equations
+from digest_is import accounting_equations as income_equations
+from shifted_amounts import _evaluate
+from statement_models import Equation, ParsedStatement
+from statement_validation import evaluate_equation
+
+
+class CoefficientResolutionTests(unittest.TestCase):
+    def check(self, equation, values):
+        return evaluate_equation(equation, ParsedStatement(amounts=values),
+                                 Decimal("0"), Decimal("0"))
+
+    def test_joint_changes_reconcile_without_changing_fixed_terms_or_amounts(self):
+        equation = Equation("subtotal", "is.51", (("is.43", 1), ("is.49", -1), ("is.50", -1)),
+                            coefficient_options=(("is.49", (-1, 1)), ("is.50", (-1, 1))))
+        values = {"is.51": Decimal(115), "is.43": Decimal(100),
+                  "is.49": Decimal(10), "is.50": Decimal(5)}
+        original = values.copy()
+        check = self.check(equation, values)
+        self.assertTrue(check["passed"])
+        self.assertEqual(check["coefficients"], {"is.43": 1, "is.49": 1, "is.50": 1})
+        self.assertEqual(values, original)
+        self.assertEqual(check["coefficient_resolution"]["combinations_checked"], 4)
+        self.assertTrue(_evaluate(equation, values, Decimal(0), Decimal(0)).passed)
+
+    def test_closest_combination_still_fails_and_missing_required_terms_still_fail(self):
+        equation = Equation("subtotal", "is.51", (("is.50", -1),), ("is.50",),
+                            coefficient_options=(("is.50", (-1, 1)),))
+        check = self.check(equation, {"is.51": Decimal(12), "is.50": Decimal(5)})
+        self.assertFalse(check["passed"])
+        self.assertEqual(check["difference"], "7")
+        self.assertEqual(check["coefficient_resolution"]["passing_combinations"], 0)
+        missing = self.check(equation, {"is.51": Decimal(0)})
+        self.assertFalse(missing["passed"])
+        self.assertEqual(missing["missing_item_ids"], ["is.50"])
+
+    def test_multiple_reconciling_signs_preserve_preferences_and_report_ambiguity(self):
+        equation = Equation("subtotal", "is.51", (("is.49", 1), ("is.50", -1)),
+                            coefficient_options=(("is.49", (1, -1)), ("is.50", (-1, 1))))
+        check = self.check(equation, {"is.51": Decimal(0), "is.49": Decimal(5), "is.50": Decimal(5)})
+        self.assertTrue(check["passed"])
+        self.assertEqual(check["coefficients"], {"is.49": 1, "is.50": -1})
+        self.assertEqual(check["coefficient_resolution"]["passing_combinations"], 2)
+        self.assertTrue(check["coefficient_resolution"]["ambiguous"])
+
+    def test_cost_group_cannot_flip_individual_expenses_to_force_a_match(self):
+        equation = Equation("subtotal", "is.51", (("is.TotalCosts.01", -1), ("is.TotalCosts.03", -1)),
+                            coefficient_options=(("is.TotalCosts.01", (-1, 1)),
+                                                 ("is.TotalCosts.03", (-1, 1))),
+                            coefficient_groups=(("is.TotalCosts.01", "is.TotalCosts.03"),))
+        check = self.check(equation, {"is.51": Decimal(6), "is.TotalCosts.01": Decimal(10),
+                                    "is.TotalCosts.03": Decimal(4)})
+        self.assertFalse(check["passed"])
+        self.assertEqual(check["coefficient_resolution"]["combinations_checked"], 2)
+
+    def test_zero_terms_do_not_expand_the_search(self):
+        equation = Equation("subtotal", "is.51", (("is.50", -1),),
+                            coefficient_options=(("is.50", (-1, 1)),))
+        check = self.check(equation, {"is.51": Decimal(0), "is.50": Decimal(0)})
+        self.assertEqual(check["coefficients"]["is.50"], -1)
+        self.assertEqual(check["coefficient_resolution"]["combinations_checked"], 1)
+
+    def test_balance_sheet_treasury_stock_supports_both_presentations(self):
+        equation = _subtotal_equation("bs.Equity.10", ("bs.Equity.10.01", "bs.Equity.10.03"))
+        for treasury, sign in ((10, -1), (-10, 1)):
+            with self.subTest(treasury=treasury):
+                check = self.check(equation, {"bs.Equity.10": Decimal(90),
+                                             "bs.Equity.10.01": Decimal(100),
+                                             "bs.Equity.10.03": Decimal(treasury)})
+                self.assertTrue(check["passed"])
+                self.assertEqual(check["coefficients"]["bs.Equity.10.03"], sign)
+
+    def test_cash_flow_resolves_positive_and_negative_outflows(self):
+        for parent in ("cf.operating", "cf.investing", "cf.financing"):
+            for outflow in (Decimal(30), Decimal(-30)):
+                for net in (Decimal(70), Decimal(130)):
+                    with self.subTest(parent=parent, outflow=outflow, net=net):
+                        values = {parent: net, parent + ".Inflow": Decimal(100),
+                                  parent + ".Outflow": outflow}
+                        equations = cash_equations(ParsedStatement(amounts=values), {"pdf_hash": "test"})
+                        equation = next(eq for eq in equations if eq.name == "net_cash_flow")
+                        self.assertTrue(self.check(equation, values)["passed"])
+
+    def test_income_resolves_simultaneous_impairment_and_disposal_changes(self):
+        state = ParsedStatement(amounts={"is.TotalRevenue": Decimal(100), "is.TotalCosts": Decimal(50),
+                                         "is.49": Decimal(7), "is.50": Decimal(3), "is.51": Decimal(60)},
+                                signs={"is.49": -1, "is.50": -1})
+        result = {"pdf_hash": "test", "issues": [], "checks": []}
+        equation = next(eq for eq in income_equations(state, result) if eq.name == "operating_profit")
+        check = self.check(equation, state.amounts)
+        self.assertTrue(check["passed"])
+        self.assertEqual(check["coefficients"]["is.49"], 1)
+        self.assertEqual(check["coefficients"]["is.50"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
