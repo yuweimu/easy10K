@@ -14,7 +14,7 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
     source_rows = (source_rows or {}) if statement_type == "cash_flow_statement" else {}
     if normalized_label in source_rows:
         return chart._items_by_id.get(source_rows[normalized_label]), False, None
-    matching_label = re.sub(r"\(损失\)[/／]转回$", "损失", normalized_label)
+    matching_label = normalized_label
     if statement_type == "income_statement" and matching_label in {"投资收益", "投资损失"}:
         item = chart._items_by_id.get('is.InvestmentIncome') or chart.get(
             matching_label, statement_type=statement_type)
@@ -39,14 +39,14 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
         if item_id is not None:
             return chart._items_by_id.get(item_id), False, None
     if statement_type == "balance_sheet":
-        item = chart.get(label, statement_type=statement_type)
-        if label == "贷款" and pdf_hash in {
+        item = chart.get(normalized_label, statement_type=statement_type)
+        if normalized_label == "贷款" and pdf_hash in {
             "a46ca96e6e0d9da29bb63307a1d502bc",
             "de6c601a996aa46079fb9deb8596c572",
             "bc1f07a260e88050a555931b2f3bd621",
         }:
             item = chart._items_by_id.get('bs.Asset.NonCurrent.01')
-        if label == "可供出售金融资产":
+        if normalized_label == "可供出售金融资产":
             item = chart._items_by_id.get(
                 'bs.Asset.Current.06' if asset_section == "current" else 'bs.Asset.NonCurrent.04'
             )

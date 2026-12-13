@@ -40,10 +40,19 @@ class StatementItemResolverTests(unittest.TestCase):
                 chart = LineItemChart(root / "item-charts" / f"{family}.txt")
                 self.assertEqual(self.resolve_rows(chart, ["利息收入"]), [expected])
 
-    def test_cost_total_does_not_reclassify_standalone_losses(self):
-        self.assertEqual(self.resolve_rows(self.chart, [
-            "营业总成本", "营业成本", "减：信用减值损失",
-        ]), ['is.TotalCosts', 'is.TotalCosts.CostOfRevenue', 'is.CreditImpairmentLosses'])
+    def test_impairment_matches_normalized_label_and_section(self):
+        for label, suffix in (
+            ("信用减值", "CreditImpairmentLosses"),
+            ("资产减值", "AssetImpairmentLosses"),
+        ):
+            with self.subTest(label=label):
+                resolver = StatementItemResolver(self.chart, "income_statement")
+                resolver.resolve_item_id("营业总成本")
+                self.assertEqual(resolver.resolve_item_id(label + "损益"),
+                                 "is.TotalCosts." + suffix)
+                resolver.resolve_item_id("公允价值变动收益")
+                self.assertEqual(resolver.resolve_item_id("减：" + label + "损失"),
+                                 "is." + suffix)
 
     def test_distinct_sections_do_not_conflict(self):
         state = parse_statement("\n".join([

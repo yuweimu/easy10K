@@ -327,11 +327,11 @@ is.TotalCosts.FinancialExpenses|财务费用
 is.TotalCosts.FinancialExpenses.InterestExpense|利息费用
 is.TotalCosts.FinancialExpenses.InterestIncome|利息收入
 
-is.TotalCosts.AssetImpairmentLosses|资产减值损失
 is.TotalCosts.OtherAssetImpairmentLosses|其他资产减值损失
 is.TotalCosts.OtherAssetImpairmentLosses|其他资产减值损失 (转回以负号列示)
 is.TotalCosts.BankCreditImpairmentLosses|银行信用减值损失
 is.TotalCosts.CreditImpairmentLosses|信用减值损失
+is.TotalCosts.AssetImpairmentLosses|资产减值损失
 is.TotalCosts.31|勘探费用(包括干井成本)
 is.TotalCosts.InterestExpense|非银行业务利息支出
 is.TotalCosts.05|保险业务手续费及佣金支出
@@ -625,11 +625,9 @@ cf.operating.Outflow.OtherCashPaid|支付的其他与经营活动有关现金
 cf.operating.Outflow.OtherCashPaid|支付的其他与经营活动有关的现金
 cf.operating.Outflow.OtherCashPaid|支付的其它与经营活动有关现金
 cf.operating.Outflow.CustomerAndInterbankDeposits|客户存款和同业存放款项净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|吸收存款和同业存放款项净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|客户存款和同业及其他金融机构存放款项净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|吸收存款和同业款项净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|吸收存款和同业存放净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|吸收存款和同业存款净减少额
+cf.operating.Outflow.CustomerDeposits|吸收存款净减少额
+cf.operating.Outflow.CustomerDeposits|客户存款净减少额
+
 cf.operating.Outflow.ReverseRepos|返售业务资金净增加额
 cf.operating.Outflow.ReverseRepos|返售业务净增加额
 cf.operating.Outflow.Repos|卖出回购金融资产款净减少额
@@ -802,9 +800,7 @@ cf.financing.Outflow.RedeemByOtherEquityInstruments|其他权益工具持有者�
 cf.financing.Outflow.RedeemByOtherEquityInstruments|其他权益工具持有者赎回的现金
 
 # 支付股息和利息
-cf.financing.Outflow.Dividends|分配股利、利润和偿付利息支付的现金
-cf.financing.Outflow.Dividends|分配股利或偿付利息支付的现金
-cf.financing.Outflow.Dividends|分配股利、利润支付的现金
+cf.financing.Outflow.Dividends|分配股利、利润或偿付利息支付的现金
 
 cf.financing.Outflow.OtherDividends|支付给其他权益工具持有者的股利或利息
 cf.financing.Outflow.OtherDividends|对其他权益工具持有者的分配支付的现金

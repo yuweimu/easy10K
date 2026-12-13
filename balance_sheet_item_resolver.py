@@ -1,7 +1,6 @@
 """Resolve balance-sheet captions against the latest resolved ID path."""
 
 from statement_item_matching import _find_statement_item
-from statement_parsing import clean_cell_text
 from statement_resolution_context import AccountingSections, ambiguity_message
 
 
@@ -17,8 +16,10 @@ class BalanceSheetItemResolver:
         return self.resolve(label)
 
     def resolve(self, label):
-        label = clean_cell_text(label)
         self.last_ambiguity = None
+        ignored = self.item_chart.ignored_item(label, statement_type="balance_sheet")
+        if ignored is not None:
+            return ignored
         candidates = self.item_chart.get_candidates(label, "balance_sheet")
         if candidates:
             selected = self.sections.scope(list(candidates))

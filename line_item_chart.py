@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import re
-from statement_parsing import clean_cell_text, normalize_statement_label
+from statement_parsing import normalize_statement_label
 from item_id_utils import canonical_item_id, item_id_family
 
 
@@ -101,19 +101,14 @@ class LineItemChart:
                     self.item_ids[name] = item_id
 
     def get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
-        """Return every exact normalized-caption match in this chart's statement family."""
-        # Explicit ignored disclosures take precedence over their bare captions.
-        # Keep source labels intact; remove the disclosure prefix only in the
-        # matching key, identically for chart aliases and incoming captions.
-        source_name = clean_cell_text(name)
-        if any(item.item_id == "0" and clean_cell_text(alias) == source_name
-               for alias, item in self.items.items()):
+        """Return every candidate with the same normalized label in this family."""
+        if self.ignored_item(name, statement_type=statement) is not None:
             return ()
 
         def matching_key(label):
             return normalize_statement_label(
                 label, balance_sheet=statement == "balance_sheet",
-            ).removeprefix("其中:")
+            )
 
         ranges = {"balance_sheet": None, "income_statement": None,
                   "cash_flow_statement": None}
@@ -157,16 +152,21 @@ class LineItemChart:
             if statement_type != "balance_sheet":
                 return None
         else:
-            normalized_name = clean_cell_text(name)
+            normalized_name = normalize_statement_label(name)
             ids = {item_id for alias, item_ids in self._alias_item_ids.items()
-                   if clean_cell_text(alias) == normalized_name for item_id in item_ids}
+                   if normalize_statement_label(alias) == normalized_name for item_id in item_ids}
             if ids:
                 return self._items_by_id[next(iter(ids))] if len(ids) == 1 else None
 
-        # ID-0 rows are explicit chart instructions, not financial candidates.
-        normalized_name = clean_cell_text(name)
+        return self.ignored_item(name, statement_type=statement_type)
+
+    def ignored_item(self, name: str, *, statement_type: str | None = None) -> LineItem | None:
+        """Look up explicit ID-0 rules using the same normalization as the chart."""
+        balance_sheet = statement_type == "balance_sheet"
+        normalized_name = normalize_statement_label(name, balance_sheet=balance_sheet)
         return next((item for alias, item in self.items.items()
-                     if item.item_id == "0" and clean_cell_text(alias) == normalized_name), None)
+                     if item.item_id == "0"
+                     and normalize_statement_label(alias, balance_sheet=balance_sheet) == normalized_name), None)
 
     @staticmethod
     def _is_income_family(family: str) -> bool:

@@ -4,6 +4,7 @@ import re
 from statement_item_matching import _find_statement_item
 from digest_cli import is_banking_company, is_insurance_company
 from line_item_chart import LineItem
+from statement_parsing import normalize_statement_label
 from statement_report_rules import SOURCE_CASH_FLOW_ROWS, SOURCE_INCOME_ROWS
 from statement_resolution_context import AccountingSections, ambiguity_message
 from item_id_utils import item_id_child
@@ -67,7 +68,10 @@ class StatementItemResolver:
         return self._within("is.TCI")
 
     def find(self, label):
-        """Rank all exact caption candidates before considering caption repairs."""
+        """Resolve a normalized label by chart hierarchy, then apply fallbacks."""
+        label = normalize_statement_label(label)
+        if self.chart.ignored_item(label, statement_type=self.statement_type) is not None:
+            return None
         candidates = self.chart.get_candidates(label, self.statement_type)
         if candidates:
             selected = self.sections.scope(list(candidates))
@@ -111,12 +115,14 @@ class StatementItemResolver:
         return False
 
     def resolve_item_id(self, normalized_label_name):
+        normalized_label_name = normalize_statement_label(normalized_label_name)
         self.last_ambiguity = None
+        if self.chart.ignored_item(normalized_label_name, statement_type=self.statement_type) is not None:
+            return None
         candidates = self.chart.get_candidates(normalized_label_name, self.statement_type)
         item = self.find(normalized_label_name)
         if candidates:
-            # Exact chart matches, including ties, cannot be overridden by
-            # presentation heuristics or report-specific section switches.
+            # Resolve candidates sharing a normalized key by hierarchy only.
             item_id = item.item_id if item else None
         else:
             item_id = self._match_item_id(normalized_label_name, item)
@@ -132,11 +138,6 @@ class StatementItemResolver:
     def _match_item_id(self, label, item):
         """Resolve a matched statement row to its final context-aware item ID."""
         chart = self.chart
-        if (self.statement_type == "cash_flow_statement"
-                and is_insurance_company(str(self.stock_code or ""))):
-            # Insurance charts carry their own cash-flow item IDs; prefer an
-            # exact chart-caption match.
-            item = chart.items.get(label) or item
         item_id = item.item_id if item else None
         source_income_item_id = SOURCE_INCOME_ROWS.get(self.pdf_hash, {}).get(label)
         if source_income_item_id is not None:

@@ -146,7 +146,7 @@ class BalanceSheetParsingPolicy:
         continue_if_total = re.search(r"负债[和及].*权益.*(?:总计|合计)", label)
         truncated_suffix = len(label) >= 3 and any(
             len(name) > len(label) and name.endswith(label) for name in self.long_names)
-        explicitly_skipped = self.chart.item_ids.get(label) == "0"
+        explicitly_skipped = self.chart.ignored_item(label, statement_type="balance_sheet") is not None
         if self.unmatched and not explicitly_skipped and not continue_if_total and not truncated_suffix:
             self.state.unmapped_rows.append({
                 "line": row.line, "original_label": row.original_label, "label": label,
