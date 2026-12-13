@@ -50,7 +50,7 @@ _EQUATION_ITEMS = {
     'is.TotalRevenue.01': ("营业收入", "Revenue"),
     'is.TotalCosts.01': ("营业成本", "Cost of revenue"),
     'cf.investing.Outflow.01': ("购建长期资产支付的现金", "Cash paid for long-term assets"),
-    'bs.Equity.10': ("归属于母公司股东权益", "bs.Equity attributable to owners"),
+    'bs.Equity.ParentOwnersEquity': ("归属于母公司股东权益", "bs.Equity attributable to owners"),
     'bs.Asset': ("资产总额", "Total assets"),
     'is.NetProfit.02.01': ("归属于母公司股东的净利润", "Profit attributable to owners"),
     'is.54': ("利润总额", "Profit before tax"),
@@ -60,7 +60,7 @@ _EQUATION_ITEMS = {
 _SIMPLE_EQUATION_ITEMS = {
     "Operating margin": ('is.51', 'is.TotalRevenue.01'),
     "Net margin": ('is.NetProfit', 'is.TotalRevenue.01'),
-    "Return on equity": ('is.NetProfit.02.01', ("average", 'bs.Equity.10')),
+    "Return on equity": ('is.NetProfit.02.01', ("average", 'bs.Equity.ParentOwnersEquity')),
     "Return on assets": ('is.NetProfit', ("average", 'bs.Asset')),
     "Current ratio": ('bs.Asset.Current', 'bs.Liability.Current'),
     "Liabilities to assets": ('bs.Liability', 'bs.Asset'),
@@ -143,7 +143,7 @@ GROUPS = (
         Metric(("毛利率", "Gross margin"), ("（营业收入 − 营业成本）÷ 营业收入；营业成本为负数时相加", "(Revenue − cost of revenue) ÷ revenue; add cost when reported as negative"), "%", gross_profit),
         Metric(("营业利润率", "Operating margin"), ("营业利润 ÷ 营业收入", "Operating profit ÷ revenue"), "%", lambda p: (p('is.51'), p('is.TotalRevenue.01'))),
         Metric(("净利率", "Net margin"), ("净利润 ÷ 营业收入", "Net profit ÷ revenue"), "%", lambda p: (p('is.NetProfit'), p('is.TotalRevenue.01'))),
-        Metric(("净资产收益率", "Return on equity"), ("归母净利润 ÷ 平均归母权益", "Profit attributable to owners ÷ average equity attributable to owners"), "%", lambda p: (p('is.NetProfit.02.01'), p.average('bs.Equity.10')), True),
+        Metric(("净资产收益率", "Return on equity"), ("归母净利润 ÷ 平均归母权益", "Profit attributable to owners ÷ average equity attributable to owners"), "%", lambda p: (p('is.NetProfit.02.01'), p.average('bs.Equity.ParentOwnersEquity')), True),
         Metric(("总资产收益率", "Return on assets"), ("净利润 ÷ 平均总资产", "Net profit ÷ average total assets"), "%", lambda p: (p('is.NetProfit'), p.average('bs.Asset')), True),
     )),
     (("流动性", "Liquidity"), (

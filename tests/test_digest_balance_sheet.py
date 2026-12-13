@@ -16,8 +16,8 @@ class DigestLineItemsTests(unittest.TestCase):
         self.values = {'bs.Asset': "300", 'bs.Asset.Current': "100", 'bs.Asset.Current.01': "40", 'bs.Asset.Current.28': "10", 'bs.Asset.Current.50': "50",
                        'bs.Asset.NonCurrent': "200", 'bs.Asset.NonCurrent.31': "180", 'bs.Asset.NonCurrent.42': "10", 'bs.Asset.NonCurrent.66': "10",
                        'bs.Liability': "120", 'bs.Liability.Current': "60", 'bs.Liability.Current.01': "60",
-                       'bs.Liability.NonCurrent': "60", 'bs.Liability.NonCurrent.01': "60", 'bs.Equity': "180", 'bs.Equity.10.01': "100", 'bs.Equity.10.03': "10",
-                       'bs.Equity.10.04': "10", 'bs.Equity.10.07': "5", 'bs.Equity.10.08': "60", 'bs.Equity.10.09': "5", 'bs.Equity.10': "170", 'bs.Equity.11': "10"}
+                       'bs.Liability.NonCurrent': "60", 'bs.Liability.NonCurrent.01': "60", 'bs.Equity': "180", 'bs.Equity.ParentOwnersEquity.01': "100", 'bs.Equity.ParentOwnersEquity.03': "10",
+                       'bs.Equity.ParentOwnersEquity.04': "10", 'bs.Equity.ParentOwnersEquity.07': "5", 'bs.Equity.ParentOwnersEquity.08': "60", 'bs.Equity.ParentOwnersEquity.09': "5", 'bs.Equity.ParentOwnersEquity': "170", 'bs.Equity.11': "10"}
         self.names = {item.item_id: name for name, item in self.chart.items.items()}
 
     def row(self, *, values=None, unit="元", notes=False):
@@ -35,8 +35,8 @@ class DigestLineItemsTests(unittest.TestCase):
         """Keep Assets = Liabilities + bs.Equity when a fixture changes assets."""
         values = dict(values)
         if equity_delta:
-            values['bs.Equity.10.08'] = str(Decimal(self.values['bs.Equity.10.08']) + equity_delta)
-            values['bs.Equity.10'] = str(Decimal(self.values['bs.Equity.10']) + equity_delta)
+            values['bs.Equity.ParentOwnersEquity.08'] = str(Decimal(self.values['bs.Equity.ParentOwnersEquity.08']) + equity_delta)
+            values['bs.Equity.ParentOwnersEquity'] = str(Decimal(self.values['bs.Equity.ParentOwnersEquity']) + equity_delta)
             values['bs.Equity'] = str(Decimal(self.values['bs.Equity']) + equity_delta)
         return values
 
@@ -54,9 +54,9 @@ class DigestLineItemsTests(unittest.TestCase):
                 self.assertEqual(result["unmapped_rows"], [])
                 self.assertEqual(len(result["items"]), len(self.values))
                 totals = {check["item_id"]: check for check in result["checks"] if check["check"] == "parent_sum"}
-                self.assertEqual(totals['bs.Equity']["children"], ['bs.Equity.10', 'bs.Equity.11'])
-                self.assertEqual(totals['bs.Equity.10']["children_sum"], "170")
-                self.assertEqual(totals['bs.Equity.10']["children"], ['bs.Equity.10.01', 'bs.Equity.10.03', 'bs.Equity.10.04', 'bs.Equity.10.07', 'bs.Equity.10.08', 'bs.Equity.10.09'])
+                self.assertEqual(totals['bs.Equity']["children"], ['bs.Equity.ParentOwnersEquity', 'bs.Equity.11'])
+                self.assertEqual(totals['bs.Equity.ParentOwnersEquity']["children_sum"], "170")
+                self.assertEqual(totals['bs.Equity.ParentOwnersEquity']["children"], ['bs.Equity.ParentOwnersEquity.01', 'bs.Equity.ParentOwnersEquity.03', 'bs.Equity.ParentOwnersEquity.04', 'bs.Equity.ParentOwnersEquity.07', 'bs.Equity.ParentOwnersEquity.08', 'bs.Equity.ParentOwnersEquity.09'])
                 self.assertEqual(totals['bs.Asset']["children_sum"], "300")
                 json.dumps(result)
 
@@ -278,12 +278,12 @@ class DigestLineItemsTests(unittest.TestCase):
             with self.subTest(label=label), redirect_stdout(io.StringIO()):
                 row = self.row()
                 row["balance_sheet"] = row["balance_sheet"].replace(
-                    f"| {self.names['bs.Equity.10']} |", f"| {label} |")
+                    f"| {self.names['bs.Equity.ParentOwnersEquity']} |", f"| {label} |")
                 result = check_report(row, self.chart)
                 self.assertTrue(result["passed"], result["issues"])
                 self.assertEqual(result["unmapped_rows"], [])
-                item = next(item for item in result["items"] if item["item_id"] == 'bs.Equity.10')
-                self.assertEqual(item["statement_amount"], self.values['bs.Equity.10'])
+                item = next(item for item in result["items"] if item["item_id"] == 'bs.Equity.ParentOwnersEquity')
+                self.assertEqual(item["statement_amount"], self.values['bs.Equity.ParentOwnersEquity'])
 
     def test_truncated_liabilities_and_equity_total_is_ignored_as_item_zero(self):
         for label in ("负债和所有者权益（或股东权益", "负债和所有者权益（或股东权益）",

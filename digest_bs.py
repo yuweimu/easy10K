@@ -38,8 +38,8 @@ from statement_accumulator import (
 REQUIRED_IDS = ('bs.Asset', 'bs.Asset.Current', 'bs.Asset.Current.01', 'bs.Asset.Current.37',
                 'bs.Asset.NonCurrent', 'bs.Asset.NonCurrent.31',
                 'bs.Asset.NonCurrent.42', 'bs.Liability',
-                'bs.Liability.Current', 'bs.Equity', 'bs.Equity.10',
-                'bs.Equity.10.01', 'bs.Equity.10.04', 'bs.Equity.10.08')
+                'bs.Liability.Current', 'bs.Equity', 'bs.Equity.ParentOwnersEquity',
+                'bs.Equity.ParentOwnersEquity.01', 'bs.Equity.ParentOwnersEquity.04', 'bs.Equity.ParentOwnersEquity.08')
 OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {'bs.Asset.NonCurrent.42'}}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
@@ -71,17 +71,17 @@ SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     "bc1f07a260e88050a555931b2f3bd621": {'bs.Asset.Current', 'bs.Asset.NonCurrent', 'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability.Current'},
     # The Ping An Bank statement reports a single shareholder-equity total;
     # it has no separate parent-attributable equity line.
-    "9431cab1e1cc5c35c4a36fd6fff2200f": {'bs.Equity.10'},
-    "4d52afa4c44497c6451ae48f4634bd87": {'bs.Equity.10'},
-    "ac940a3433e0ef6771589f08d7acf1cd": {'bs.Equity.10'},
-    "90f61a3ae89442dad31f151b1e216306": {'bs.Equity.10'},
-    "44159b9acd7458d94fed3aa18bc59196": {'bs.Equity.10'},
-    "b6d2eb7f84821bf2c0ec1adcc093536b": {'bs.Equity.10'},
+    "9431cab1e1cc5c35c4a36fd6fff2200f": {'bs.Equity.ParentOwnersEquity'},
+    "4d52afa4c44497c6451ae48f4634bd87": {'bs.Equity.ParentOwnersEquity'},
+    "ac940a3433e0ef6771589f08d7acf1cd": {'bs.Equity.ParentOwnersEquity'},
+    "90f61a3ae89442dad31f151b1e216306": {'bs.Equity.ParentOwnersEquity'},
+    "44159b9acd7458d94fed3aa18bc59196": {'bs.Equity.ParentOwnersEquity'},
+    "b6d2eb7f84821bf2c0ec1adcc093536b": {'bs.Equity.ParentOwnersEquity'},
     # Capital reserves may be zero in this source report.
-    "2a3e8731fc4cc35176672b34ba804122": {'bs.Equity.10.04'},
-    "efa066dafc726600213c4af762dfd205": {'bs.Equity.10.04'},
-    "ecf6ba2245e61914d9a569356a17c753": {'bs.Equity.10.04'},
-    "97706c8b450888ef48890f4bf5312431": {'bs.Equity.10.04'},
+    "2a3e8731fc4cc35176672b34ba804122": {'bs.Equity.ParentOwnersEquity.04'},
+    "efa066dafc726600213c4af762dfd205": {'bs.Equity.ParentOwnersEquity.04'},
+    "ecf6ba2245e61914d9a569356a17c753": {'bs.Equity.ParentOwnersEquity.04'},
+    "97706c8b450888ef48890f4bf5312431": {'bs.Equity.ParentOwnersEquity.04'},
     # This bank-format balance sheet combines cash with central-bank deposits
     # and omits an intangible-assets line, so the generic nonzero requirements
     # for those two industrial-company line items do not apply.
@@ -107,30 +107,30 @@ SOURCE_PARENT_SUM_EXCEPTIONS = {
     # instrument (mapped below 31.10.02.02); the chart's immediate-child subtotal
     # for 3110 omits that nested detail. Preserve the printed equity totals and
     # validate the balance-sheet identity independently.
-    "5385159e3ae9597face6d92b5da09571": {'bs.Equity.10'},
-    "74d74c636b9fea39f719ab4d02ccbd5a": {'bs.Equity.10'},
-    "0bb36ad50ef65cd67af55181bc96b590": {'bs.Equity.10'},
-    "a5f63b437e5fb4495bbb8bad7d9b270f": {'bs.Equity.10'},
-    "1265b89a5c4c06c96ad37665532c32cf": {'bs.Equity.10'},
-    "25a74a1d072ef386ec1d6c57d8852a54": {'bs.Equity.10'},
-    "b5302811d09e74dca330f3ae745210bf": {'bs.Equity.10'},
-    "98b598a8c46a99e3ebd1861fa1529228": {'bs.Equity.10'},
-    "09b49bf7d3c0efceb1f303e8cb675254": {'bs.Equity.10'},
-    "95287e1ce8ea680e291e23836c51182c": {'bs.Equity.10'},
-    "854d8d9a387a01e2055144e0f5c189dd": {'bs.Equity.10'},
-    "98e537eb21dc1642ac42ea0811e48083": {'bs.Equity.10'},
-    "0a5079b2c865323e3e28e0abcd0b4f00": {'bs.Equity.10'},
-    "e46f7b516f9008f06d49b4419c3ebe58": {'bs.Equity.10'},
-    "5d6726030b0901e651a4e9ce52e85c85": {'bs.Equity.10'},
-    "2bd32626ff07b9cc404e26bd2df093e2": {'bs.Equity.10'},
-    "8aa39c2f76f22dd406bd69ed3903a87f": {'bs.Equity.10'},
-    "9e947418fd53c22baab0d5f210ad4fc8": {'bs.Equity.10'},
-    "a01a7ea52196fa0c7c205af9e65bc338": {'bs.Equity.10'},
-    "279e3335fa501f3e5ea8ea6327e80954": {'bs.Equity.10'},
-    "c24e85431307c3458bb30f8406889d58": {'bs.Equity.10'},
-    "22e761a1dd0637bc7b416cb5a9f421fa": {'bs.Equity.10'},
-    "ebcf958b0dd4186b9307d21041497479": {'bs.Equity.10'},
-    "9947a6cbccc9a1b057742b6a21b7c26c": {'bs.Equity.10'},
+    "5385159e3ae9597face6d92b5da09571": {'bs.Equity.ParentOwnersEquity'},
+    "74d74c636b9fea39f719ab4d02ccbd5a": {'bs.Equity.ParentOwnersEquity'},
+    "0bb36ad50ef65cd67af55181bc96b590": {'bs.Equity.ParentOwnersEquity'},
+    "a5f63b437e5fb4495bbb8bad7d9b270f": {'bs.Equity.ParentOwnersEquity'},
+    "1265b89a5c4c06c96ad37665532c32cf": {'bs.Equity.ParentOwnersEquity'},
+    "25a74a1d072ef386ec1d6c57d8852a54": {'bs.Equity.ParentOwnersEquity'},
+    "b5302811d09e74dca330f3ae745210bf": {'bs.Equity.ParentOwnersEquity'},
+    "98b598a8c46a99e3ebd1861fa1529228": {'bs.Equity.ParentOwnersEquity'},
+    "09b49bf7d3c0efceb1f303e8cb675254": {'bs.Equity.ParentOwnersEquity'},
+    "95287e1ce8ea680e291e23836c51182c": {'bs.Equity.ParentOwnersEquity'},
+    "854d8d9a387a01e2055144e0f5c189dd": {'bs.Equity.ParentOwnersEquity'},
+    "98e537eb21dc1642ac42ea0811e48083": {'bs.Equity.ParentOwnersEquity'},
+    "0a5079b2c865323e3e28e0abcd0b4f00": {'bs.Equity.ParentOwnersEquity'},
+    "e46f7b516f9008f06d49b4419c3ebe58": {'bs.Equity.ParentOwnersEquity'},
+    "5d6726030b0901e651a4e9ce52e85c85": {'bs.Equity.ParentOwnersEquity'},
+    "2bd32626ff07b9cc404e26bd2df093e2": {'bs.Equity.ParentOwnersEquity'},
+    "8aa39c2f76f22dd406bd69ed3903a87f": {'bs.Equity.ParentOwnersEquity'},
+    "9e947418fd53c22baab0d5f210ad4fc8": {'bs.Equity.ParentOwnersEquity'},
+    "a01a7ea52196fa0c7c205af9e65bc338": {'bs.Equity.ParentOwnersEquity'},
+    "279e3335fa501f3e5ea8ea6327e80954": {'bs.Equity.ParentOwnersEquity'},
+    "c24e85431307c3458bb30f8406889d58": {'bs.Equity.ParentOwnersEquity'},
+    "22e761a1dd0637bc7b416cb5a9f421fa": {'bs.Equity.ParentOwnersEquity'},
+    "ebcf958b0dd4186b9307d21041497479": {'bs.Equity.ParentOwnersEquity'},
+    "9947a6cbccc9a1b057742b6a21b7c26c": {'bs.Equity.ParentOwnersEquity'},
 }
 
 SUBTOTAL_CHECK_EXCLUSIONS = {'bs.Asset.Current.OtherReceivables', 'bs.Liability.Current.OtherPayables'}
@@ -202,10 +202,10 @@ def _print_skipped_subtotal_if_chart_has_children(
 
 def _subtotal_equation(parent_id, children):
     """Treasury stock can be a positive deduction or an already-signed amount."""
-    terms = tuple((item_id, -1 if item_id == 'bs.Equity.10.03' else 1)
+    terms = tuple((item_id, -1 if item_id == 'bs.Equity.ParentOwnersEquity.03' else 1)
                   for item_id in children)
     options = tuple((item_id, (-1, 1)) for item_id in children
-                    if item_id == 'bs.Equity.10.03')
+                    if item_id == 'bs.Equity.ParentOwnersEquity.03')
     return Equation("parent_sum", parent_id, terms, coefficient_options=options)
 
 
@@ -231,7 +231,7 @@ def resolve_balance_sheet_shifted_amounts(
         equations.extend(
             ShiftEquation(
                 parent_id,
-                tuple((item_id, -1 if item_id == 'bs.Equity.10.03' else 1)
+                tuple((item_id, -1 if item_id == 'bs.Equity.ParentOwnersEquity.03' else 1)
                       for item_id in children),
                 group=parent_id,
                 coefficient_options=_subtotal_equation(parent_id, children).coefficient_options,

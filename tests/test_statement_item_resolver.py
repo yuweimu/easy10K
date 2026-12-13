@@ -108,10 +108,10 @@ class StatementItemResolverTests(unittest.TestCase):
             "衍生金融负债": ("非流动负债", 'bs.Liability.NonCurrent.02'),
             "预计负债": ("非流动负债", 'bs.Liability.NonCurrent.21'),
             "租赁负债": ("非流动负债", 'bs.Liability.NonCurrent.05'),
-            "优先股": ("其他权益工具", 'bs.Equity.10.02.01'),
-            "其中:优先股": ("其他权益工具", 'bs.Equity.10.02.01'),
-            "永续债": ("其他权益工具", 'bs.Equity.10.02.02'),
-            "其中:永续债": ("其他权益工具", 'bs.Equity.10.02.02'),
+            "优先股": ("其他权益工具", 'bs.Equity.ParentOwnersEquity.02.01'),
+            "其中:优先股": ("其他权益工具", 'bs.Equity.ParentOwnersEquity.02.01'),
+            "永续债": ("其他权益工具", 'bs.Equity.ParentOwnersEquity.02.02'),
+            "其中:永续债": ("其他权益工具", 'bs.Equity.ParentOwnersEquity.02.02'),
             "利息收入": ("财务费用", 'is.TotalCosts.25.03'),
             "利息支出": ("利息净收入", 'is.TotalRevenue.03.03'),
             "手续费及佣金支出": ("手续费及佣金净收入", 'is.TotalRevenue.07.04'),
@@ -195,7 +195,7 @@ class StatementItemResolverTests(unittest.TestCase):
         self.assertEqual(resolver.resolve("优先股").item_id, 'bs.Liability.NonCurrent.03.01')
         self.assertEqual(resolver.resolve("永续债").item_id, 'bs.Liability.NonCurrent.03.02')
         resolver.resolve("其他权益工具")
-        self.assertEqual(resolver.resolve("永续债").item_id, 'bs.Equity.10.02.02')
+        self.assertEqual(resolver.resolve("永续债").item_id, 'bs.Equity.ParentOwnersEquity.02.02')
         resolver.resolve("资本公积")
         self.assertIsNone(resolver.resolve("永续债"))
 

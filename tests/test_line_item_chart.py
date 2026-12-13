@@ -174,7 +174,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
     def test_public_statement_items_remain_chinese_in_both_languages(self):
         from routes.public import _statement_content
 
-        items = [{"reporting_date": "2025-12-31", "item_id": 'bs.Equity.10.04', "amount": "100"}]
+        items = [{"reporting_date": "2025-12-31", "item_id": 'bs.Equity.ParentOwnersEquity.04', "amount": "100"}]
         for language in ("zh", "en"):
             with self.subTest(language=language):
                 rows, _, _ = _statement_content(items, ["2025-12-31"], "balance_sheet",

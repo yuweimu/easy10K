@@ -99,7 +99,7 @@ def _print_result(statement_family: str, row: dict, result: dict, storage=None) 
 
 
 def _print_failed_statement_markdown(statement: str, row: dict, result: dict) -> None:
-    """Show failed source Markdown, coloring only failed-equation item rows."""
+    """Show failed source Markdown with unmapped and failed-equation rows highlighted."""
     if result.get("passed", True):
         return
     markdown = row.get(statement)
@@ -108,6 +108,7 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict) ->
 
     from statement_parsing import clean_cell_text, parse_cell_amount, split_cells
 
+    unmapped_lines = {entry["line"] for entry in result.get("unmapped_rows", [])}
     failed_item_ids = set()
     for check in result.get("checks", []):
         if check.get("passed") is False and "terms" in check:
@@ -133,13 +134,16 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict) ->
         return None
 
     print(f"Extracted {statement} Markdown:", flush=True)
-    for line in markdown.splitlines():
+    for line_number, line in enumerate(markdown.splitlines(), start=1):
         item = matching_item(split_cells(line)) if line.strip().startswith("|") else None
         if item is not None:
             level = max(0, str(item["item_id"]).count(".") - 1)
             line = "        " * level + line
-        highlight = item is not None and item["item_id"] in failed_item_ids
-        print(f"\033[95m{line}\033[0m" if highlight else line, flush=True)
+        if line_number in unmapped_lines:
+            line = f"\033[38;2;160;80;220m{line}\033[0m"
+        elif item is not None and item["item_id"] in failed_item_ids:
+            line = f"\033[95m{line}\033[0m"
+        print(line, flush=True)
 
 
 def is_insurance_company(code: str) -> bool:

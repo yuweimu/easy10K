@@ -79,8 +79,8 @@ class SharedStatementPipelineTests(unittest.TestCase):
             "| 其中：存放财务公司款项 | 5 | |",
         ))
         state = parse_statement(markdown, self.chart, "balance_sheet")
-        self.assertEqual(state.amounts['bs.Equity.10.02.01'], Decimal("3"))
-        self.assertEqual(state.amounts['bs.Equity.10.02.02'], Decimal("7"))
+        self.assertEqual(state.amounts['bs.Equity.ParentOwnersEquity.02.01'], Decimal("3"))
+        self.assertEqual(state.amounts['bs.Equity.ParentOwnersEquity.02.02'], Decimal("7"))
         self.assertEqual(state.unmapped_rows, [])
         self.assertEqual(state.issues, [])
         self.assertEqual(self.chart.get("其中:存放财务公司款项").item_id, "0")
@@ -188,7 +188,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
         for amount in (Decimal("10"), Decimal("-10")):
             with self.subTest(amount=amount), redirect_stdout(io.StringIO()):
                 state = ParsedStatement(amounts={
-                    'bs.Equity.10': Decimal("90"), 'bs.Equity.10.01': Decimal("100"), 'bs.Equity.10.03': amount,
+                    'bs.Equity.ParentOwnersEquity': Decimal("90"), 'bs.Equity.ParentOwnersEquity.01': Decimal("100"), 'bs.Equity.ParentOwnersEquity.03': amount,
                 })
                 state.labels = {item_id: self.chart._items_by_id[item_id].name
                                 for item_id in state.amounts}
@@ -202,8 +202,8 @@ class SharedStatementPipelineTests(unittest.TestCase):
                                 if check["check"] == "parent_sum")
                 self.assertTrue(subtotal["passed"])
                 self.assertEqual(subtotal["children_sum"], "90")
-                self.assertEqual(subtotal["child_amounts"]["bs.Equity.10.03"], "-10")
-                self.assertEqual(state.amounts['bs.Equity.10.03'], amount)
+                self.assertEqual(subtotal["child_amounts"]["bs.Equity.ParentOwnersEquity.03"], "-10")
+                self.assertEqual(state.amounts['bs.Equity.ParentOwnersEquity.03'], amount)
                 identity = result["checks"][-1]
                 self.assertEqual(identity["missing_item_ids"], ['bs.Asset', 'bs.Liability', 'bs.Equity'])
                 self.assertIsNone(identity["children_sum"])
