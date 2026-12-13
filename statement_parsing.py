@@ -194,6 +194,9 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
             "财务净收益",
             "财务收入",
         ],
+        "汇率变动对现金及现金等价物的影响" :[
+            "汇率变动对现金及现金等价物的影响额",
+        ],
 
         "贷款和垫款": [
             "垫款和贷款",

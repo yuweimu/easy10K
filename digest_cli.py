@@ -97,6 +97,51 @@ def _print_result(statement_family: str, row: dict, result: dict, storage=None) 
         print(json.dumps({key: value for key, value in result.items()
                           if key != "items"}, ensure_ascii=False), flush=True)
 
+
+def _print_failed_statement_markdown(statement: str, row: dict, result: dict) -> None:
+    """Show failed source Markdown, coloring only failed-equation item rows."""
+    if result.get("passed", True):
+        return
+    markdown = row.get(statement)
+    if not isinstance(markdown, str) or not markdown.strip():
+        return
+
+    from statement_parsing import clean_cell_text, parse_cell_amount, split_cells
+
+    failed_item_ids = set()
+    for check in result.get("checks", []):
+        if check.get("passed") is False and "terms" in check:
+            failed_item_ids.add(check["item_id"])
+            failed_item_ids.update(term["item_id"] for term in check["terms"])
+    items = result.get("items", [])
+
+    def matching_item(cells):
+        label = clean_cell_text(cells[0])
+        for item in items:
+            if label != clean_cell_text(item.get("original_name") or ""):
+                continue
+            statement_amount = item.get("statement_amount")
+            if statement_amount in (None, "None"):
+                return item
+            for cell in cells[1:]:
+                try:
+                    amount = parse_cell_amount(cell)
+                except ValueError:
+                    continue
+                if amount is not None and amount == Decimal(statement_amount):
+                    return item
+        return None
+
+    print(f"Extracted {statement} Markdown:", flush=True)
+    for line in markdown.splitlines():
+        item = matching_item(split_cells(line)) if line.strip().startswith("|") else None
+        if item is not None:
+            level = max(0, str(item["item_id"]).count(".") - 1)
+            line = "        " * level + line
+        highlight = item is not None and item["item_id"] in failed_item_ids
+        print(f"\033[95m{line}\033[0m" if highlight else line, flush=True)
+
+
 def is_insurance_company(code: str) -> bool:
     return code in {"601318", "601319", "601628"}
 
@@ -121,7 +166,7 @@ def select_item_chart(stock_code):
 
 
 def print_equation(pdf_hash: str, item_id: str, item_name: str,
-                   amount, expression: str, total, difference, tolerance,
+                   amount, terms: list[dict], total, difference, tolerance,
                    passed: bool, *, show_passed: bool = False) -> None:
     if passed and not show_passed:
         return None
@@ -129,10 +174,47 @@ def print_equation(pdf_hash: str, item_id: str, item_name: str,
     status = "PASS" if passed else "FAIL"
     color = "32" if passed else "31"
     operator = "≈" if passed else "≠"
-    line = (f"{pdf_hash} item-equation ({item_name},{item_id}): "
-            f"{amount} {operator} {expression or '0'} = {total}; "
-            f"difference={difference}, tolerance={tolerance}: {status}")
-    print(f"\033[{color}m{line}\033[0m", flush=True)
+
+    def format_amount(value) -> str:
+        return f"{Decimal(str(value)):,.2f}"
+
+    formatted_amount = format_amount(amount)
+    formatted_total = format_amount(total)
+    formatted_terms = [
+        {**term, "formatted_amount": format_amount(term["amount"]),
+         "sign": "+" if int(term["coefficient"]) >= 0 else "-"}
+        for term in terms
+    ]
+    amount_width = max(
+        [len(formatted_amount), len(formatted_total)]
+        + [len(term["formatted_amount"]) for term in formatted_terms]
+    )
+    lines = [f"{pdf_hash} item-equation"]
+    lines.append(
+        f"{formatted_amount:>{amount_width}}    ({item_name},{item_id})"
+    )
+    if formatted_terms:
+        first, *remaining = formatted_terms
+        lines.append(
+            f"    {operator} {first['sign']} {abs(int(first['coefficient'])):>2} × "
+            f"{first['formatted_amount']:>{amount_width}}    "
+            f"({first['name']}, {first['item_id']})"
+        )
+        lines.extend(
+            f"      {term['sign']} {abs(int(term['coefficient'])):>2} × "
+            f"{term['formatted_amount']:>{amount_width}}    "
+            f"({term['name']}, {term['item_id']})"
+            for term in remaining
+        )
+    else:
+        lines.append(f"    {operator} 0")
+    lines.append(
+        f"    = {formatted_total:>{amount_width}}    "
+        f"(difference={format_amount(difference)}, "
+        f"tolerance={format_amount(tolerance)}: {status})"
+    )
+    output = "\n".join(lines)
+    print(f"\033[{color}m{output}\033[0m", flush=True)
 
 
 def print_skipped_subtotal(pdf_hash: str, item_id: str, reason: str,
@@ -218,6 +300,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                 succeeded += 1
             else:
                 failures += 1
+            _print_failed_statement_markdown(statement, row, result)
             _print_result(statement, row, result, storage)
 
     print(f"Summary: {succeeded} succeeded, {failures} failed", flush=True)

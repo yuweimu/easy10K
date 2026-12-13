@@ -154,12 +154,12 @@ def print_equation_check(pdf_hash, check, state, *, chart=None, emit_equations=F
         return (state.original_names.get(item_id)
                 or (item.name if item else state.labels.get(item_id, str(item_id))))
 
-    expression = " + ".join(
-        f"{term['coefficient']} × {term['amount']}({item_name(term['item_id'])}, {term['item_id']})"
+    terms = [
+        {**term, "name": item_name(term["item_id"])}
         for term in check["terms"]
-    )
+    ]
     print_equation(
         pdf_hash, check["item_id"], item_name(check["item_id"]),
-        check["amount"], expression, check["children_sum"], check["difference"],
+        check["amount"], terms, check["children_sum"], check["difference"],
         check["tolerance"], check["passed"], show_passed=emit_equations,
     )
