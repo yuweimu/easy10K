@@ -422,11 +422,11 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     income_statement_label_overrides = {
         'is.TotalRevenue': "一、营业总收入",
         'is.TotalCosts': "二、营业总成本",
-        'is.51': "三、营业利润",
-        'is.52': "\u00a0加：营业外收入",
-        'is.53': "\u00a0减：营业外支出",
-        'is.54': "四、利润总额",
-        'is.55': "\u00a0减：所得税费用",
+        'is.OperatingProfit': "三、营业利润",
+        'is.NonOperatingIncome': "\u00a0加：营业外收入",
+        'is.NonOperatingExpenses': "\u00a0减：营业外支出",
+        'is.TotalProfit': "四、利润总额",
+        'is.IncomeTaxExpense': "\u00a0减：所得税费用",
         'is.NetProfit': "五、净利润",
         'is.NetProfit.01': "(一)按经营持续性分类",
         'is.NetProfit.02': "(二)按所有权归属分类",
@@ -473,7 +473,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         is_income_statement_blank_item = statement == "income_statement" and item_id in {'is.NetProfit.01', 'is.NetProfit.02', 'is.EPS'}
         is_income_classification_heading = statement == "income_statement" and item_id in {'is.NetProfit.01', 'is.NetProfit.02'}
         gross_margin_values: dict[str, str] = {}
-        if item_id in {CALCULATED_GROSS_PROFIT_ID, 'is.51', 'is.NetProfit'}:
+        if item_id in {CALCULATED_GROSS_PROFIT_ID, 'is.OperatingProfit', 'is.NetProfit'}:
             for date in dates:
                 gross_profit = latest_items.get((date, item_id), {}).get("amount")
                 revenue_item = latest_items.get((date, 'is.TotalRevenue.01'))
@@ -568,7 +568,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             not is_other_profit_loss_group
             and (
                 is_first_level_parent
-                or (statement == "income_statement" and item_id in {'is.51', 'is.54'})
+                or (statement == "income_statement" and item_id in {'is.OperatingProfit', 'is.TotalProfit'})
             )
         )
         group_class = " item-row-group" if is_highlighted_statement_row else ""
@@ -1509,7 +1509,7 @@ def get_public_statement_page(
     const showDecimals = decimalsToggle.checked;
     const isGrossProfit = itemId === '{CALCULATED_GROSS_PROFIT_ID}';
     const isNetProfit = itemId === 'is.NetProfit';
-    const isOperatingProfit = itemId === 'is.51';
+    const isOperatingProfit = itemId === 'is.OperatingProfit';
     const hasMarginSeries = isGrossProfit || isNetProfit || isOperatingProfit;
     const width = 1075;
     const height = 320;

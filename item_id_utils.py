@@ -3,7 +3,7 @@
 import re
 
 
-_ID_SEGMENT = r"(?:\d{2}|[A-Za-z][A-Za-z0-9]*)"
+_ID_SEGMENT = r"[A-Za-z0-9]+"
 _INCOME_ADJUSTMENT_ORDER = {
     "OtherIncome": 3,
     "InvestmentIncome": 4,
@@ -20,7 +20,9 @@ _CASH_FLOW_TOTAL_ROOTS = (
     "BeginingCashEquivalents", "EndingCashEquivalents",
 )
 _ITEM_BODY_RE = re.compile(
-    r"(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|NetProfit|OCI|TCI|EPS|"
+    r"(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|OperatingProfit|"
+    r"NonOperatingIncome|NonOperatingExpenses|TotalProfit|IncomeTaxExpense|"
+    r"NetProfit|OCI|TCI|EPS|"
     rf"operating|investing|financing|{_INCOME_ADJUSTMENT_ROOTS}|"
     + "|".join(_CASH_FLOW_TOTAL_ROOTS) + r")(?:\." + _ID_SEGMENT + r")*"
 )
@@ -35,9 +37,13 @@ def _statement_prefix(item_id: str) -> str:
         return "bs"
     if root in {"operating", "investing", "financing"} or root in _CASH_FLOW_TOTAL_ROOTS:
         return "cf"
-    if root in {"TotalRevenue", "TotalCosts", "NetProfit", "OCI", "TCI", "EPS"} or root in _INCOME_ADJUSTMENT_ORDER:
+    if root in {
+        "TotalRevenue", "TotalCosts", "OperatingProfit", "NonOperatingIncome",
+        "NonOperatingExpenses", "TotalProfit", "IncomeTaxExpense", "NetProfit",
+        "OCI", "TCI", "EPS",
+    } or root in _INCOME_ADJUSTMENT_ORDER:
         return "is"
-    if root.isdigit() and ("43" <= root <= "55" or root == "60"):
+    if root.isdigit() and ("43" <= root <= "50" or "56" <= root <= "60"):
         return "is"
     if root.isdigit() and "84" <= root <= "87":
         return "cf"
@@ -84,7 +90,9 @@ def item_id_sort_key(item_id: str) -> tuple[object, ...]:
     prefix_order = {"bs": 10, "is": 20, "cf": 30}
     root_order = {
         "Asset": 1, "Liability": 2, "Equity": 3, "TotalRevenue": 1,
-        "TotalCosts": 2, "NetProfit": 16, "OCI": 17, "TCI": 18, "EPS": 19,
+        "TotalCosts": 2, "OperatingProfit": 11, "NonOperatingIncome": 12,
+        "NonOperatingExpenses": 13, "TotalProfit": 14, "IncomeTaxExpense": 15,
+        "NetProfit": 16, "OCI": 17, "TCI": 18, "EPS": 19,
         "operating": 1, "investing": 2, "financing": 3,
         **_INCOME_ADJUSTMENT_ORDER,
     }
@@ -93,7 +101,7 @@ def item_id_sort_key(item_id: str) -> tuple[object, ...]:
     hierarchy = segments[2:] if prefix in prefix_order else segments[1:]
     if root in root_order:
         root_number = root_order[root]
-    elif root.isdigit() and "43" <= root <= "55":
+    elif root.isdigit() and ("43" <= root <= "50" or "56" <= root <= "59"):
         root_number = int(root) - 40
     elif root == "60":
         root_number = 20

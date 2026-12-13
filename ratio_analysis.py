@@ -38,7 +38,7 @@ def gross_profit(p):
 
 
 _EQUATION_ITEMS = {
-    'is.51': ("营业利润", "Operating profit"),
+    'is.OperatingProfit': ("营业利润", "Operating profit"),
     'is.NetProfit': ("净利润", "Net profit"),
     'cf.operating': ("经营活动产生的现金流量净额", "Net cash from operating activities"),
     'bs.Asset.Current': ("流动资产", "Current assets"),
@@ -53,12 +53,12 @@ _EQUATION_ITEMS = {
     'bs.Equity.ParentOwnersEquity': ("归属于母公司股东权益", "bs.Equity attributable to owners"),
     'bs.Asset': ("资产总额", "Total assets"),
     'is.NetProfit.02.01': ("归属于母公司股东的净利润", "Profit attributable to owners"),
-    'is.54': ("利润总额", "Profit before tax"),
+    'is.TotalProfit': ("利润总额", "Profit before tax"),
 }
 
 
 _SIMPLE_EQUATION_ITEMS = {
-    "Operating margin": ('is.51', 'is.TotalRevenue.01'),
+    "Operating margin": ('is.OperatingProfit', 'is.TotalRevenue.01'),
     "Net margin": ('is.NetProfit', 'is.TotalRevenue.01'),
     "Return on equity": ('is.NetProfit.02.01', ("average", 'bs.Equity.ParentOwnersEquity')),
     "Return on assets": ('is.NetProfit', ("average", 'bs.Asset')),
@@ -120,7 +120,7 @@ def _ratio_equation(metric, p, numerator, denominator, result, amount_scale, amo
         expression = (f"（{operating_cash} {payment_expression}）÷ {revenue} × 100%"
                       if lang == 0 else f"({operating_cash} {payment_expression}) ÷ {revenue} × 100%")
     elif metric.name[1].endswith(" growth"):
-        item_id = {"Revenue growth": 'is.TotalRevenue.01', "Operating profit growth": 'is.51', "Net profit growth": 'is.NetProfit'}[metric.name[1]]
+        item_id = {"Revenue growth": 'is.TotalRevenue.01', "Operating profit growth": 'is.OperatingProfit', "Net profit growth": 'is.NetProfit'}[metric.name[1]]
         current = _equation_item(p, item_id, amount_scale, amount_unit, lang)
         prior = _equation_value(p.values[p.prior, item_id], amount_scale, amount_unit, lang)
         label = _EQUATION_ITEMS[item_id][lang]
@@ -141,7 +141,7 @@ def _ratio_equation(metric, p, numerator, denominator, result, amount_scale, amo
 GROUPS = (
     (("盈利能力", "Profitability"), (
         Metric(("毛利率", "Gross margin"), ("（营业收入 − 营业成本）÷ 营业收入；营业成本为负数时相加", "(Revenue − cost of revenue) ÷ revenue; add cost when reported as negative"), "%", gross_profit),
-        Metric(("营业利润率", "Operating margin"), ("营业利润 ÷ 营业收入", "Operating profit ÷ revenue"), "%", lambda p: (p('is.51'), p('is.TotalRevenue.01'))),
+        Metric(("营业利润率", "Operating margin"), ("营业利润 ÷ 营业收入", "Operating profit ÷ revenue"), "%", lambda p: (p('is.OperatingProfit'), p('is.TotalRevenue.01'))),
         Metric(("净利率", "Net margin"), ("净利润 ÷ 营业收入", "Net profit ÷ revenue"), "%", lambda p: (p('is.NetProfit'), p('is.TotalRevenue.01'))),
         Metric(("净资产收益率", "Return on equity"), ("归母净利润 ÷ 平均归母权益", "Profit attributable to owners ÷ average equity attributable to owners"), "%", lambda p: (p('is.NetProfit.02.01'), p.average('bs.Equity.ParentOwnersEquity')), True),
         Metric(("总资产收益率", "Return on assets"), ("净利润 ÷ 平均总资产", "Net profit ÷ average total assets"), "%", lambda p: (p('is.NetProfit'), p.average('bs.Asset')), True),
@@ -165,7 +165,7 @@ GROUPS = (
     )),
     (("增长", "Growth"), tuple(
         Metric((zh + "同比增长率", en + " growth"), ("（本年 − 上年）÷ 上年" + zh, "Annual change ÷ prior-year " + en.lower()), "%", lambda p, item=item: p.growth(item), True)
-        for item, zh, en in (('is.TotalRevenue.01', "营业收入", "Revenue"), ('is.51', "营业利润", "Operating profit"), ('is.NetProfit', "净利润", "Net profit"))
+        for item, zh, en in (('is.TotalRevenue.01', "营业收入", "Revenue"), ('is.OperatingProfit', "营业利润", "Operating profit"), ('is.NetProfit', "净利润", "Net profit"))
     )),
 )
 

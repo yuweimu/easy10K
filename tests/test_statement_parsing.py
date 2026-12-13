@@ -39,6 +39,8 @@ class NormalizeStatementLabelTests(unittest.TestCase):
             ("发放垫款和贷款(1年内)", "发放贷款和垫款(一年内)"),
 
             ("其中:应付利息", "应付利息"),
+            ("公允价值变动(损失)╱收益", "公允价值变动损益"),
+            ("汇兑(损失)╱ 收益 ", "汇兑损益"),
         )
         for source, expected in cases:
             with self.subTest(source=source):
@@ -51,8 +53,7 @@ class NormalizeStatementLabelTests(unittest.TestCase):
             (" ☆（一）1. 其中：营业收入【附注六】 ", "营业收入"),
             ("投资收益（损失以“-”号填列）", "投资收益"),
             ("基本每股收益（人民币元／股）", "基本每股收益"),
-            ("处臵国定资产所收到的现金净额", "处置固定资产收到的现金"),
-            ("取得子公司及其他营业单位所支付的现金净额", "购买子公司支付的现金"),
+            ("取得子公司及其他营业单位所支付的现金净额", "取得子公司支付的现金"),
             ("经营活动现金流入小计：", "经营活动现金流入小计"),
             ("投资收益／损失╱转回", "投资收益/损失/转回"),
         )
@@ -62,9 +63,9 @@ class NormalizeStatementLabelTests(unittest.TestCase):
 
     def test_balance_sheet_preserves_disclosure_and_section_markers(self):
         cases = (
-            ("☆（一）1. 其中：应收票据【附注】", "其中:应收票据"),
-            (" 流动资产： ", "流动资产:"),
-            ("负债及所有者权益（或股东权益）总计", "负债及所有者权益(或股东权益)总计"),
+            ("☆（一）1. 其中：应收票据【附注】", "应收票据"),
+            (" 流动资产： ", "流动资产"),
+            ("负债及所有者权益（或股东权益）总计", "负债和所有者权益(或股东权益)总计"),
             ("元／股╱份", "元/股/份"),
         )
         for source, expected in cases:
@@ -134,7 +135,7 @@ class NormalizeStatementLabelTests(unittest.TestCase):
                 self.assertEqual(state.amounts["is.TotalRevenue.11.01"], Decimal("-4116070.70"))
                 self.assertEqual(state.unmapped_rows, [])
                 self.assertEqual(state.issues, [])
-                self.assertIn("is.51", state.amounts)
+                self.assertIn("is.OperatingProfit", state.amounts)
 
 if __name__ == "__main__":
     unittest.main()

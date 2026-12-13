@@ -23,10 +23,11 @@ bs.Asset.35|长期应收款
 bs.Asset.37|发放贷款及垫款
 bs.Asset.37|贷款
 bs.Asset.41|定期存款
-bs.Asset.43|可供出售金融资产
-bs.Asset.44|持有至到期投资
+bs.Asset.AvailableForSaleFinancialAssets|可供出售金融资产
+bs.Asset.HTMInvestments|持有至到期投资
+bs.Asset.ReceivablesTypeInvestments|应收款项类投资
         
-bs.Asset.46|交易性金融资产
+bs.Asset.TradingFinancialAssets|交易性金融资产
         0|金融投资：
 bs.Asset.51|以公允价值计量且其变动计入当期损益的金融资产
 bs.Asset.51|金融投资:以公允价值计量且其变动计入当期损益的金融资产
@@ -53,7 +54,7 @@ bs.Liability.04|向中央银行借款
 bs.Liability.07|银行同业及其他金融机构存放款项
 bs.Liability.08|交易性金融负债
 bs.Liability.10|拆入资金
-bs.Liability.13|以公允价值计量且其变动计入当期损益的金融负债
+bs.Liability.FVTPL|以公允价值计量且其变动计入当期损益的金融负债
 bs.Liability.16|衍生金融负债
 bs.Liability.19|卖出回购金融资产款
 bs.Liability.22|代理买卖证券款
@@ -65,6 +66,7 @@ bs.Liability.32|应付职工薪酬
 bs.Liability.34|应交税费
 bs.Liability.38|应付赔付款
 bs.Liability.40|应付保单红利
+bs.Liability.InterestPayable|应付利息
 bs.Liability.42|吸收存款
 bs.Liability.44|保户储金及投资款
 bs.Liability.45|保险合同准备金
@@ -83,13 +85,17 @@ bs.Equity|股东权益
 bs.Equity.01|归属于母公司股东权益合计
 bs.Equity.01|归属于母公司股东的股东权益合计
 bs.Equity.01.01|股本
+bs.Equity.ParentOwnersEquity.02|其他权益工具
+bs.Equity.ParentOwnersEquity.02.01|优先股
+bs.Equity.ParentOwnersEquity.02.02|永续债
+bs.Equity.ParentOwnersEquity.02.03|可转债
 bs.Equity.01.03|减：库存股
 bs.Equity.01.04|资本公积
 bs.Equity.01.05|其他综合收益
 bs.Equity.01.10|盈余公积
 bs.Equity.01.13|一般风险准备
 bs.Equity.01.16|未分配利润
-bs.Equity.02|少数股东权益
+bs.Equity.NonControllingInterests|少数股东权益
 bs.Equity|股东权益合计
 
 0|负债及股东权益总计
@@ -130,15 +136,15 @@ is.TotalCosts.20|业务及管理费
 is.TotalCosts.22|提取保费准备金
 is.TotalCosts.25|非银行业务利息支出
 is.TotalCosts.34|信用减值损失
-is.TotalCosts.31|其他资产减值损失
+is.TotalCosts.OtherAssetImpairmentLosses|其他资产减值损失
 is.TotalCosts.38|其他业务成本
 is.TotalCosts|营业支出合计
 
-is.51|营业利润
-is.52|加 ：营业外收入
-is.53|减 ：营业外支出
-is.54|利润总额
-is.55|减 ：所得税费用
+is.OperatingProfit|营业利润
+is.NonOperatingIncome|加 ：营业外收入
+is.NonOperatingExpenses|减 ：营业外支出
+is.TotalProfit|利润总额
+is.IncomeTaxExpense|减 ：所得税费用
 is.NetProfit|净利润
 is.NetProfit.01|按经营持续性分类
 is.NetProfit.01.01|持续经营净利润
@@ -148,21 +154,23 @@ is.NetProfit.02.01|归属于母公司股东的净利润
 is.NetProfit.02.03|少数股东损益
 is.OCI|其他综合收益的税后净额
 is.OCI.ParentOwners|归属于母公司股东的其他综合收益的税后净额
-is.OCI.ParentOwners.01|将重分类进损益的其他综合收益
-is.OCI.ParentOwners.01.01|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动
-is.OCI.ParentOwners.01.04|以公允价值计量且其变动计入其他综合收益的债务工具信用减值准备
-is.OCI.ParentOwners.01.07|可转损益的保险合同金融变动
-is.OCI.ParentOwners.01.10|可转损益的分出再保险合同金融变动
-is.OCI.ParentOwners.01.13|现金流量套期储备
-is.OCI.ParentOwners.01.16|外币财务报表折算差额
-is.OCI.ParentOwners.01.19|权益法下可转损益的其他综合收益
-is.OCI.ParentOwners.01.22|其他债权投资公允价值变动
-is.OCI.ParentOwners.01.25|其他债权投资信用损失准备
-is.OCI.ParentOwners.02|不能重分类进损益的其他综合收益
-is.OCI.ParentOwners.02.01|其他权益工具投资公允价值变动
-is.OCI.ParentOwners.02.04|不能转损益的保险合同金融变动
-is.OCI.ParentOwners.02.07|权益法下不可转损益的其他综合收益
-is.OCI.ParentOwners.02.07|权益法下不能转损益的其他综合收益
+
+is.OCI.ParentOwners.WillClassify|将重分类进损益的其他综合收益
+is.OCI.ParentOwners.WillClassify.01|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动
+is.OCI.ParentOwners.WillClassify.04|以公允价值计量且其变动计入其他综合收益的债务工具信用减值准备
+is.OCI.ParentOwners.WillClassify.07|可转损益的保险合同金融变动
+is.OCI.ParentOwners.WillClassify.10|可转损益的分出再保险合同金融变动
+is.OCI.ParentOwners.WillClassify.13|现金流量套期储备
+is.OCI.ParentOwners.WillClassify.16|外币财务报表折算差额
+is.OCI.ParentOwners.WillClassify.19|权益法下可转损益的其他综合收益
+is.OCI.ParentOwners.WillClassify.22|其他债权投资公允价值变动
+is.OCI.ParentOwners.WillClassify.25|其他债权投资信用损失准备
+
+is.OCI.ParentOwners.NotClassify|不能重分类进损益的其他综合收益
+is.OCI.ParentOwners.NotClassify.OtherEquityInstrumentsFairValueChanges|其他权益工具投资公允价值变动
+is.OCI.ParentOwners.NotClassify.04|不能转损益的保险合同金融变动
+is.OCI.ParentOwners.NotClassify.07|权益法下不可转损益的其他综合收益
+is.OCI.ParentOwners.NotClassify.07|权益法下不能转损益的其他综合收益
 is.OCI.MinorityInterests|归属于少数股东的其他综合收益的税后净额
 is.OCI|其他综合收益合计
 
@@ -215,8 +223,8 @@ cf.operating.Outflow.29|向中央银行借款净减少额
 
 cf.operating.Outflow.32|存放中央银行和银行同业款项净增加额
 
-cf.operating.Outflow.68|支付其他与经营活动有关的现金
-cf.operating.Outflow.68|支付的其他与经营活动有关的现金
+cf.operating.Outflow.OtherCashPaid|支付其他与经营活动有关的现金
+cf.operating.Outflow.OtherCashPaid|支付的其他与经营活动有关的现金
 cf.operating.Outflow|经营活动现金流出小计
 cf.operating|经营活动产生的现金流量
 
@@ -266,8 +274,8 @@ cf.financing.Outflow.22|保险业务拆入资金净减少额
 cf.financing.Outflow.27|长期服务计划购买股份支付的现金
 cf.financing.Outflow.32|偿还租赁负债支付的现金
 cf.financing.Outflow.39|子公司赎回其他权益工具支付的现金
-cf.financing.Outflow.52|支付其他与筹资活动有关的现金
-cf.financing.Outflow.52|支付的其他与筹资活动有关的现金
+cf.financing.Outflow.OtherCashPaid|支付其他与筹资活动有关的现金
+cf.financing.Outflow.OtherCashPaid|支付的其他与筹资活动有关的现金
 cf.financing.Outflow|筹资活动现金流出小计
 cf.financing|筹资活动产生的现金流量
 cf.financing|筹资活动使用的现金流量净额

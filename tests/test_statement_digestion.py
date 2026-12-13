@@ -17,8 +17,8 @@ class StatementDigestionTests(unittest.TestCase):
         self.chart = LineItemChart()
         self.income = {'is.TotalRevenue': "1000", 'is.TotalRevenue.01': "900", 'is.TotalRevenue.03': "100", 'is.TotalCosts': "600", 'is.TotalCosts.01': "500",
                        'is.TotalCosts.17': "50", 'is.TotalCosts.21': "30", 'is.TotalCosts.25': "20", 'is.TotalCosts.25.01': "5", 'is.TotalCosts.25.03': "3",
-                       'is.OtherIncome': "10", 'is.InvestmentIncome': "5", 'is.FairValueChangeGains': "-2", 'is.CreditImpairmentLosses': "-3", 'is.51': "410", 'is.52': "2", 'is.53': "12",
-                       'is.54': "400", 'is.55': "100", 'is.NetProfit': "300", 'is.NetProfit.01.01': "300", 'is.NetProfit.01.03': "0",
+                       'is.OtherIncome': "10", 'is.InvestmentIncome': "5", 'is.FairValueChangeGains': "-2", 'is.CreditImpairmentLosses': "-3", 'is.OperatingProfit': "410", 'is.NonOperatingIncome': "2", 'is.NonOperatingExpenses': "12",
+                       'is.TotalProfit': "400", 'is.IncomeTaxExpense': "100", 'is.NetProfit': "300", 'is.NetProfit.01.01': "300", 'is.NetProfit.01.03': "0",
                        'is.NetProfit.02.01': "280", 'is.NetProfit.02.03': "20", 'is.OCI': "7", 'is.OCI.ParentOwners': "6", 'is.OCI.ParentOwners.01': "4",
                        'is.OCI.ParentOwners.01.01': "4", 'is.OCI.ParentOwners.03': "2", 'is.OCI.ParentOwners.03.11': "2", 'is.OCI.MinorityInterests': "1", 'is.TCI': "307",
                        'is.TCI.01': "286", 'is.TCI.03': "21", 'is.EPS.Basic': "0.1256", 'is.EPS.Diluted': "0.1201"}
@@ -128,7 +128,7 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertEqual(self.chart._items_by_id['is.OCI.ParentOwners.01.09'].name, "所得税影响")
 
     def test_oci_tax_effect_context_ends_at_another_section(self):
-        for boundary in ('is.OCI.ParentOwners.03', 'is.OCI.MinorityInterests', 'is.TCI', 'is.55', 'is.EPS.Basic'):
+        for boundary in ('is.OCI.ParentOwners.03', 'is.OCI.MinorityInterests', 'is.TCI', 'is.IncomeTaxExpense', 'is.EPS.Basic'):
             for label in ("所得税影响", "所得税影响额"):
                 with self.subTest(boundary=boundary, label=label):
                     markdown = "\n".join((
@@ -156,7 +156,7 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertEqual(subtotal["children_sum"], "4")
 
     def test_income_each_required_total_and_tax_dependency(self):
-        for item_id in (*income.REQUIRED_IDS, 'is.55'):
+        for item_id in (*income.REQUIRED_IDS, 'is.IncomeTaxExpense'):
             with self.subTest(item_id=item_id):
                 result = self.check(income, "income_statement", {key: value for key, value in self.income.items() if key != item_id})
                 self.assertFalse(result["passed"])
@@ -213,12 +213,12 @@ class StatementDigestionTests(unittest.TestCase):
     def test_profit_losses_and_zero_profit_are_valid(self):
         for profit in ("-100", "0"):
             values = {'is.TotalRevenue': "100", 'is.TotalRevenue.01': "100", 'is.TotalCosts': str(100 - Decimal(profit)),
-                      'is.TotalCosts.01': str(100 - Decimal(profit)), 'is.51': profit, 'is.54': profit, 'is.55': "0", 'is.NetProfit': profit}
+                      'is.TotalCosts.01': str(100 - Decimal(profit)), 'is.OperatingProfit': profit, 'is.TotalProfit': profit, 'is.IncomeTaxExpense': "0", 'is.NetProfit': profit}
             result = self.check(income, "income_statement", values)
             self.assertTrue(result["passed"], result["issues"])
 
     def test_loss_sign_conventions_and_refunds(self):
-        values = {'is.TotalRevenue': "100", 'is.TotalRevenue.01': "100", 'is.TotalCosts': "50", 'is.TotalCosts.01': "50", 'is.CreditImpairmentLosses': "3", 'is.51': "47", 'is.54': "47", 'is.55': "-2", 'is.NetProfit': "49"}
+        values = {'is.TotalRevenue': "100", 'is.TotalRevenue.01': "100", 'is.TotalCosts': "50", 'is.TotalCosts.01': "50", 'is.CreditImpairmentLosses': "3", 'is.OperatingProfit': "47", 'is.TotalProfit': "47", 'is.IncomeTaxExpense': "-2", 'is.NetProfit': "49"}
         result = self.check(income, "income_statement", values, labels={'is.CreditImpairmentLosses': "减：信用减值损失"})
         self.assertTrue(result["passed"], result["issues"])
         cost_check = next(check for check in result["checks"]
@@ -358,7 +358,7 @@ class StatementDigestionTests(unittest.TestCase):
     def test_blank_minority_comprehensive_total_is_derived_from_minority_profit(self):
         values = {key: value for key, value in self.income.items()
                   if not str(key).startswith(("is.NetProfit", "is.OCI", "is.TCI"))}
-        values.update({'is.51': "369611314.60", 'is.54': "369611314.60", 'is.55': "0",
+        values.update({'is.OperatingProfit': "369611314.60", 'is.TotalProfit': "369611314.60", 'is.IncomeTaxExpense': "0",
                        'is.NetProfit': "369611314.60", 'is.NetProfit.02.01': "370592915.28",
                        'is.NetProfit.02.03': "-981600.68", 'is.OCI': "0", 'is.TCI.01': "370592915.28",
                        'is.TCI': "369611314.60"})
@@ -431,7 +431,7 @@ class StatementDigestionTests(unittest.TestCase):
             self.assertTrue(any("Invalid amount" in issue for issue in result["issues"]))
 
     def test_tolerances_apply_to_signed_reconciliations(self):
-        row = self.row("income_statement", {**self.income, 'is.51': "411"})
+        row = self.row("income_statement", {**self.income, 'is.OperatingProfit': "411"})
         with redirect_stdout(io.StringIO()):
             strict = income.check_report(row, self.chart)
             relaxed = income.check_report(row, self.chart, absolute_tolerance=Decimal("1"))
@@ -454,7 +454,7 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertTrue(all(any(item["item_id"] == item_id for item in result["items"]) for item_id in ('cf.investing.Outflow.05', 'cf.investing.Outflow.09')))
 
     def test_empty_required_income_totals_and_empty_closing_cash_fail(self):
-        values = {'is.TotalRevenue': "0", 'is.TotalRevenue.01': "0", 'is.TotalCosts': "0", 'is.TotalCosts.01': "0", 'is.51': "", 'is.54': "", 'is.55': "0", 'is.NetProfit': ""}
+        values = {'is.TotalRevenue': "0", 'is.TotalRevenue.01': "0", 'is.TotalCosts': "0", 'is.TotalCosts.01': "0", 'is.OperatingProfit': "", 'is.TotalProfit': "", 'is.IncomeTaxExpense': "0", 'is.NetProfit': ""}
         self.assertFalse(self.check(income, "income_statement", values)["passed"])
         self.assertFalse(self.check(cash, "cash_flow_statement", {**self.cash, 'cf.EndingCashEquivalents': ""})["passed"])
 

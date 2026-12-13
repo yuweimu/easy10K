@@ -18,7 +18,7 @@ class AssetDisposalSignTests(unittest.TestCase):
                     "is.TotalRevenue": "197795614", "is.TotalCosts": "-176388077",
                     "is.OtherIncome": "772764", "is.InvestmentIncome": "410154", "is.FairValueChangeGains": "-103703",
                     "is.CreditImpairmentLosses": "-221424", "is.AssetImpairmentLosses": "-189060",
-                    "is.AssetDisposalGains": disposal, "is.51": profit,
+                    "is.AssetDisposalGains": disposal, "is.OperatingProfit": profit,
                 }.items()}
                 state = ParsedStatement(amounts=amounts, signs={
                     "is.CreditImpairmentLosses": 1, "is.AssetImpairmentLosses": 1, "is.AssetDisposalGains": -1,

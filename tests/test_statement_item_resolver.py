@@ -31,7 +31,7 @@ class StatementItemResolverTests(unittest.TestCase):
         self.assertEqual(self.resolve_rows(self.chart, [
             "营业总收入", "利息收入", "利息净收入", "利息收入", "利息支出",
             "财务费用", "利息费用", "其中：利息收入", "营业利润", "利息收入",
-        ]), ['is.TotalRevenue', 'is.TotalRevenue.03', 'is.TotalRevenue.03', 'is.TotalRevenue.03.01', 'is.TotalRevenue.03.03', 'is.TotalCosts.25', 'is.TotalCosts.25.01', 'is.TotalCosts.25.03', 'is.51', 'is.TotalRevenue.03'])
+        ]), ['is.TotalRevenue', 'is.TotalRevenue.03', 'is.TotalRevenue.03', 'is.TotalRevenue.03.01', 'is.TotalRevenue.03.03', 'is.TotalCosts.25', 'is.TotalCosts.25.01', 'is.TotalCosts.25.03', 'is.OperatingProfit', 'is.TotalRevenue.03'])
 
     def test_chart_family_uses_native_interest_ids(self):
         root = Path(__file__).resolve().parents[1]

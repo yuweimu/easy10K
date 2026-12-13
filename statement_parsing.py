@@ -134,7 +134,7 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     label = re.sub(r"\([^()]*减少[^()]*\)", "", label)
     label = re.sub(r"\([^)]*(?:亏损|损失)[^)]*\)?$", "", label)
     label = re.sub(r"/?\([亏损]$", "", label)
-    label = label.replace("/", "")
+    label = label.rstrip("/")
     label = re.sub(r"/+(?=额)", "", label)
     label = re.sub(r"\(损失\)/收益$", "收益", label)
     label = label.removesuffix("(支出以负号列示)")
@@ -149,7 +149,7 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
 def replace_synonyms(label: str) -> str:
     """Replace known label variants with their canonical wording."""
     synonyms = {
-        "和": ["以及", "及", "或"],
+        "和": ["以及", "及"],
         "其他": ["其它", "其他的", "其它的"],
         "支付的": ["所支付的", "而支付的"],
         "收到的": ["所收到的", "而收回的", "而收到的", "取得的"],
@@ -171,9 +171,17 @@ def replace_synonyms(label: str) -> str:
 
         "活动产生的现金" : [
             "活动产生(使用)的现金",
+            "活动产生/(使用)的现金",
+
             "活动(使用)产生的现金",
+            "活动(使用)/产生的现金",
+
             "活动(所用)产生的现金",
+            "活动(所用)/产生的现金",
+
             "活动产生(所用)的现金",
+            "活动产生/(所用)的现金",
+
             "活动产生使用的现金",
             "活动所用的现金",
             "活动使用的现金",
@@ -251,9 +259,12 @@ def replace_synonyms(label: str) -> str:
         "汇兑损益" : [
             "汇兑收益"
         ],
-
+        "以公允价值计量" : ["分类为以公允价值计量"],
         "将重分类" : [
             "以后将重分类",
+        ],
+        "不能重分类" : [
+            "以后不能重分类",
         ],
         "其他综合收益" : ["本期其他综合收益", "其他综合损失"],
         "其他综合收益的税后净额" : [
@@ -281,6 +292,18 @@ def replace_synonyms(label: str) -> str:
         "取得子公司" : ["购买子公司", "收购子公司"],
         "收到的现金" : [
             "收到的现金及现金等价物",
+        ],
+        "收到其他与经营活动有关的现金" : [
+            "收到的其他与经营活动有关现金",
+            "收到的其他与经营活动有关的现金",
+        ],
+        "收到其他与投资活动有关的现金" : [
+            "收到的其他与投资有关的现金",
+            "收到的其他与投资活动有关的现金",
+        ],
+        "收到其他与筹资活动有关的现金" : [
+            "收到其他与筹资活动相关的现金",
+            "收到的其他与筹资活动有关的现金",
         ],
     }
     for canonical, variants in synonyms.items():

@@ -247,7 +247,7 @@ class LineItemStorageTests(unittest.TestCase):
         self.connection.close.assert_called_once()
 
     def test_extraction_success_tab_filters_count_and_paginated_rows(self):
-        self.cursor.fetchone.return_value = ('is.51',)
+        self.cursor.fetchone.return_value = ('is.OperatingProfit',)
         self.cursor.fetchall.return_value = []
         with LineItemStorage("postgresql://test") as storage:
             result = storage.get_report_digestion(2, 25, report_group="ExtractOK")
@@ -256,7 +256,7 @@ class LineItemStorageTests(unittest.TestCase):
         self.assertEqual(count.args[1], ("ExtractOK",))
         self.assertIn("WHERE digestion_stage = %s", rows.args[0])
         self.assertEqual(rows.args[1], ("ExtractOK", 25, 25))
-        self.assertEqual((result["total"], result["page"], result["total_pages"]), ('is.51', 2, 3))
+        self.assertEqual((result["total"], result["page"], result["total_pages"]), ('is.OperatingProfit', 2, 3))
 
     def test_in_progress_tab_excludes_stages_with_separate_tabs(self):
         self.cursor.fetchone.return_value = (0,)
@@ -373,7 +373,7 @@ class LineItemStorageTests(unittest.TestCase):
         ):
             with self.subTest(filters=filters):
                 self.cursor.execute.reset_mock()
-                self.cursor.fetchone.return_value = ('is.51',)
+                self.cursor.fetchone.return_value = ('is.OperatingProfit',)
                 self.cursor.fetchall.return_value = []
                 with LineItemStorage("postgresql://test") as storage:
                     result = storage.get_report_digestion(2, 25, report_group="Search", **filters)
@@ -384,7 +384,7 @@ class LineItemStorageTests(unittest.TestCase):
                 for field in filters:
                     self.assertIn(field + " = %s", count.args[0])
                     self.assertIn(field + " = %s", rows.args[0])
-                self.assertEqual((result["total"], result["page"], result["total_pages"]), ('is.51', 2, 3))
+                self.assertEqual((result["total"], result["page"], result["total_pages"]), ('is.OperatingProfit', 2, 3))
 
     def test_empty_search_includes_all_stages_and_clamps_page(self):
         self.cursor.fetchone.return_value = (0,)
@@ -838,7 +838,7 @@ class LineItemStorageTests(unittest.TestCase):
                 storage.get_balance_sheet_source("300750", "2025-12-31", 'bs.Asset.Current.01', "created")
 
     def test_registry_pagination_returns_all_fields_in_stable_order(self) -> None:
-        self.cursor.fetchone.return_value = ('is.51',)
+        self.cursor.fetchone.return_value = ('is.OperatingProfit',)
         row = ("hash", "created", None, date(2025, 12, 31), "local", "a.pdf", "a.md", None, "DONE", None)
         self.cursor.fetchall.return_value = [row]
         with LineItemStorage("postgresql://test") as storage:
@@ -846,7 +846,7 @@ class LineItemStorageTests(unittest.TestCase):
         query, parameters = self.cursor.execute.call_args.args
         self.assertIn("ORDER BY updated_at DESC NULLS LAST, pdf_hash, pdf_creation_time", query)
         self.assertEqual(parameters, (25, 25))
-        self.assertEqual((result["total"], result["page"], result["total_pages"]), ('is.51', 2, 3))
+        self.assertEqual((result["total"], result["page"], result["total_pages"]), ('is.OperatingProfit', 2, 3))
         self.assertEqual(result["items"][0]["pdf_hash"], "hash")
         self.assertEqual(len(result["items"][0]), 10)
         self.assertNotIn("digestion_time", result["items"][0])

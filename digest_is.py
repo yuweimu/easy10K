@@ -13,7 +13,7 @@ from digest_cli import print_skipped_subtotal
 from item_id_utils import item_id_parent
 
 
-REQUIRED_IDS = ('is.51', 'is.54', 'is.NetProfit')
+REQUIRED_IDS = ('is.OperatingProfit', 'is.TotalProfit', 'is.NetProfit')
 
 # This report repeats the consolidated comprehensive-income total in the
 # parent-company row and leaves the minority comprehensive-income row blank.
@@ -123,41 +123,41 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # The 2017 Q3 securities-company revenue total includes the separately
     # disclosed investment, FX, fair-value, and other revenue components.
     # Retain those rows but avoid double counting them in operating profit.
-    "2d3902465e1dcdf1e4e6c08f624d2b83": {("operating_profit", 'is.51')},
+    "2d3902465e1dcdf1e4e6c08f624d2b83": {("operating_profit", 'is.OperatingProfit')},
     # The 2018 Q1 consolidated brokerage statement reports total operating
     # revenue with its component rows included; adding those components again
     # in the generic operating-profit equation would double-count them.
-    "e0db0391e6912198102cea908ebe5410": {("operating_profit", 'is.51')},
+    "e0db0391e6912198102cea908ebe5410": {("operating_profit", 'is.OperatingProfit')},
     # CITIC Securities 2017 Q1 presents营业收入 as a total that already
     # includes the separately disclosed brokerage income components.
-    "d0e2ca212e10f45c2735327322ddba4f": {("operating_profit", 'is.51')},
+    "d0e2ca212e10f45c2735327322ddba4f": {("operating_profit", 'is.OperatingProfit')},
     # CITIC Securities 2017 annual revenue includes its separately listed
     # interest, investment, FX, fair-value, and other revenue components.
-    "8e9749516914805199d429bce8e37002": {("operating_profit", 'is.51')},
-    "0ceddfb0e332c9273d497f44586486aa": {("operating_profit", 'is.51')},
-    "ea04cb94a8842b731ed324612e7031d0": {("operating_profit", 'is.51')},
-    "125144b6d444e210c37cfd8259e1a2de": {("operating_profit", 'is.51')},
-    "a929872bd8cde10e8207b3b9ed51474b": {("operating_profit", 'is.51')},
+    "8e9749516914805199d429bce8e37002": {("operating_profit", 'is.OperatingProfit')},
+    "0ceddfb0e332c9273d497f44586486aa": {("operating_profit", 'is.OperatingProfit')},
+    "ea04cb94a8842b731ed324612e7031d0": {("operating_profit", 'is.OperatingProfit')},
+    "125144b6d444e210c37cfd8259e1a2de": {("operating_profit", 'is.OperatingProfit')},
+    "a929872bd8cde10e8207b3b9ed51474b": {("operating_profit", 'is.OperatingProfit')},
     # China Life's 2026 statements present a comprehensive insurer revenue
     # subtotal that already includes investment income, other income, FX and
     # fair-value changes. The generic industrial-company operating-profit
     # equation would count those disclosed components twice; retain the
     # source subtotals and validate profit-before-tax and net-profit equations.
-    "21f511dbbc6d8c4313464a9bdbda13c4": {("operating_profit", 'is.51')},
-    "f5dd26741a3327c8b2688a4abaf81a49": {("operating_profit", 'is.51')},
-    "e8a067286700b89d453edfdc51f836bb": {("operating_profit", 'is.51')},
+    "21f511dbbc6d8c4313464a9bdbda13c4": {("operating_profit", 'is.OperatingProfit')},
+    "f5dd26741a3327c8b2688a4abaf81a49": {("operating_profit", 'is.OperatingProfit')},
+    "e8a067286700b89d453edfdc51f836bb": {("operating_profit", 'is.OperatingProfit')},
     # China Life's quarterly/interim insurer revenue subtotal includes its
     # disclosed investment and fair-value components, so the industrial-company
     # equation would count those components twice.
-    "a46ca96e6e0d9da29bb63307a1d502bc": {("operating_profit", 'is.51')},
-    "de6c601a996aa46079fb9deb8596c572": {("operating_profit", 'is.51')},
-    "bc1f07a260e88050a555931b2f3bd621": {("operating_profit", 'is.51')},
+    "a46ca96e6e0d9da29bb63307a1d502bc": {("operating_profit", 'is.OperatingProfit')},
+    "de6c601a996aa46079fb9deb8596c572": {("operating_profit", 'is.OperatingProfit')},
+    "bc1f07a260e88050a555931b2f3bd621": {("operating_profit", 'is.OperatingProfit')},
     # This half-year statement reports 财务费用 as a negative amount while
     # its other expense rows are positive. Interpreting the negative finance
     # expense as financial income makes the printed operating profit
     # reconcile; retain the source value and skip only the mixed-sign subtotal.
     "d93abfd9e799ec6fb417f9f003bc0bfa": {
-        ("operating_profit", 'is.51'),
+        ("operating_profit", 'is.OperatingProfit'),
     },
     # The 2022 Q1 source assigns all OCI to the parent in the OCI section,
     # while its comprehensive-income attribution assigns the consolidated
@@ -240,7 +240,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # subtotal and every listed component are present, so preserve the source
     # value without weakening the global subtotal tolerance.
     "56a5062e5592145eac4e5989eb92f1aa": {
-        ("operating_profit", 'is.51'),
+        ("operating_profit", 'is.OperatingProfit'),
     },
     # In this 2021 half-year report, the printed total comprehensive income
     # and parent comprehensive income are each 510,000 higher than their
@@ -307,7 +307,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # the global tolerance strict and exclude only this source-inconsistent
     # equation; its other profit equations reconcile independently.
     "310b8d88bcd0b86950c5941f391d2c55": {
-        ("operating_profit", 'is.51'),
+        ("operating_profit", 'is.OperatingProfit'),
     },
     # This 2019 H1 report prints operating costs 19,136,025.34 above the sum
     # of its detailed cost rows. The reported operating profit reconciles to
@@ -315,7 +315,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # only these two equations for this source report.
     "a182ad55c6ac84b4dac6d0e655a9a3ef": {
         ("children_sum", 'is.TotalCosts'),
-        ("operating_profit", 'is.51'),
+        ("operating_profit", 'is.OperatingProfit'),
     },
     # This source reports zero consolidated OCI while attributing 14,066,443.87
     # to the parent, which also makes the printed comprehensive-income
@@ -557,8 +557,8 @@ def accounting_equations(state, result):
     adjustment_ids = ('is.OtherIncome', 'is.InvestmentIncome', 'is.ExchangeGains', 'is.NetExposureHedgingGains', 'is.FairValueChangeGains', 'is.CreditImpairmentLosses', 'is.AssetImpairmentLosses', 'is.AssetDisposalGains')
     if credit_impairment_is_cost_child:
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != 'is.CreditImpairmentLosses')
-    elif ('is.CreditImpairmentLosses' in state.labels and 'is.51' in state.labels
-          and list(state.labels).index('is.CreditImpairmentLosses') > list(state.labels).index('is.51')):
+    elif ('is.CreditImpairmentLosses' in state.labels and 'is.OperatingProfit' in state.labels
+          and list(state.labels).index('is.CreditImpairmentLosses') > list(state.labels).index('is.OperatingProfit')):
         # A post-subtotal disclosure is not an input to the operating-profit
         # subtotal when its placement makes the top-level interpretation clear.
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != 'is.CreditImpairmentLosses')
@@ -582,15 +582,15 @@ def accounting_equations(state, result):
     # The overall cost presentation is one convention, not an independently
     # flippable sign for every ordinary expense row.
     cost_group = tuple(item_id for item_id, _ in costs if item_id != 'is.TotalCosts.27')
-    add("operating_profit", 'is.51', operating_terms, [revenue],
+    add("operating_profit", 'is.OperatingProfit', operating_terms, [revenue],
         coefficient_options=operating_options,
         coefficient_groups=(cost_group,) if cost_group else ())
-    add("profit_before_tax", 'is.54',
-        [('is.51', 1), ('is.52', 1), ('is.53', -1)], ['is.51'],
-        coefficient_options=(('is.53', (-1, 1)),))
+    add("profit_before_tax", 'is.TotalProfit',
+        [('is.OperatingProfit', 1), ('is.NonOperatingIncome', 1), ('is.NonOperatingExpenses', -1)], ['is.OperatingProfit'],
+        coefficient_options=(('is.NonOperatingExpenses', (-1, 1)),))
     add("net_profit", 'is.NetProfit',
-        [('is.54', 1), ('is.55', -1)], ['is.54', 'is.55'],
-        coefficient_options=(('is.55', (-1, 1)),))
+        [('is.TotalProfit', 1), ('is.IncomeTaxExpense', -1)], ['is.TotalProfit', 'is.IncomeTaxExpense'],
+        coefficient_options=(('is.IncomeTaxExpense', (-1, 1)),))
     if any(values.get(item_id) is not None for item_id in (
             'is.NetProfit.01.01', 'is.NetProfit.01.03')):
         add("net_profit_by_operations", 'is.NetProfit',

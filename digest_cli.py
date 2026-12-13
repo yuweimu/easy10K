@@ -98,7 +98,7 @@ def _print_result(statement_family: str, row: dict, result: dict, storage=None) 
                           if key != "items"}, ensure_ascii=False), flush=True)
 
 
-def _print_failed_statement_markdown(statement: str, row: dict, result: dict) -> None:
+def _print_failed_statement_markdown(statement: str, row: dict, result: dict, chart=None) -> None:
     """Show failed source Markdown with unmapped and failed-equation rows highlighted."""
     if result.get("passed", True):
         return
@@ -135,9 +135,16 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict) ->
 
     print(f"Extracted {statement} Markdown:", flush=True)
     for line_number, line in enumerate(markdown.splitlines(), start=1):
-        item = matching_item(split_cells(line)) if line.strip().startswith("|") else None
-        if item is not None:
-            level = max(0, str(item["item_id"]).count(".") - 1)
+        cells = split_cells(line) if line.strip().startswith("|") else []
+        item = matching_item(cells) if cells else None
+        item_id = item["item_id"] if item is not None else None
+        if item_id is None and len(cells) >= 2 and chart is not None:
+            # Rows omitted from serialized amounts still have a chart hierarchy.
+            candidates = chart.get_candidates(cells[0], statement)
+            if len(candidates) == 1:
+                item_id = candidates[0].item_id
+        if item_id is not None:
+            level = max(0, str(item_id).count(".") - 1)
             line = "        " * level + line
         if line_number in unmapped_lines:
             line = f"\033[38;2;160;80;220m{line}\033[0m"
@@ -267,15 +274,17 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
             return 1
 
         for row in rows:
+            chart = None
             try:
                 print(f"Digest {statement} {row['pdf_hash']} {row['stock_code']} {row['reporting_date']}:"
                       f" Markdown source: {markdown_source(row)}", flush=True)
                 exported = load_exported_markdown(row)
                 if exported is not None:
                     row = {**row, statement: exported[statement]}
+                chart = select_item_chart(row.get("stock_code", ""))
                 result = check_report(
                     row,
-                    select_item_chart(row.get("stock_code", "")),
+                    chart,
                     absolute_tolerance=args.absolute_tolerance,
                     relative_tolerance=args.relative_tolerance,
                     emit_equations=args.equation,
@@ -304,7 +313,7 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                 succeeded += 1
             else:
                 failures += 1
-            _print_failed_statement_markdown(statement, row, result)
+            _print_failed_statement_markdown(statement, row, result, chart)
             _print_result(statement, row, result, storage)
 
     print(f"Summary: {succeeded} succeeded, {failures} failed", flush=True)
