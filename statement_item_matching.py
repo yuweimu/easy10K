@@ -16,7 +16,7 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
         return chart._items_by_id.get(source_rows[normalized_label]), False, None
     matching_label = re.sub(r"\(损失\)[/／]转回$", "损失", normalized_label)
     if statement_type == "income_statement" and matching_label in {"投资收益", "投资损失"}:
-        item = chart._items_by_id.get('is.44') or chart.get(
+        item = chart._items_by_id.get('is.InvestmentIncome') or chart.get(
             matching_label, statement_type=statement_type)
         return item, False, 1.0
     if (statement_type == "income_statement"
@@ -27,14 +27,14 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
             r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
             matching_label)):
         item_id = {
-            'is.OCI.01.01': 'is.OCI.01.01.05',
-            'is.OCI.01.03': 'is.OCI.01.03.23',
+            'is.OCI.ParentOwners.01': 'is.OCI.ParentOwners.01.05',
+            'is.OCI.ParentOwners.03': 'is.OCI.ParentOwners.03.23',
         }.get(oci_group)
         return chart._items_by_id.get(item_id), False, None
     if statement_type == "income_statement" and matching_label == "影子会计调整":
         item_id = {
-            'is.OCI.01.01': 'is.OCI.01.01.11',
-            'is.OCI.01.03': 'is.OCI.01.03.25',
+            'is.OCI.ParentOwners.01': 'is.OCI.ParentOwners.01.11',
+            'is.OCI.ParentOwners.03': 'is.OCI.ParentOwners.03.25',
         }.get(oci_group)
         if item_id is not None:
             return chart._items_by_id.get(item_id), False, None
@@ -58,10 +58,10 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
     if names is None:
         names = chart.item_names(statement_type) if statement_type else chart.items
     eligible_names = [(name, item) for name, item in names.items()
-                      if (item.item_id != 'is.OCI.01.01.09'
-                          or oci_group == 'is.OCI.01.01')
-                      and (item.item_id != 'is.OCI.01.03.23'
-                           or oci_group == 'is.OCI.01.03')]
+                      if (item.item_id != 'is.OCI.ParentOwners.01.09'
+                          or oci_group == 'is.OCI.ParentOwners.01')
+                      and (item.item_id != 'is.OCI.ParentOwners.03.23'
+                           or oci_group == 'is.OCI.ParentOwners.03')]
     item = next((item for name, item in eligible_names
                  if normalize_statement_label(name) == matching_label), None)
     return (item, False, 1.0) if item is not None else (None, False, None)

@@ -147,23 +147,23 @@ is.NetProfit.02|按所有权归属分类
 is.NetProfit.02.01|归属于母公司股东的净利润
 is.NetProfit.02.03|少数股东损益
 is.OCI|其他综合收益的税后净额
-is.OCI.01|归属于母公司股东的其他综合收益的税后净额
-is.OCI.01.01|将重分类进损益的其他综合收益
-is.OCI.01.01.01|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动
-is.OCI.01.01.04|以公允价值计量且其变动计入其他综合收益的债务工具信用减值准备
-is.OCI.01.01.07|可转损益的保险合同金融变动
-is.OCI.01.01.10|可转损益的分出再保险合同金融变动
-is.OCI.01.01.13|现金流量套期储备
-is.OCI.01.01.16|外币财务报表折算差额
-is.OCI.01.01.19|权益法下可转损益的其他综合收益
-is.OCI.01.01.22|其他债权投资公允价值变动
-is.OCI.01.01.25|其他债权投资信用损失准备
-is.OCI.01.02|不能重分类进损益的其他综合收益
-is.OCI.01.02.01|其他权益工具投资公允价值变动
-is.OCI.01.02.04|不能转损益的保险合同金融变动
-is.OCI.01.02.07|权益法下不可转损益的其他综合收益
-is.OCI.01.02.07|权益法下不能转损益的其他综合收益
-is.OCI.03|归属于少数股东的其他综合收益的税后净额
+is.OCI.ParentOwners|归属于母公司股东的其他综合收益的税后净额
+is.OCI.ParentOwners.01|将重分类进损益的其他综合收益
+is.OCI.ParentOwners.01.01|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动
+is.OCI.ParentOwners.01.04|以公允价值计量且其变动计入其他综合收益的债务工具信用减值准备
+is.OCI.ParentOwners.01.07|可转损益的保险合同金融变动
+is.OCI.ParentOwners.01.10|可转损益的分出再保险合同金融变动
+is.OCI.ParentOwners.01.13|现金流量套期储备
+is.OCI.ParentOwners.01.16|外币财务报表折算差额
+is.OCI.ParentOwners.01.19|权益法下可转损益的其他综合收益
+is.OCI.ParentOwners.01.22|其他债权投资公允价值变动
+is.OCI.ParentOwners.01.25|其他债权投资信用损失准备
+is.OCI.ParentOwners.02|不能重分类进损益的其他综合收益
+is.OCI.ParentOwners.02.01|其他权益工具投资公允价值变动
+is.OCI.ParentOwners.02.04|不能转损益的保险合同金融变动
+is.OCI.ParentOwners.02.07|权益法下不可转损益的其他综合收益
+is.OCI.ParentOwners.02.07|权益法下不能转损益的其他综合收益
+is.OCI.MinorityInterests|归属于少数股东的其他综合收益的税后净额
 is.OCI|其他综合收益合计
 
 is.TCI|综合收益总额
@@ -171,8 +171,8 @@ is.TCI.01|归属于母公司股东的综合收益总额
 is.TCI.03|归属于少数股东的综合收益总额
 
 is.EPS|每股收益
-is.EPS.01|基本每股收益
-is.EPS.03|稀释每股收益
+is.EPS.Basic|基本每股收益
+is.EPS.Diluted|稀释每股收益
 
 
 cf.operating|经营活动产生的现金流量净额
@@ -212,7 +212,9 @@ cf.operating.Outflow.22|融资租赁业务长期应收款净增加额
 cf.operating.Outflow.24|融资租赁业务借款净减少额
 cf.operating.Outflow.25|银行业务及证券业务为交易目的持有的金融资产净增加额
 cf.operating.Outflow.29|向中央银行借款净减少额
+
 cf.operating.Outflow.32|存放中央银行和银行同业款项净增加额
+
 cf.operating.Outflow.68|支付其他与经营活动有关的现金
 cf.operating.Outflow.68|支付的其他与经营活动有关的现金
 cf.operating.Outflow|经营活动现金流出小计
@@ -234,7 +236,6 @@ cf.investing.Outflow.01|投资支付的现金
 cf.investing.Outflow.04|购建固定资产、无形资产和其他长期资产支付的现金
 cf.investing.Outflow.11|支付买入返售金融资产现金净额
 cf.investing.Outflow.17|取得子公司及其他营业单位支付的现金净额
-cf.investing.Outflow.17|收购子公司支付的现金净额
 cf.investing.Outflow.18|处置子公司支付的现金净额
 cf.investing.Outflow|投资活动现金流出小计
 cf.investing|投资活动使用的现金流量净额
@@ -271,15 +272,15 @@ cf.financing.Outflow|筹资活动现金流出小计
 cf.financing|筹资活动产生的现金流量
 cf.financing|筹资活动使用的现金流量净额
 
-cf.84|汇率变动对现金及现金等价物的影响
+cf.ExchangeRateOnCashEquivalents|汇率变动对现金及现金等价物的影响
 
-cf.85|现金及现金等价物净增加额
-cf.85|现金及现金等价物净（减少）/增加额
-cf.85|本期现金及现金等价物净增加额
+cf.CashEquivalentsNetIncrease|现金及现金等价物净增加额
+cf.CashEquivalentsNetIncrease|现金及现金等价物净（减少）/增加额
+cf.CashEquivalentsNetIncrease|本期现金及现金等价物净增加额
 
 
-cf.86|期初现金及现金等价物余额
-cf.86|加 ：期初现金及现金等价物余额
+cf.BeginingCashEquivalents|期初现金及现金等价物余额
+cf.BeginingCashEquivalents|加 ：期初现金及现金等价物余额
 
-cf.87|期末现金及现金等价物余额
+cf.EndingCashEquivalents|期末现金及现金等价物余额
 

@@ -3,8 +3,8 @@ bs.Asset|资产
 0|其中：存放财务公司款项
 0|其中：已完工尚未结算
 0|其中：已结算尚未完工
-bs.Asset.NonCurrent|现金及存放中央银行款项
-bs.Asset.05|存放同业款项
+bs.Asset.CashAndCentralBankBalances|现金及存放中央银行款项
+bs.Asset.DueFromBanks|存放同业款项
 bs.Asset.08|贵金属
 bs.Asset.11|拆出资金
 bs.Asset.14|衍生金融资产
@@ -12,8 +12,8 @@ bs.Asset.30|买入返售金融资产
 bs.Asset.39|发放贷款及垫款
 bs.Asset.39|发放贷款和垫款
 
-    0|金融投资
-    0|金融投资：
+0|金融投资
+0|金融投资：
 bs.Asset.46|交易性金融资产
 bs.Asset.52|债权投资
 bs.Asset.53|其他债权投资
@@ -30,7 +30,7 @@ bs.Asset.80|其他资产
 bs.Asset|资产总计
 
 bs.Liability|负债
-bs.Liability.Current|向中央银行借款
+bs.Liability.CentralBankBorrowings|向中央银行借款
 bs.Liability.04|同业及其他金融机构存放款项
 bs.Liability.07|拆入资金
 bs.Liability.11|交易性金融负债
@@ -96,24 +96,24 @@ is.NetProfit.02|按所有权归属分类
 is.NetProfit.02.01|归属于母公司股东的净利润
 is.NetProfit.02.03|少数股东损益
 is.OCI|其他综合收益的税后净额
-is.OCI.01|归属于母公司股东的其他综合收益的税后净额
-is.OCI.01.01|将重分类进损益的其他综合收益
-is.OCI.01.01.01|以公允价值计量且其变动计入其他综合收益的债务工具投资公允价值变动
-is.OCI.01.01.01|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动
-is.OCI.01.01.04|以公允价值计量且其变动计入其他综合收益的债务工具投资信用损失准备
-is.OCI.01.01.04|以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备
-is.OCI.01.01.05|自用房地产转换为以公允价值模式计量的投资性房地产
+is.OCI.ParentOwners|归属于母公司股东的其他综合收益的税后净额
+is.OCI.ParentOwners.01|将重分类进损益的其他综合收益
+is.OCI.ParentOwners.01.01|以公允价值计量且其变动计入其他综合收益的债务工具投资公允价值变动
+is.OCI.ParentOwners.01.01|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动
+is.OCI.ParentOwners.01.04|以公允价值计量且其变动计入其他综合收益的债务工具投资信用损失准备
+is.OCI.ParentOwners.01.04|以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备
+is.OCI.ParentOwners.01.05|自用房地产转换为以公允价值模式计量的投资性房地产
 
-is.OCI.01.02|不能重分类进损益的其他综合收益
-is.OCI.01.02.01|以公允价值计量且其变动计入其他综合收益的权益工具投资公允价值变动
-is.OCI.01.02.01|以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动
-is.OCI.03|归属于少数股东的其他综合收益的税后净额
+is.OCI.ParentOwners.02|不能重分类进损益的其他综合收益
+is.OCI.ParentOwners.02.01|以公允价值计量且其变动计入其他综合收益的权益工具投资公允价值变动
+is.OCI.ParentOwners.02.01|以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动
+is.OCI.MinorityInterests|归属于少数股东的其他综合收益的税后净额
 is.TCI|综合收益总额
 is.TCI.01|归属于母公司股东的综合收益总额
 is.TCI.03|归属于少数股东的综合收益总额
 is.EPS|每股收益
-is.EPS.01|基本每股收益
-is.EPS.03|稀释每股收益
+is.EPS.Basic|基本每股收益
+is.EPS.Diluted|稀释每股收益
 
 cf.operating|经营活动产生的现金流量净额
 cf.operating.Inflow|经营活动现金流入小计
@@ -123,18 +123,33 @@ cf.operating.Inflow.05|向中央银行借款净增加额
 
 cf.operating.Inflow.09|存放中央银行和同业款项净减少额
 cf.operating.Inflow.13|拆入资金净增加额
+
 cf.operating.Inflow.13|向其他金融机构拆入资金净增加额
-cf.operating.Inflow.14|拆出资金净减少额
 cf.operating.Inflow.14|向其他金融机构拆出资金净减少额
+cf.operating.Inflow.14|拆出资金净减少额
+
 cf.operating.Inflow.28|卖出回购金融资产款净增加额
+
+# repurchase transactions 回购业务, 简称repos
+cf.operating.Inflow.Repos|回购业务资金净增加额
+
+# reverse repurchase transactions 返售业务, 简称reverse repos
+cf.operating.Inflow.ReverseRepos| 返售业务资金净减少额 
+
 cf.operating.Inflow.33|为交易目的而持有的金融资产净减少额
 cf.operating.Inflow.19|收取利息、手续费及佣金的现金
 cf.operating.Inflow.34|收到其他与经营活动有关的现金
+cf.operating.Inflow.41|买入返售金融资产净减少额
 
 cf.operating.Outflow|经营活动现金流出小计
 cf.operating.Outflow.01|客户贷款及垫款净增加额
 cf.operating.Outflow.05|向中央银行借款净减少额
 cf.operating.Outflow.09|存放中央银行和同业款项净增加额
+
+# Net decrease in funds borrowed from other financial institutions
+cf.operating.Outflow.BorrowedFromOthenFinancialIntitsutions|向其他金融机构拆入资金净减少额
+cf.operating.Outflow.ReverseRepurchaseFinancialAssets|买入返售金融资产款净增加额
+cf.operating.Outflow.ReverseRepurchaseTransactions|返售业务资金净增加额 
 cf.operating.Outflow.13|拆出资金净增加额
 cf.operating.Outflow.14|拆入资金净减少额
 
@@ -173,20 +188,21 @@ cf.financing.Outflow.01|偿还债务支付的现金
 cf.financing.Outflow.04|偿还租赁负债支付的现金
 cf.financing.Outflow.07|分配股利、利润或偿付利息支付的现金
 cf.financing.Outflow.15|赎回其他权益工具支付的现金
+cf.investing.Outflow.17|取得子公司及其他营业单位支付的现金净额
 
 cf.financing.Outflow.52|支付其他与筹资活动有关的现金
 cf.financing|筹资活动产生的现金流量
 cf.financing|筹资活动产生/(使用)的现金流量净额
 cf.financing|筹资活动（使用）/产生的现金流量净额
 
+cf.ExchangeRateOnCashEquivalents|汇率变动对现金及现金等价物的影响
 
-cf.84|汇率变动对现金及现金等价物的影响额
-cf.85|现金及现金等价物净增加额
-cf.85|本期现金及现金等价物净增加额
-cf.85|本年现金及现金等价物净增加额
+cf.CashEquivalentsNetIncrease|现金及现金等价物净增加额
+cf.CashEquivalentsNetIncrease|本期现金及现金等价物净增加额
+cf.CashEquivalentsNetIncrease|本年现金及现金等价物净增加额
 
-cf.86|加：期初现金及现金等价物余额
-cf.86|加：年初现金及现金等价物余额
-cf.87|期末现金及现金等价物余额
-cf.87|年末现金及现金等价物余额
+cf.BeginingCashEquivalents|加：期初现金及现金等价物余额
+cf.BeginingCashEquivalents|加：年初现金及现金等价物余额
+cf.EndingCashEquivalents|期末现金及现金等价物余额
+cf.EndingCashEquivalents|年末现金及现金等价物余额
 

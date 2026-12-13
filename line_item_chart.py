@@ -132,7 +132,8 @@ class LineItemChart:
                     elif statement == "cash_flow_statement":
                         in_family = family in {
                             "cf.operating", "cf.investing", "cf.financing",
-                            "cf.84", "cf.85", "cf.86", "cf.87",
+                            "cf.ExchangeRateOnCashEquivalents", "cf.CashEquivalentsNetIncrease",
+                            "cf.BeginingCashEquivalents", "cf.EndingCashEquivalents",
                         }
                     else:
                         in_family = self._is_income_family(family)
@@ -169,10 +170,8 @@ class LineItemChart:
 
     @staticmethod
     def _is_income_family(family: str) -> bool:
-        if family in {"is.TotalRevenue", "is.TotalCosts", "is.NetProfit", "is.OCI", "is.TCI", "is.EPS"}:
-            return True
-        root = family.removeprefix("is.")
-        return root.isdigit() and ("43" <= root <= "55" or root == "60")
+        # Families have already been validated by item_id_family().
+        return family.startswith("is.")
 
     def __getitem__(self, name: str) -> LineItem:
         item = self.get(name)
@@ -199,7 +198,7 @@ class LineItemChart:
         elif statement == "cash_flow_statement" or "现金流量表" in statement:
             statement = "cash_flow_statement"
             start = item_id_family('cf.operating')
-            end = item_id_family('cf.87')
+            end = item_id_family('cf.EndingCashEquivalents')
         else:
             return {}
 
@@ -211,7 +210,8 @@ class LineItemChart:
                 return self._is_income_family(family)
             return family in {
                 "cf.operating", "cf.investing", "cf.financing",
-                "cf.84", "cf.85", "cf.86", "cf.87",
+                "cf.ExchangeRateOnCashEquivalents", "cf.CashEquivalentsNetIncrease",
+                "cf.BeginingCashEquivalents", "cf.EndingCashEquivalents",
             }
 
         canonical_items = [

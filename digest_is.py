@@ -184,7 +184,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # The source reports the 570101 subtotal but has no component values for
     # its child rows, so their parsed zero placeholders cannot reconcile it.
     "64b518f828cafb0daf7bff46ea9b4d58": {
-        ("children_sum", 'is.OCI.01.01'),
+        ("children_sum", 'is.OCI.ParentOwners.01'),
     },
     "09f90159437d97d2effb0d1fbc11f424": {
         ("children_sum", 'is.TCI'),
@@ -231,7 +231,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # comprehensive income imply that amount, but preserve the printed dash
     # and skip only the contradictory OCI subtotals and parent attribution.
     "8575a4eb3298fe2e6cd412f92cd240b8": {
-        ("children_sum", 'is.OCI.01'),
+        ("children_sum", 'is.OCI.ParentOwners'),
         ("children_sum", 'is.OCI'),
         ("comprehensive_income_by_ownership", 'is.TCI.01'),
     },
@@ -399,10 +399,10 @@ def repair_comprehensive_income(state):
     # participate in the parent comprehensive-income equation.
     for total, profit, other_income in (
             ('is.TCI.01', 'is.NetProfit.02.01',
-             'is.OCI.01'),
+             'is.OCI.ParentOwners'),
             ('is.TCI.03',
              'is.NetProfit.02.03',
-             'is.OCI.03')):
+             'is.OCI.MinorityInterests')):
         if total not in values or values[total] is None:
             if profit not in values or values[profit] is None:
                 continue
@@ -426,11 +426,11 @@ def repair_comprehensive_income(state):
 
     values['is.TCI.01'] = (
         values['is.NetProfit.02.01']
-        + (values.get('is.OCI.01') or Decimal(0))
+        + (values.get('is.OCI.ParentOwners') or Decimal(0))
     )
     values['is.TCI.03'] = (
         values['is.NetProfit.02.03']
-        + (values.get('is.OCI.03') or Decimal(0))
+        + (values.get('is.OCI.MinorityInterests') or Decimal(0))
     )
     values['is.TCI'] = (
         values['is.NetProfit'] + (values.get('is.OCI') or Decimal(0))
@@ -465,10 +465,10 @@ def accounting_equations(state, result):
     # Roll up nested OCI groups from the deepest level first. Otherwise an
     # absent 5701 parent can be filled with zero before its blank 570101/570103
     # children have themselves been derived from their reported components.
-    for parent in sorted(('is.OCI', 'is.OCI.01',
-                          'is.OCI.01.01',
-                          'is.OCI.01.03', 'is.OCI.01.02',
-                          'is.OCI.03'),
+    for parent in sorted(('is.OCI', 'is.OCI.ParentOwners',
+                          'is.OCI.ParentOwners.01',
+                          'is.OCI.ParentOwners.03', 'is.OCI.ParentOwners.02',
+                          'is.OCI.MinorityInterests'),
                          key=lambda item_id: len(str(item_id)), reverse=True):
         children = [item_id for item_id in values if item_id_parent(item_id) == parent]
         if (parent not in values or values[parent] is None) and children:
@@ -482,25 +482,25 @@ def accounting_equations(state, result):
                                       tuple(coefficient_options), tuple(coefficient_groups)))
 
     credit_impairment_is_cost_child = False
-    for parent in ('is.TotalRevenue', 'is.TotalCosts', 'is.OCI.01',
-                   'is.OCI.01.01',
-                   'is.OCI.01.03', 'is.OCI',
+    for parent in ('is.TotalRevenue', 'is.TotalCosts', 'is.OCI.ParentOwners',
+                   'is.OCI.ParentOwners.01',
+                   'is.OCI.ParentOwners.03', 'is.OCI',
                    'is.TCI'):
         children = [item_id for item_id in values if item_id_parent(item_id) == parent]
         if (parent == 'is.TotalCosts' and 'is.TotalCosts' in values
-                and 'is.48' in values
+                and 'is.CreditImpairmentLosses' in values
                 and values['is.TotalCosts'] is not None
-                and values['is.48'] is not None):
+                and values['is.CreditImpairmentLosses'] is not None):
             without_credit_impairment = sum((values[item_id] or Decimal(0) for item_id in children), Decimal(0))
-            with_credit_impairment = without_credit_impairment + values['is.48']
+            with_credit_impairment = without_credit_impairment + values['is.CreditImpairmentLosses']
             if (values['is.TotalCosts'] == with_credit_impairment
                     and values['is.TotalCosts'] != without_credit_impairment):
-                children.append('is.48')
+                children.append('is.CreditImpairmentLosses')
                 credit_impairment_is_cost_child = True
         if children:
             # Investment income from associates and joint ventures (4401) is
             # disclosed as a component already included in the 44 total.
-            if parent == 'is.44' and 'is.44.01' in children:
+            if parent == 'is.InvestmentIncome' and 'is.InvestmentIncome.01' in children:
                 print_skipped_subtotal(result["pdf_hash"], parent,
                                        "associate and joint-venture income is already included")
                 continue
@@ -508,9 +508,9 @@ def accounting_equations(state, result):
             # component rows are blank or zero. In that layout, zero
             # placeholders do not represent the reported subtotal, so leave
             # the affected OCI reconciliation unchecked.
-            if (parent in ('is.OCI', 'is.OCI.01',
-                           'is.OCI.01.01',
-                           'is.OCI.01.03')
+            if (parent in ('is.OCI', 'is.OCI.ParentOwners',
+                           'is.OCI.ParentOwners.01',
+                           'is.OCI.ParentOwners.03')
                     and all((values.get(item_id) or Decimal(0)) == 0 for item_id in children)):
                 print_skipped_subtotal(result["pdf_hash"], parent,
                                        "all component rows are blank or zero placeholders")
@@ -554,15 +554,15 @@ def accounting_equations(state, result):
         result["issues"].append("Missing revenue: expected 营业总收入 or 营业收入")
     if not costs:
         result["issues"].append("Missing operating cost or expense items")
-    adjustment_ids = ('is.43', 'is.44', 'is.45', 'is.46', 'is.47', 'is.48', 'is.49', 'is.50')
+    adjustment_ids = ('is.OtherIncome', 'is.InvestmentIncome', 'is.ExchangeGains', 'is.NetExposureHedgingGains', 'is.FairValueChangeGains', 'is.CreditImpairmentLosses', 'is.AssetImpairmentLosses', 'is.AssetDisposalGains')
     if credit_impairment_is_cost_child:
-        adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != 'is.48')
-    elif ('is.48' in state.labels and 'is.51' in state.labels
-          and list(state.labels).index('is.48') > list(state.labels).index('is.51')):
+        adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != 'is.CreditImpairmentLosses')
+    elif ('is.CreditImpairmentLosses' in state.labels and 'is.51' in state.labels
+          and list(state.labels).index('is.CreditImpairmentLosses') > list(state.labels).index('is.51')):
         # A post-subtotal disclosure is not an input to the operating-profit
         # subtotal when its placement makes the top-level interpretation clear.
-        adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != 'is.48')
-    adjustments = [(item_id, state.signs.get(item_id, -1 if item_id in ('is.48', 'is.49') else 1))
+        adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != 'is.CreditImpairmentLosses')
+    adjustments = [(item_id, state.signs.get(item_id, -1 if item_id in ('is.CreditImpairmentLosses', 'is.AssetImpairmentLosses') else 1))
                    for item_id in adjustment_ids]
     if finance_net_income:
         # The source's negative amount denotes income, so invert its sign in
@@ -600,8 +600,8 @@ def accounting_equations(state, result):
             [('is.NetProfit.02.01', 1), ('is.NetProfit.02.03', 1)])
     add("comprehensive_income", 'is.TCI',
         [('is.NetProfit', 1), ('is.OCI', 1)], ['is.NetProfit'])
-    for total, profit, other_income in (('is.TCI.01', 'is.NetProfit.02.01', 'is.OCI.01'),
-                                        ('is.TCI.03', 'is.NetProfit.02.03', 'is.OCI.03')):
+    for total, profit, other_income in (('is.TCI.01', 'is.NetProfit.02.01', 'is.OCI.ParentOwners'),
+                                        ('is.TCI.03', 'is.NetProfit.02.03', 'is.OCI.MinorityInterests')):
         if profit in values:
             add("comprehensive_income_by_ownership", total, [(profit, 1), (other_income, 1)], [profit])
     exceptions = SOURCE_EQUATION_EXCEPTIONS.get(result["pdf_hash"], set())

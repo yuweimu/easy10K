@@ -13,7 +13,8 @@ from statement_validation import evaluate_equation
 from item_id_utils import is_item_descendant, item_id_parent
 
 
-REQUIRED_IDS = ('cf.operating', 'cf.investing', 'cf.85', 'cf.86', 'cf.87')
+REQUIRED_IDS = ('cf.operating', 'cf.investing', 'cf.CashEquivalentsNetIncrease',
+                'cf.BeginingCashEquivalents', 'cf.EndingCashEquivalents')
 
 # Some 600398 reports print minority-interest disclosures larger than their
 # parent rows. Keep this as a report-specific source exception; the safeguard
@@ -45,7 +46,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # increase subtotals that differ by 90 million. Preserve source amounts.
     "de6d39993d3e3388fd33262b456eeabc": {
         ("children_sum", 'cf.operating.Outflow'), ("children_sum", 'cf.financing.Outflow.03'),
-        ("net_cash_flow", 'cf.financing'), ("net_increase_in_cash", 'cf.85'),
+        ("net_cash_flow", 'cf.financing'), ("net_increase_in_cash", 'cf.CashEquivalentsNetIncrease'),
     },
     # CITIC Securities 2022 H1 prints financing cash inflow of 77,103,924,559.94,
     # while its disclosed detail rows sum to 77,103,924,759.94. Preserve the
@@ -146,22 +147,24 @@ def accounting_equations(state, result):
                 (inflow, outflow),
                 coefficient_options=((outflow, (-1, 1)),),
             ))
-    if 'cf.85' in values:
-        cash_flow_terms = tuple((item_id, 1) for item_id in (*('cf.operating', 'cf.investing', 'cf.financing'), 'cf.84'))
+    if 'cf.CashEquivalentsNetIncrease' in values:
+        cash_flow_terms = tuple((item_id, 1) for item_id in (
+            'cf.operating', 'cf.investing', 'cf.financing', 'cf.ExchangeRateOnCashEquivalents',
+        ))
         # Financing cash flow may be omitted when it is zero. Keep it in the
         # equation so a reported value is counted, while treating absence as 0.
         required_cash_flow_terms = tuple(
             item_id for item_id in ('cf.operating', 'cf.investing', 'cf.financing')
             if item_id != 'cf.financing'
         )
-        equations.append(Equation("net_increase_in_cash", 'cf.85',
+        equations.append(Equation("net_increase_in_cash", 'cf.CashEquivalentsNetIncrease',
                                   cash_flow_terms, required_cash_flow_terms))
-    if 'cf.87' in values:
-        equations.append(Equation("closing_cash", 'cf.87',
-                                  (('cf.86', 1), ('cf.85', 1),
-                                   ('cf.87.01', 1)),
-                                  ('cf.86', 'cf.85')))
-    for item_id in ('cf.86', 'cf.87'):
+    if 'cf.EndingCashEquivalents' in values:
+        equations.append(Equation("closing_cash", 'cf.EndingCashEquivalents',
+                                  (('cf.BeginingCashEquivalents', 1), ('cf.CashEquivalentsNetIncrease', 1),
+                                   ('cf.EndingCashEquivalents.01', 1)),
+                                  ('cf.BeginingCashEquivalents', 'cf.CashEquivalentsNetIncrease')))
+    for item_id in ('cf.BeginingCashEquivalents', 'cf.EndingCashEquivalents'):
         if values.get(item_id) is not None and values[item_id] < 0:
             result["issues"].append(f"Item {item_id}: cash and cash equivalents balance cannot be negative")
     for child, parent in (('cf.financing.Inflow.01.01', 'cf.financing.Inflow.01'),
@@ -199,7 +202,7 @@ def accounting_equations(state, result):
 def check_report(row, chart, *, absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE,
                  relative_tolerance=DEFAULT_RELATIVE_TOLERANCE, emit_equations=False):
     required_ids = REQUIRED_IDS
-    required_amount_ids = ('cf.86', 'cf.87')
+    required_amount_ids = ('cf.BeginingCashEquivalents', 'cf.EndingCashEquivalents')
     if row["pdf_hash"] in {"a9c5681027c8013b66700cc552647ee4",
                             "d327f2a3123012ff905c38a9858e8b46",
                             "e260c26fb81ef16d4d4de29886bfdf09",
@@ -212,7 +215,7 @@ def check_report(row, chart, *, absolute_tolerance=DEFAULT_ABSOLUTE_TOLERANCE,
         # The source statement ends at net cash change and omits opening/closing
         # cash balances; keep those absent rows out of its required set.
         required_ids = tuple(item_id for item_id in REQUIRED_IDS
-                             if item_id not in ('cf.86', 'cf.87'))
+                             if item_id not in ('cf.BeginingCashEquivalents', 'cf.EndingCashEquivalents'))
         required_amount_ids = ()
     result = check_statement(row, chart, "cash_flow_statement", required_ids, accounting_equations,
                              absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,

@@ -115,7 +115,6 @@ def select_amount_column(cells: list[str], amount_column: int) -> int:
             row_amount_column = 1
     return row_amount_column
 
-
 def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     """Normalize a source row label so every statement matches chart items.
 
@@ -123,24 +122,11 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     implementation. The shared core removes the bracketed footnote marker,
     normalizes the parentheses, and drops the ``☆``/``★`` and numbered-list
     prefixes.
-
-    ``balance_sheet=True`` stops there, because that digester needs the
-    disclosure prefixes the balance-sheet chart treats as significant: the
-    chart lists ``其中：应收票据`` and ``应收票据`` as separate rows,
-    ``其中：`` disclosure rows are skipped by their exact label, and a trailing
-    colon marks a section heading. Income and cash-flow statements instead
-    need the harmonization below so captions such as ``其中：营业收入`` or
-    ``取得子公司…所支付的现金`` reach their chart items.
     """
     label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text))
     label = re.sub(r"^[☆★]+", "", label)
     label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|\([一二三四五六七八九十\d]+\))+", "", label)
-    if balance_sheet:
-        # Preserve disclosure prefixes and the trailing colon marking a section heading.
-        return label
-    # OCR often confuses the uncommon character 臵 with 置 in 处置; balance
-    # sheets never report 处置, so this repair belongs to the statement rules.
-    label = label.replace("处臵", "处置")
+
     # Some PDF table extractors retain the punctuation from a numbered row
     # while dropping its numeral (for example ``.持续经营净利润``).
     label = re.sub(r"^[=.．、]+", "", label)
@@ -154,19 +140,28 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     label = label.removesuffix("(支出以负号列示)")
     label = re.sub(r"\((?:人民币)?元(?:/股)?\)", "", label)
     label = re.sub(r"(现金流[入出]小计).*$", r"\1", label)
-    label = (label.replace("其它", "其他").replace("国定资产", "固定资产")
-             .replace("设定收益计划", "设定受益计划")
-             .replace("其他综合亏损", "其他综合收益的税后净额")
-             .replace("其他综合(亏损)/收益", "其他综合收益"))
-    label = re.sub(r"归属于母公司股东的其他综合收益(?:的税后净额)?",
-                   "归属母公司所有者的其他综合收益的税后净额", label)
+    
+    label = replace_synonyms(label)
+
+    return label.rstrip(":")
+
+
+def replace_synonyms(label: str) -> str:
+    """Replace known label variants with their canonical wording."""
     synonyms = {
         "和": ["以及", "及", "或"],
         "其他": ["其它", "其他的", "其它的"],
         "支付的": ["所支付的", "而支付的"],
-        "收到的": ["所收到的", "而收回的", "而收到的"],
+        "收到的": ["所收到的", "而收回的", "而收到的", "取得的"],
         "现金": ["现金净额"],
         "现金流量": ["现金流量净额"],
+        "归属" : ["归属于"],
+        "净额" : ["净额合计", "净额小计", "净额总计"],
+        "本期" : ["本年"],
+        "期初" : ["年初"],
+        "期末" : ["年末"],
+        "母公司所有者" : ["母公司股东"],
+        "设定收益计划" : ["设定受益计划"],
         "活动产生的现金" : [
             "活动产生/(使用)的现金",
             "活动(使用)/产生的现金",
@@ -194,10 +189,9 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
             "财务净收益",
             "财务收入",
         ],
-        "汇率变动对现金及现金等价物的影响" :[
-            "汇率变动对现金及现金等价物的影响额",
+        "的影响" : [
+            "的影响额",
         ],
-
         "贷款和垫款": [
             "垫款和贷款",
             "垫款和垫款",
@@ -243,10 +237,43 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
         "子公司" : [
             "子公司和其他经营单位",
         ],
+
+        "投资收益" : [
+            "投资/收益",
+            "投资损失",
+        ],
+        "汇兑损益" : [
+            "汇兑收益"
+        ],
+
+        "其他综合收益" : ["本期其他综合收益"],
+        "其他综合收益的税后净额" : [
+            "其他综合收益总额",
+            "其他综合收益合计",
+            "其他综合收益小计",
+            "其他综合损失的税后净额",
+            "其他综合亏损的税后净额",
+        ],
+        "归属母公司所有者的其他综合收益的税后净额" : [
+            "归属上市公司股东的其他综合收益的税后净额",
+        ],
+        "基本每股收益" : [
+            "基本每股收益(元",
+            "基本每股收益注",
+            "基本每股收益-元/股",
+            "基本每股亏损",
+        ],
+        "稀释每股收益" : [
+            "稀释每股收益注",
+            "稀释每股收益-元/股",
+            "稀释每股亏损",
+        ],
+        "取得子公司" : ["购买子公司", "收购子公司"],
+        "收到的现金" : [
+            "收到的现金及现金等价物",
+        ],
     }
     for canonical, variants in synonyms.items():
         for variant in variants:
             label = label.replace(variant, canonical)
-
-    return label.rstrip(":")
-
+    return label

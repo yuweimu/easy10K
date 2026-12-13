@@ -43,7 +43,7 @@ class StatementItemResolverTests(unittest.TestCase):
     def test_cost_total_does_not_reclassify_standalone_losses(self):
         self.assertEqual(self.resolve_rows(self.chart, [
             "营业总成本", "营业成本", "减：信用减值损失",
-        ]), ['is.TotalCosts', 'is.TotalCosts.01', 'is.48'])
+        ]), ['is.TotalCosts', 'is.TotalCosts.01', 'is.CreditImpairmentLosses'])
 
     def test_distinct_sections_do_not_conflict(self):
         state = parse_statement("\n".join([
@@ -116,18 +116,18 @@ class StatementItemResolverTests(unittest.TestCase):
             "利息支出": ("利息净收入", 'is.TotalRevenue.03.03'),
             "手续费及佣金支出": ("手续费及佣金净收入", 'is.TotalRevenue.07.04'),
             "投资收益": ("银行投资收益", 'is.TotalRevenue.11'),
-            "投资损失": ("营业总收入", 'is.44'),
+            "投资损失": ("营业总收入", 'is.InvestmentIncome'),
             "对联营公司和合营公司的投资收益": ("银行投资收益", 'is.TotalRevenue.11.01'),
-            "公允价值变动损失": ("营业总收入", 'is.47'),
+            "公允价值变动损失": ("营业总收入", 'is.FairValueChangeGains'),
             "公允价值变动收益": ("银行投资收益", 'is.TotalRevenue.15'),
-            "汇兑收益": ("营业总收入", 'is.45'),
-            "资产处置损失": ("营业总收入", 'is.50'),
+            "汇兑收益": ("营业总收入", 'is.ExchangeGains'),
+            "资产处置损失": ("营业总收入", 'is.AssetDisposalGains'),
             "资产减值损失": ("营业总成本", 'is.TotalCosts.27'),
-            "信用减值损失": ("营业总收入", 'is.48'),
+            "信用减值损失": ("营业总收入", 'is.CreditImpairmentLosses'),
             "以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动损益": (
-                self.chart._items_by_id['is.OCI.01.01'].name, 'is.OCI.01.01.05'),
-            "影子会计调整": (self.chart._items_by_id['is.OCI.01.03'].name, 'is.OCI.01.03.25'),
-            "其他": (self.chart._items_by_id['is.OCI.01.01'].name, 'is.OCI.01.01.99'),
+                self.chart._items_by_id['is.OCI.ParentOwners.01'].name, 'is.OCI.ParentOwners.01.05'),
+            "影子会计调整": (self.chart._items_by_id['is.OCI.ParentOwners.03'].name, 'is.OCI.ParentOwners.03.25'),
+            "其他": (self.chart._items_by_id['is.OCI.ParentOwners.01'].name, 'is.OCI.ParentOwners.01.99'),
             "处置可供出售金融资产净减少额": (self.chart._items_by_id['cf.operating.Outflow'].name, 'cf.operating.Outflow.53'),
             "银行业务及证券业务拆借资金净减少额": (self.chart._items_by_id['cf.operating.Inflow'].name, 'cf.operating.Inflow.31'),
             "发行债券收到的现金": (self.chart._items_by_id['cf.financing.Inflow.01'].name, 'cf.financing.Inflow.01.03'),
@@ -201,11 +201,11 @@ class StatementItemResolverTests(unittest.TestCase):
 
     def test_general_and_banking_presentations_for_each_alternative(self):
         for label, banking, general in (
-                ("投资收益", 'is.TotalRevenue.11', 'is.44'), ("投资损失", 'is.TotalRevenue.11', 'is.44'),
-                ("对联营公司和合营公司的投资收益", 'is.TotalRevenue.11.01', 'is.44.01'),
-                ("公允价值变动收益", 'is.TotalRevenue.15', 'is.47'), ("公允价值变动损失", 'is.TotalRevenue.15', 'is.47'),
-                ("汇兑收益", 'is.TotalRevenue.17', 'is.45'), ("资产处置损失", 'is.TotalRevenue.21', 'is.50'),
-                ("信用减值损失", 'is.TotalCosts.29', 'is.48'), ("资产减值损失", 'is.TotalCosts.27', 'is.49'),
+                ("投资收益", 'is.TotalRevenue.11', 'is.InvestmentIncome'), ("投资损失", 'is.TotalRevenue.11', 'is.InvestmentIncome'),
+                ("对联营公司和合营公司的投资收益", 'is.TotalRevenue.11.01', 'is.InvestmentIncome.01'),
+                ("公允价值变动收益", 'is.TotalRevenue.15', 'is.FairValueChangeGains'), ("公允价值变动损失", 'is.TotalRevenue.15', 'is.FairValueChangeGains'),
+                ("汇兑收益", 'is.TotalRevenue.17', 'is.ExchangeGains'), ("资产处置损失", 'is.TotalRevenue.21', 'is.AssetDisposalGains'),
+                ("信用减值损失", 'is.TotalCosts.29', 'is.CreditImpairmentLosses'), ("资产减值损失", 'is.TotalCosts.27', 'is.AssetImpairmentLosses'),
                 ("手续费及佣金支出", 'is.TotalRevenue.07.04', 'is.TotalCosts.05'), ("利息支出", 'is.TotalRevenue.03.03', 'is.TotalCosts.03')):
             for heading, expected in (("银行其他收益", banking), ("营业总收入", general)):
                 with self.subTest(label=label, heading=heading):
@@ -213,8 +213,8 @@ class StatementItemResolverTests(unittest.TestCase):
 
     def test_both_oci_subsections_and_shadow_accounting(self):
         for parent, shadow, other, fair in (
-                ('is.OCI.01.01', 'is.OCI.01.01.11', 'is.OCI.01.01.99', 'is.OCI.01.01.05'),
-                ('is.OCI.01.03', 'is.OCI.01.03.25', 'is.OCI.01.03.99', 'is.OCI.01.03.23')):
+                ('is.OCI.ParentOwners.01', 'is.OCI.ParentOwners.01.11', 'is.OCI.ParentOwners.01.99', 'is.OCI.ParentOwners.01.05'),
+                ('is.OCI.ParentOwners.03', 'is.OCI.ParentOwners.03.25', 'is.OCI.ParentOwners.03.99', 'is.OCI.ParentOwners.03.23')):
             with self.subTest(parent=parent):
                 ids = self.resolve_rows(self.chart, [self.chart._items_by_id[parent].name,
                     "影子会计调整", "其他",
@@ -256,7 +256,7 @@ class StatementItemResolverTests(unittest.TestCase):
     def test_explicit_business_headings_switch_presentation(self):
         self.assertEqual(self.resolve_rows(self.chart, [
             "银行业务", "投资收益", "非银行业务", "投资收益",
-        ]), [None, 'is.TotalRevenue.11', None, 'is.44'])
+        ]), [None, 'is.TotalRevenue.11', None, 'is.InvestmentIncome'])
 
     def test_chart_file_order_does_not_choose_ambiguous_ids(self):
         root = Path(__file__).resolve().parents[1]
@@ -271,7 +271,7 @@ class StatementItemResolverTests(unittest.TestCase):
             self.assertEqual(self.resolve_rows(chart, [
                 "投资收益", "银行业务", "投资收益", "非银行业务", "投资收益",
                 "财务费用", "利息收入",
-            ]), [None, None, 'is.TotalRevenue.11', None, 'is.44', 'is.TotalCosts.25', 'is.TotalCosts.25.03'])
+            ]), [None, None, 'is.TotalRevenue.11', None, 'is.InvestmentIncome', 'is.TotalCosts.25', 'is.TotalCosts.25.03'])
 
 
 if __name__ == "__main__":

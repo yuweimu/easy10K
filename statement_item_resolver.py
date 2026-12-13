@@ -45,7 +45,7 @@ class StatementItemResolver:
 
     @property
     def oci_group(self):
-        for parent in ("is.OCI.01.01", "is.OCI.01.03"):
+        for parent in ("is.OCI.ParentOwners.01", "is.OCI.ParentOwners.03"):
             if self._within(parent):
                 return parent
         return None

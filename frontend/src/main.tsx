@@ -94,7 +94,7 @@ type Language = "en" | "zh";
 // Legacy income statements classify asset impairment loss under operating
 // costs as item 4227. Keep that storage identity for digestion, but render it
 // under the established item 49 in the dashboard.
-const DISPLAY_ITEM_ID_ALIASES: Record<string, string> = { "is.TotalCosts.27": "is.49" };
+const DISPLAY_ITEM_ID_ALIASES: Record<string, string> = { "is.TotalCosts.27": "is.AssetImpairmentLosses" };
 const HIDDEN_DISPLAY_ITEM_IDS = new Set(["is.52.01", "is.53.01", "bs.Asset.Current.08", "bs.Asset.Current.10", "bs.Liability.Current.08"]);
 
 function parentItemId(itemId: string): string | null {

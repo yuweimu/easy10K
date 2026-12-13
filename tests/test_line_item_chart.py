@@ -23,7 +23,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
                 "is.TotalRevenue|营业收入",
                 "is.TotalRevenue.01|其中：营业收入",
                 "cf.operating|经营活动产生的现金流量净额",
-                "cf.87|期末现金及现金等价物余额",
+                "cf.EndingCashEquivalents|期末现金及现金等价物余额",
             )),
             encoding="utf-8",
         )

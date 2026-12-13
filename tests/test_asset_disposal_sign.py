@@ -16,12 +16,12 @@ class AssetDisposalSignTests(unittest.TestCase):
             with self.subTest(disposal=disposal, profit=profit):
                 amounts = {key: Decimal(value) for key, value in {
                     "is.TotalRevenue": "197795614", "is.TotalCosts": "-176388077",
-                    "is.43": "772764", "is.44": "410154", "is.47": "-103703",
-                    "is.48": "-221424", "is.49": "-189060",
-                    "is.50": disposal, "is.51": profit,
+                    "is.OtherIncome": "772764", "is.InvestmentIncome": "410154", "is.FairValueChangeGains": "-103703",
+                    "is.CreditImpairmentLosses": "-221424", "is.AssetImpairmentLosses": "-189060",
+                    "is.AssetDisposalGains": disposal, "is.51": profit,
                 }.items()}
                 state = ParsedStatement(amounts=amounts, signs={
-                    "is.48": 1, "is.49": 1, "is.50": -1,
+                    "is.CreditImpairmentLosses": 1, "is.AssetImpairmentLosses": 1, "is.AssetDisposalGains": -1,
                 })
                 result = {"pdf_hash": "report", "issues": [], "checks": [],
                           "tolerance": {"absolute_statement_units": "0.00001",
@@ -29,10 +29,10 @@ class AssetDisposalSignTests(unittest.TestCase):
                 equation = next(eq for eq in accounting_equations(state, result)
                                 if eq.name == "operating_profit")
                 check = evaluate_equation(equation, state, Decimal("0.00001"), Decimal("0.00001"))
-                self.assertEqual(check["coefficients"]["is.50"], expected_sign)
+                self.assertEqual(check["coefficients"]["is.AssetDisposalGains"], expected_sign)
                 self.assertTrue(check["passed"])
                 self.assertEqual(check["difference"], "0")
-                self.assertEqual(state.amounts["is.50"], Decimal(disposal))
+                self.assertEqual(state.amounts["is.AssetDisposalGains"], Decimal(disposal))
 
 
 if __name__ == "__main__":

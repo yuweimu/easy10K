@@ -4,14 +4,28 @@ import re
 
 
 _ID_SEGMENT = r"(?:\d{2}|[A-Za-z][A-Za-z0-9]*)"
+_INCOME_ADJUSTMENT_ORDER = {
+    "OtherIncome": 3,
+    "InvestmentIncome": 4,
+    "ExchangeGains": 5,
+    "NetExposureHedgingGains": 6,
+    "FairValueChangeGains": 7,
+    "CreditImpairmentLosses": 8,
+    "AssetImpairmentLosses": 9,
+    "AssetDisposalGains": 10,
+}
+_INCOME_ADJUSTMENT_ROOTS = "|".join(_INCOME_ADJUSTMENT_ORDER)
+_CASH_FLOW_TOTAL_ROOTS = (
+    "ExchangeRateOnCashEquivalents", "CashEquivalentsNetIncrease",
+    "BeginingCashEquivalents", "EndingCashEquivalents",
+)
 _ITEM_BODY_RE = re.compile(
     r"(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|NetProfit|OCI|TCI|EPS|"
-    r"operating|investing|financing)(?:\." + _ID_SEGMENT + r")*"
+    rf"operating|investing|financing|{_INCOME_ADJUSTMENT_ROOTS}|"
+    + "|".join(_CASH_FLOW_TOTAL_ROOTS) + r")(?:\." + _ID_SEGMENT + r")*"
 )
 _PREFIXED_ID_RE = re.compile(
-    r"(?:bs|is|cf)\.(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|"
-    r"NetProfit|OCI|TCI|EPS|operating|investing|financing|\d{2})"
-    r"(?:\." + _ID_SEGMENT + r")*"
+    rf"(?:bs|is|cf)\.(?:{_ITEM_BODY_RE.pattern}|\d{{2}}(?:\.{_ID_SEGMENT})*)"
 )
 
 
@@ -19,9 +33,9 @@ def _statement_prefix(item_id: str) -> str:
     root = item_id.split(".", 1)[0]
     if root in {"Asset", "Liability", "Equity"}:
         return "bs"
-    if root in {"operating", "investing", "financing"}:
+    if root in {"operating", "investing", "financing"} or root in _CASH_FLOW_TOTAL_ROOTS:
         return "cf"
-    if root in {"TotalRevenue", "TotalCosts", "NetProfit", "OCI", "TCI", "EPS"}:
+    if root in {"TotalRevenue", "TotalCosts", "NetProfit", "OCI", "TCI", "EPS"} or root in _INCOME_ADJUSTMENT_ORDER:
         return "is"
     if root.isdigit() and ("43" <= root <= "55" or root == "60"):
         return "is"
@@ -72,6 +86,7 @@ def item_id_sort_key(item_id: str) -> tuple[object, ...]:
         "Asset": 1, "Liability": 2, "Equity": 3, "TotalRevenue": 1,
         "TotalCosts": 2, "NetProfit": 16, "OCI": 17, "TCI": 18, "EPS": 19,
         "operating": 1, "investing": 2, "financing": 3,
+        **_INCOME_ADJUSTMENT_ORDER,
     }
     prefix = segments[0]
     root = segments[1] if prefix in prefix_order else prefix
@@ -84,6 +99,10 @@ def item_id_sort_key(item_id: str) -> tuple[object, ...]:
         root_number = 20
     else:
         root_number = int(root) if root.isdigit() else 999
+    if prefix == "is" and root == "OCI" and hierarchy:
+        # Keep parent-owner OCI before minority-interest OCI.
+        oci_branch_order = {"ParentOwners": "01", "MinorityInterests": "03"}
+        hierarchy = [oci_branch_order.get(hierarchy[0], hierarchy[0]), *hierarchy[1:]]
     hierarchy_key = tuple(
         (0, int(segment)) if segment.isascii() and segment.isdigit()
         else (1, segment)

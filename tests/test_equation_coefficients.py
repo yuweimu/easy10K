@@ -15,35 +15,35 @@ class CoefficientResolutionTests(unittest.TestCase):
                                  Decimal("0"), Decimal("0"))
 
     def test_joint_changes_reconcile_without_changing_fixed_terms_or_amounts(self):
-        equation = Equation("subtotal", "is.51", (("is.43", 1), ("is.49", -1), ("is.50", -1)),
-                            coefficient_options=(("is.49", (-1, 1)), ("is.50", (-1, 1))))
-        values = {"is.51": Decimal(115), "is.43": Decimal(100),
-                  "is.49": Decimal(10), "is.50": Decimal(5)}
+        equation = Equation("subtotal", "is.51", (("is.OtherIncome", 1), ("is.AssetImpairmentLosses", -1), ("is.AssetDisposalGains", -1)),
+                            coefficient_options=(("is.AssetImpairmentLosses", (-1, 1)), ("is.AssetDisposalGains", (-1, 1))))
+        values = {"is.51": Decimal(115), "is.OtherIncome": Decimal(100),
+                  "is.AssetImpairmentLosses": Decimal(10), "is.AssetDisposalGains": Decimal(5)}
         original = values.copy()
         check = self.check(equation, values)
         self.assertTrue(check["passed"])
-        self.assertEqual(check["coefficients"], {"is.43": 1, "is.49": 1, "is.50": 1})
+        self.assertEqual(check["coefficients"], {"is.OtherIncome": 1, "is.AssetImpairmentLosses": 1, "is.AssetDisposalGains": 1})
         self.assertEqual(values, original)
         self.assertEqual(check["coefficient_resolution"]["combinations_checked"], 4)
         self.assertTrue(_evaluate(equation, values, Decimal(0), Decimal(0)).passed)
 
     def test_closest_combination_still_fails_and_missing_required_terms_still_fail(self):
-        equation = Equation("subtotal", "is.51", (("is.50", -1),), ("is.50",),
-                            coefficient_options=(("is.50", (-1, 1)),))
-        check = self.check(equation, {"is.51": Decimal(12), "is.50": Decimal(5)})
+        equation = Equation("subtotal", "is.51", (("is.AssetDisposalGains", -1),), ("is.AssetDisposalGains",),
+                            coefficient_options=(("is.AssetDisposalGains", (-1, 1)),))
+        check = self.check(equation, {"is.51": Decimal(12), "is.AssetDisposalGains": Decimal(5)})
         self.assertFalse(check["passed"])
         self.assertEqual(check["difference"], "7")
         self.assertEqual(check["coefficient_resolution"]["passing_combinations"], 0)
         missing = self.check(equation, {"is.51": Decimal(0)})
         self.assertFalse(missing["passed"])
-        self.assertEqual(missing["missing_item_ids"], ["is.50"])
+        self.assertEqual(missing["missing_item_ids"], ["is.AssetDisposalGains"])
 
     def test_multiple_reconciling_signs_preserve_preferences_and_report_ambiguity(self):
-        equation = Equation("subtotal", "is.51", (("is.49", 1), ("is.50", -1)),
-                            coefficient_options=(("is.49", (1, -1)), ("is.50", (-1, 1))))
-        check = self.check(equation, {"is.51": Decimal(0), "is.49": Decimal(5), "is.50": Decimal(5)})
+        equation = Equation("subtotal", "is.51", (("is.AssetImpairmentLosses", 1), ("is.AssetDisposalGains", -1)),
+                            coefficient_options=(("is.AssetImpairmentLosses", (1, -1)), ("is.AssetDisposalGains", (-1, 1))))
+        check = self.check(equation, {"is.51": Decimal(0), "is.AssetImpairmentLosses": Decimal(5), "is.AssetDisposalGains": Decimal(5)})
         self.assertTrue(check["passed"])
-        self.assertEqual(check["coefficients"], {"is.49": 1, "is.50": -1})
+        self.assertEqual(check["coefficients"], {"is.AssetImpairmentLosses": 1, "is.AssetDisposalGains": -1})
         self.assertEqual(check["coefficient_resolution"]["passing_combinations"], 2)
         self.assertTrue(check["coefficient_resolution"]["ambiguous"])
 
@@ -58,10 +58,10 @@ class CoefficientResolutionTests(unittest.TestCase):
         self.assertEqual(check["coefficient_resolution"]["combinations_checked"], 2)
 
     def test_zero_terms_do_not_expand_the_search(self):
-        equation = Equation("subtotal", "is.51", (("is.50", -1),),
-                            coefficient_options=(("is.50", (-1, 1)),))
-        check = self.check(equation, {"is.51": Decimal(0), "is.50": Decimal(0)})
-        self.assertEqual(check["coefficients"]["is.50"], -1)
+        equation = Equation("subtotal", "is.51", (("is.AssetDisposalGains", -1),),
+                            coefficient_options=(("is.AssetDisposalGains", (-1, 1)),))
+        check = self.check(equation, {"is.51": Decimal(0), "is.AssetDisposalGains": Decimal(0)})
+        self.assertEqual(check["coefficients"]["is.AssetDisposalGains"], -1)
         self.assertEqual(check["coefficient_resolution"]["combinations_checked"], 1)
 
     def test_balance_sheet_treasury_stock_supports_both_presentations(self):
@@ -87,14 +87,14 @@ class CoefficientResolutionTests(unittest.TestCase):
 
     def test_income_resolves_simultaneous_impairment_and_disposal_changes(self):
         state = ParsedStatement(amounts={"is.TotalRevenue": Decimal(100), "is.TotalCosts": Decimal(50),
-                                         "is.49": Decimal(7), "is.50": Decimal(3), "is.51": Decimal(60)},
-                                signs={"is.49": -1, "is.50": -1})
+                                         "is.AssetImpairmentLosses": Decimal(7), "is.AssetDisposalGains": Decimal(3), "is.51": Decimal(60)},
+                                signs={"is.AssetImpairmentLosses": -1, "is.AssetDisposalGains": -1})
         result = {"pdf_hash": "test", "issues": [], "checks": []}
         equation = next(eq for eq in income_equations(state, result) if eq.name == "operating_profit")
         check = self.check(equation, state.amounts)
         self.assertTrue(check["passed"])
-        self.assertEqual(check["coefficients"]["is.49"], 1)
-        self.assertEqual(check["coefficients"]["is.50"], 1)
+        self.assertEqual(check["coefficients"]["is.AssetImpairmentLosses"], 1)
+        self.assertEqual(check["coefficients"]["is.AssetDisposalGains"], 1)
 
 
 if __name__ == "__main__":

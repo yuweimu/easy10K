@@ -13,7 +13,7 @@ def _resolve_duplicate_item(
     if item_id not in state.amounts or state.amounts[item_id] is None:
         return False
     if (pdf_hash == "0d01e862ae857acbc9cbb38217e9f07e"
-            and item_id == 'is.OCI.01.03.99'
+            and item_id == 'is.OCI.ParentOwners.03.99'
             and label in {"影子会计调整(将重分类进损益)", "其他"}
             and all(previous in {"影子会计调整(将重分类进损益)", "其他"}
                     for previous in state.labels.get(item_id, "").split("、"))):
@@ -108,11 +108,11 @@ def _resolve_duplicate_item(
             state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
             cash_receipt_labels[item_id].add(label)
             return True
-        if item_id == 'is.OCI.01.01.05' and amount == 0:
+        if item_id == 'is.OCI.ParentOwners.01.05' and amount == 0:
             # This OCI component can appear twice in a report, with
             # one row serving as a zero placeholder. Keep its value.
             return True
-        if item_id == 'is.OCI.01.01.05' and state.amounts[item_id] == 0:
+        if item_id == 'is.OCI.ParentOwners.01.05' and state.amounts[item_id] == 0:
             state.amounts[item_id], state.labels[item_id] = amount, label
             state.original_names[item_id] = raw
             return True
@@ -256,10 +256,10 @@ class StatementAccumulator:
         self.state.original_names[item_id] = raw
         if item_id in self.cash_receipt_labels:
             self.cash_receipt_labels[item_id] = {label}
-        if item_id in ('is.43', 'is.44', 'is.45', 'is.46', 'is.47', 'is.48', 'is.49', 'is.50'):
-            self.state.signs[item_id] = (-1 if item_id == 'is.48'
+        if item_id in ('is.OtherIncome', 'is.InvestmentIncome', 'is.ExchangeGains', 'is.NetExposureHedgingGains', 'is.FairValueChangeGains', 'is.CreditImpairmentLosses', 'is.AssetImpairmentLosses', 'is.AssetDisposalGains'):
+            self.state.signs[item_id] = (-1 if item_id == 'is.CreditImpairmentLosses'
                                     and raw.startswith(("减：", "减:")) else
-                                    1 if item_id == 'is.48' else
+                                    1 if item_id == 'is.CreditImpairmentLosses' else
                                     1 if raw.startswith(("加：", "加:")) else
                                     -1 if raw.startswith(("减：", "减:")) else
                                     (1 if amount is not None and amount < 0 else -1)
@@ -275,7 +275,7 @@ class StatementAccumulator:
             # A mixed gain/loss caption reports the direction in the amount
             # itself (positive for gain, negative for loss), unlike a pure
             # "损失" caption whose sign is presentation-dependent.
-            if item_id == 'is.47' and label == "公允价值变动收益/损失":
+            if item_id == 'is.FairValueChangeGains' and label == "公允价值变动收益/损失":
                 self.state.signs[item_id] = 1
         return True
 

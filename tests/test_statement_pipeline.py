@@ -118,10 +118,10 @@ class SharedStatementPipelineTests(unittest.TestCase):
 
     def test_parent_totals_default_policy_records_signed_equation_failures(self):
         state = ParsedStatement(amounts={
-            'cf.87': Decimal("103"), 'cf.86': Decimal("100"), 'cf.85': Decimal("2"),
+            'cf.EndingCashEquivalents': Decimal("103"), 'cf.BeginingCashEquivalents': Decimal("100"), 'cf.CashEquivalentsNetIncrease': Decimal("2"),
         })
         result = {"issues": [], "checks": []}
-        equation = Equation("closing_cash", 'cf.87', (('cf.86', 1), ('cf.85', 1)), ('cf.86', 'cf.85'))
+        equation = Equation("closing_cash", 'cf.EndingCashEquivalents', (('cf.BeginingCashEquivalents', 1), ('cf.CashEquivalentsNetIncrease', 1)), ('cf.BeginingCashEquivalents', 'cf.CashEquivalentsNetIncrease'))
         with redirect_stdout(io.StringIO()):
             check_parent_totals(
                 result, {"pdf_hash": "test"}, self.chart, state, [equation],

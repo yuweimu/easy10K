@@ -253,13 +253,13 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
                     latest_items[(date, display_id)] = {**legacy_item, "item_id": display_id}
     if statement == "income_statement":
         # Older extracted reports may use is.TotalCosts.27 for the standalone asset
-        # impairment line now represented by is.49. Normalize only when the
+        # impairment line now represented by is.AssetImpairmentLosses. Normalize only when the
         # same reporting period does not already contain item 49.
         for date in dates:
             legacy_item = latest_items.pop((date, 'is.TotalCosts.27'), None)
-            if legacy_item is not None and (date, 'is.49') not in latest_items:
-                legacy_item = {**legacy_item, "item_id": 'is.49'}
-                latest_items[(date, 'is.49')] = legacy_item
+            if legacy_item is not None and (date, 'is.AssetImpairmentLosses') not in latest_items:
+                legacy_item = {**legacy_item, "item_id": 'is.AssetImpairmentLosses'}
+                latest_items[(date, 'is.AssetImpairmentLosses')] = legacy_item
             elif legacy_item is not None:
                 latest_items[(date, 'is.TotalCosts.27')] = legacy_item
         # Keep the classification headings and earnings-per-share group
@@ -414,10 +414,10 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         'cf.operating': "一、经营活动产生的现金流量",
         'cf.investing': "二、投资活动产生的现金流量",
         'cf.financing': "三、筹资活动产生的现金流量",
-        'cf.84': "四、汇率变动对现金及现金等价物的影响",
-        'cf.85': "五、现金及现金等价物净增加额",
-        'cf.86': "\u00a0\u00a0加：期初现金及现金等价物余额",
-        'cf.87': "六、期末现金及现金等价物余额",
+        'cf.ExchangeRateOnCashEquivalents': "四、汇率变动对现金及现金等价物的影响",
+        'cf.CashEquivalentsNetIncrease': "五、现金及现金等价物净增加额",
+        'cf.BeginingCashEquivalents': "\u00a0\u00a0加：期初现金及现金等价物余额",
+        'cf.EndingCashEquivalents': "六、期末现金及现金等价物余额",
     }
     income_statement_label_overrides = {
         'is.TotalRevenue': "一、营业总收入",
@@ -433,8 +433,8 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         'is.OCI': "六、其他综合收益的税后净额",
         'is.TCI': "七、综合收益总额",
         'is.EPS': "八、每股收益",
-        'is.EPS.01': "(一)基本每股收益(元/股)",
-	    'is.EPS.03': "(二)稀释每股收益(元/股)",
+        'is.EPS.Basic': "(一)基本每股收益(元/股)",
+	    'is.EPS.Diluted': "(二)稀释每股收益(元/股)",
     }
     rows = []
     for item_id in ordered_item_ids:
@@ -469,7 +469,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             else ""
         )
         item_language = "zh-CN"
-        per_share = statement == "income_statement" and item_id in {'is.EPS.01', 'is.EPS.03'}
+        per_share = statement == "income_statement" and item_id in {'is.EPS.Basic', 'is.EPS.Diluted'}
         is_income_statement_blank_item = statement == "income_statement" and item_id in {'is.NetProfit.01', 'is.NetProfit.02', 'is.EPS'}
         is_income_classification_heading = statement == "income_statement" and item_id in {'is.NetProfit.01', 'is.NetProfit.02'}
         gross_margin_values: dict[str, str] = {}
@@ -537,7 +537,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         is_other_profit_loss_detail = item_id in other_profit_loss_detail_ids
         initially_collapsed = (
             (statement == "cash_flow_statement" and item_id in {'cf.investing', 'cf.financing'})
-            or (statement == "income_statement" and item_id in {'is.44', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'})
+            or (statement == "income_statement" and item_id in {'is.InvestmentIncome', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'})
             or (statement == "balance_sheet" and item_id in {'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability', 'bs.Equity'})
         )
         toggle = (
@@ -1363,7 +1363,7 @@ def get_public_statement_page(
       hierarchyToggleAll.setAttribute('aria-expanded', String(allExpanded));
     }}
   }}
-  const collapsedItems = new Set({json.dumps(['cf.investing', 'cf.financing'] if statement == "cash_flow_statement" else ['is.44', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'] if statement == "income_statement" else ['bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
+  const collapsedItems = new Set({json.dumps(['cf.investing', 'cf.financing'] if statement == "cash_flow_statement" else ['is.InvestmentIncome', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'] if statement == "income_statement" else ['bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
   let otherProfitLossExpanded = false;
   const otherProfitLossToggle = document.querySelector('[data-other-profit-loss-toggle]');
   hierarchyToggleAll?.addEventListener('click', () => {{
