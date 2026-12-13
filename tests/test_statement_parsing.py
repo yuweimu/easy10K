@@ -4,6 +4,31 @@ from statement_parsing import normalize_statement_label
 
 
 class NormalizeStatementLabelTests(unittest.TestCase):
+    def test_remove_parenthesized_substrings_containing_decrease(self):
+        for source, expected in (
+            ("净(减少)/增加", "净/增加"),
+            ("净（本期减少额）/增加", "净/增加"),
+            ("现金(增加或减少)净额(减少以负号列示)", "现金"),
+            ("现金(注释)(本期减少)(其他)", "现金(注释)(其他)"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(normalize_statement_label(source), expected)
+
+    def test_unmapped_rows_include_original_and_normalized_labels(self):
+        from line_item_chart import LineItemChart
+        from statement_digestion import parse_statement
+        for statement in ("balance_sheet", "income_statement", "cash_flow_statement"):
+            with self.subTest(statement=statement):
+                original = "五、本期现金及现金等价物净(减少)/增加"
+                state = parse_statement(
+                    "| 项目 | 本期 | 上期 |\n| " + original + " | 123 | |",
+                    LineItemChart(), statement,
+                )
+                self.assertEqual(state.unmapped_rows, [{
+                    "line": 2, "original_label": original,
+                    "label": normalize_statement_label(original, balance_sheet=statement == "balance_sheet"),
+                }])
+
     def test_basic(self):
         cases = (
             ("筹资活动产生的现金流量净额", "筹资活动产生的现金流量"),

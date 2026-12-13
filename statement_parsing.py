@@ -145,7 +145,7 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     # while dropping its numeral (for example ``.持续经营净利润``).
     label = re.sub(r"^[=.．、]+", "", label)
     label = re.sub(r"^(?:其中|加|减):", "", label)
-    label = label.replace("(减少)", "")
+    label = re.sub(r"\([^()]*减少[^()]*\)", "", label)
     label = re.sub(r"\([^)]*(?:亏损|损失)[^)]*\)?$", "", label)
     label = re.sub(r"/?\([亏损]$", "", label)
     label = label.rstrip("/")
@@ -175,6 +175,11 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
             "活动产生/使用的现金",
             "活动产生(使用)的现金",
             "活动所用的现金",
+            "活动使用的现金",
+        ],
+
+        "买入返售金融资产净减少额" : [
+            "买入返售金融资产款净减少额",
         ],
         "购买子公司": ["取得子公司", "收购子公司"],
         "与投资活动有关的": ["与投资有关的"],
@@ -214,6 +219,17 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
             "年初现金和现金等价物余额",
 
         ],
+        "现金和现金等价物净" : [ # remove 本期/本年
+            "本期现金和现金等价物净",
+            "本年现金及现金等价物净"
+        ], 
+        "现金和现金等价物净增加额" : [
+            "现金和现金等价物净/增加额", # (减少) has been moved earlier
+            "现金和现金等价物净变动额",
+            "现金和现金等价物的变动净额",
+            "现金和现金等价物净减少额",
+        ],
+
         "期末现金和现金等价物余额" : [
             "年末现金和现金等价物余额",
             "现金及现金等价物－年末余额",

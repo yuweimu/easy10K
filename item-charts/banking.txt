@@ -81,7 +81,9 @@ is.TotalRevenue|营业收入合计
 is.TotalCosts|营业支出
 is.TotalCosts.01|税金及附加
 is.TotalCosts.06|业务及管理费
-is.TotalCosts.11|信用减值损失
+is.TotalCosts.CreditImpairmentLosses|信用减值损失
+is.TotalCosts.OtherAssetImpairmentLosses|其他资产减值损失
+
 is.TotalCosts.18|其他业务成本
 is.TotalCosts|营业支出合计
 is.51|营业利润

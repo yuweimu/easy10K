@@ -58,7 +58,10 @@ class IncomeCashFlowParsingPolicy:
                 amount_is_valid = True
             if amount_is_valid and (amount is None or amount == 0):
                 return
-            self.state.unmapped_rows.append({"line": number, "label": normalized_label_name})
+            self.state.unmapped_rows.append({
+                "line": number, "original_label": row.original_label,
+                "label": normalized_label_name,
+            })
         return
 
     def read_amount(self, row, item_id, column):
@@ -145,7 +148,9 @@ class BalanceSheetParsingPolicy:
             len(name) > len(label) and name.endswith(label) for name in self.long_names)
         explicitly_skipped = self.chart.item_ids.get(label) == "0"
         if self.unmatched and not explicitly_skipped and not continue_if_total and not truncated_suffix:
-            self.state.unmapped_rows.append({"line": row.line, "label": label})
+            self.state.unmapped_rows.append({
+                "line": row.line, "original_label": row.original_label, "label": label,
+            })
 
     def read_amount(self, row, item_id, column):
         return parse_cell_amount(row.cells[column])
