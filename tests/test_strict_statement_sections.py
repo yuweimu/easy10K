@@ -21,30 +21,30 @@ class LatestItemSectionTests(unittest.TestCase):
     def test_unique_income_detail_can_change_branch_without_heading(self):
         resolver = StatementItemResolver(self.chart, "income_statement")
         self.assertEqual(resolver.sections.stack, ["is"])
-        self.assertEqual(resolver.resolve_item_id("营业成本"), "is.TotalCosts.01")
+        self.assertEqual(resolver.resolve_item_id("营业成本"), "is.TotalCosts.CostOfRevenue")
         self.assertEqual(resolver.resolve_item_id("营业总成本"), "is.TotalCosts")
-        self.assertEqual(resolver.resolve_item_id("营业成本"), "is.TotalCosts.01")
+        self.assertEqual(resolver.resolve_item_id("营业成本"), "is.TotalCosts.CostOfRevenue")
         resolver.resolve_item_id("营业总收入")
-        self.assertEqual(resolver.resolve_item_id("营业成本"), "is.TotalCosts.01")
+        self.assertEqual(resolver.resolve_item_id("营业成本"), "is.TotalCosts.CostOfRevenue")
 
     def test_nested_income_detail_records_full_path(self):
         resolver = StatementItemResolver(self.chart, "income_statement")
         resolver.resolve_item_id("营业总成本")
-        self.assertEqual(resolver.resolve_item_id("利息费用"), "is.TotalCosts.25.01")
-        self.assertEqual(resolver.resolve_item_id("财务费用"), "is.TotalCosts.25")
-        self.assertEqual(resolver.resolve_item_id("利息费用"), "is.TotalCosts.25.01")
+        self.assertEqual(resolver.resolve_item_id("利息费用"), "is.TotalCosts.FinancialExpenses.01")
+        self.assertEqual(resolver.resolve_item_id("财务费用"), "is.TotalCosts.FinancialExpenses")
+        self.assertEqual(resolver.resolve_item_id("利息费用"), "is.TotalCosts.FinancialExpenses.01")
         self.assertEqual(resolver.sections.stack, ["is", "TotalCosts", "25", "01"])
 
     def test_caption_repair_also_records_latest_id(self):
         with patch.dict("statement_item_resolver.SOURCE_INCOME_ROWS", {
-            "report": {"测试收入": "is.TotalRevenue.01"},
+            "report": {"测试收入": "is.TotalRevenue.OperatingRevenue"},
         }):
             resolver = StatementItemResolver(self.chart, "income_statement", pdf_hash="report")
             resolver.resolve_item_id("营业总成本")
-            self.assertEqual(resolver.resolve_item_id("测试收入"), "is.TotalRevenue.01")
+            self.assertEqual(resolver.resolve_item_id("测试收入"), "is.TotalRevenue.OperatingRevenue")
             self.assertEqual(resolver.sections.stack, ["is", "TotalRevenue", "01"])
             resolver.resolve_item_id("营业总收入")
-            self.assertEqual(resolver.resolve_item_id("测试收入"), "is.TotalRevenue.01")
+            self.assertEqual(resolver.resolve_item_id("测试收入"), "is.TotalRevenue.OperatingRevenue")
 
     def test_unique_cash_flow_detail_can_change_branch(self):
         resolver = StatementItemResolver(self.chart, "cash_flow_statement")
@@ -61,7 +61,7 @@ class LatestItemSectionTests(unittest.TestCase):
         resolver.resolve_item_id("营业总成本")
         resolver.resolve_item_id("财务费用")
         resolver.resolve_item_id("利息费用")
-        self.assertEqual(resolver.resolve_item_id("营业成本"), "is.TotalCosts.01")
+        self.assertEqual(resolver.resolve_item_id("营业成本"), "is.TotalCosts.CostOfRevenue")
         self.assertEqual(resolver.sections.stack, ["is", "TotalCosts", "01"])
 
     def test_interest_matches_nearest_latest_receivables_parent(self):

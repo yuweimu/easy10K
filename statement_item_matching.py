@@ -22,7 +22,7 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
     if (statement_type == "income_statement"
             and matching_label.startswith("财务费用(收益以")
             and "号填列)" in matching_label):
-        return chart._items_by_id.get('is.TotalCosts.25'), False, 1.0
+        return chart._items_by_id.get('is.TotalCosts.FinancialExpenses'), False, 1.0
     if (statement_type == "income_statement" and re.fullmatch(
             r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
             matching_label)):

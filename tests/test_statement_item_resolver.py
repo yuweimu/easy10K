@@ -23,7 +23,7 @@ class StatementItemResolverTests(unittest.TestCase):
     def test_chart_preserves_all_interest_candidates_in_statement_family(self):
         self.assertEqual(
             {item.item_id for item in self.chart.get_candidates("其中：利息收入", "income_statement")},
-            {'is.TotalRevenue.03', 'is.TotalRevenue.03.01', 'is.TotalCosts.25.03'},
+            {'is.TotalRevenue.03', 'is.TotalRevenue.03.01', 'is.TotalCosts.FinancialExpenses.03'},
         )
         self.assertEqual(self.chart.get_candidates("利息收入", "balance_sheet"), ())
 
@@ -31,11 +31,11 @@ class StatementItemResolverTests(unittest.TestCase):
         self.assertEqual(self.resolve_rows(self.chart, [
             "营业总收入", "利息收入", "利息净收入", "利息收入", "利息支出",
             "财务费用", "利息费用", "其中：利息收入", "营业利润", "利息收入",
-        ]), ['is.TotalRevenue', 'is.TotalRevenue.03', 'is.TotalRevenue.03', 'is.TotalRevenue.03.01', 'is.TotalRevenue.03.03', 'is.TotalCosts.25', 'is.TotalCosts.25.01', 'is.TotalCosts.25.03', 'is.OperatingProfit', 'is.TotalRevenue.03'])
+        ]), ['is.TotalRevenue', 'is.TotalRevenue.03', 'is.TotalRevenue.03', 'is.TotalRevenue.03.01', 'is.TotalRevenue.03.03', 'is.TotalCosts.FinancialExpenses', 'is.TotalCosts.FinancialExpenses.01', 'is.TotalCosts.FinancialExpenses.03', 'is.OperatingProfit', 'is.TotalRevenue.03'])
 
     def test_chart_family_uses_native_interest_ids(self):
         root = Path(__file__).resolve().parents[1]
-        for family, expected in (("banking", 'is.TotalRevenue.01.01'), ("insurance", 'is.TotalRevenue.05')):
+        for family, expected in (("banking", 'is.TotalRevenue.OperatingRevenue.01'), ("insurance", 'is.TotalRevenue.05')):
             with self.subTest(family=family):
                 chart = LineItemChart(root / "item-charts" / f"{family}.txt")
                 self.assertEqual(self.resolve_rows(chart, ["利息收入"]), [expected])
@@ -43,7 +43,7 @@ class StatementItemResolverTests(unittest.TestCase):
     def test_cost_total_does_not_reclassify_standalone_losses(self):
         self.assertEqual(self.resolve_rows(self.chart, [
             "营业总成本", "营业成本", "减：信用减值损失",
-        ]), ['is.TotalCosts', 'is.TotalCosts.01', 'is.CreditImpairmentLosses'])
+        ]), ['is.TotalCosts', 'is.TotalCosts.CostOfRevenue', 'is.CreditImpairmentLosses'])
 
     def test_distinct_sections_do_not_conflict(self):
         state = parse_statement("\n".join([
@@ -54,11 +54,11 @@ class StatementItemResolverTests(unittest.TestCase):
             "| 利息收入 | 402102001.51 | |",
         ]), self.chart, "income_statement")
         self.assertEqual(state.amounts['is.TotalRevenue.03'], Decimal("2312908859.91"))
-        self.assertEqual(state.amounts['is.TotalCosts.25.03'], Decimal("402102001.51"))
+        self.assertEqual(state.amounts['is.TotalCosts.FinancialExpenses.03'], Decimal("402102001.51"))
         self.assertEqual(state.issues, [])
 
     def test_same_section_conflicts_are_not_hidden(self):
-        for heading, item_id in (("营业总收入", 'is.TotalRevenue.03'), ("财务费用", 'is.TotalCosts.25.03')):
+        for heading, item_id in (("营业总收入", 'is.TotalRevenue.03'), ("财务费用", 'is.TotalCosts.FinancialExpenses.03')):
             with self.subTest(heading=heading):
                 state = parse_statement("\n".join([
                     "| 项目 | 本期 | 上期 |", f"| {heading} | 100 | |",
@@ -112,7 +112,7 @@ class StatementItemResolverTests(unittest.TestCase):
             "其中:优先股": ("其他权益工具", 'bs.Equity.ParentOwnersEquity.02.01'),
             "永续债": ("其他权益工具", 'bs.Equity.ParentOwnersEquity.02.02'),
             "其中:永续债": ("其他权益工具", 'bs.Equity.ParentOwnersEquity.02.02'),
-            "利息收入": ("财务费用", 'is.TotalCosts.25.03'),
+            "利息收入": ("财务费用", 'is.TotalCosts.FinancialExpenses.03'),
             "利息支出": ("利息净收入", 'is.TotalRevenue.03.03'),
             "手续费及佣金支出": ("手续费及佣金净收入", 'is.TotalRevenue.07.04'),
             "投资收益": ("银行投资收益", 'is.TotalRevenue.11'),
@@ -169,7 +169,7 @@ class StatementItemResolverTests(unittest.TestCase):
         resolver.resolve_item_id("银行其他收益")
         self.assertEqual(resolver.sections.stack, ['is.TotalRevenue'])
         resolver.resolve_item_id("财务费用")
-        self.assertEqual(resolver.sections.stack, ['is.TotalCosts', 'is.TotalCosts.25'])
+        self.assertEqual(resolver.sections.stack, ['is.TotalCosts', 'is.TotalCosts.FinancialExpenses'])
 
     def test_context_does_not_leak_between_reports(self):
         self.resolve_rows(self.chart, ["财务费用", "利息收入"])
@@ -206,7 +206,7 @@ class StatementItemResolverTests(unittest.TestCase):
                 ("公允价值变动收益", 'is.TotalRevenue.15', 'is.FairValueChangeGains'), ("公允价值变动损失", 'is.TotalRevenue.15', 'is.FairValueChangeGains'),
                 ("汇兑收益", 'is.TotalRevenue.17', 'is.ExchangeGains'), ("资产处置损失", 'is.TotalRevenue.21', 'is.AssetDisposalGains'),
                 ("信用减值损失", 'is.TotalCosts.29', 'is.CreditImpairmentLosses'), ("资产减值损失", 'is.TotalCosts.27', 'is.AssetImpairmentLosses'),
-                ("手续费及佣金支出", 'is.TotalRevenue.07.04', 'is.TotalCosts.05'), ("利息支出", 'is.TotalRevenue.03.03', 'is.TotalCosts.03')):
+                ("手续费及佣金支出", 'is.TotalRevenue.07.04', 'is.TotalCosts.05'), ("利息支出", 'is.TotalRevenue.03.03', 'is.TotalCosts.InterestExpense')):
             for heading, expected in (("银行其他收益", banking), ("营业总收入", general)):
                 with self.subTest(label=label, heading=heading):
                     self.assertEqual(self.resolve_rows(self.chart, [heading, label])[-1], expected)
@@ -271,7 +271,7 @@ class StatementItemResolverTests(unittest.TestCase):
             self.assertEqual(self.resolve_rows(chart, [
                 "投资收益", "银行业务", "投资收益", "非银行业务", "投资收益",
                 "财务费用", "利息收入",
-            ]), [None, None, 'is.TotalRevenue.11', None, 'is.InvestmentIncome', 'is.TotalCosts.25', 'is.TotalCosts.25.03'])
+            ]), [None, None, 'is.TotalRevenue.11', None, 'is.InvestmentIncome', 'is.TotalCosts.FinancialExpenses', 'is.TotalCosts.FinancialExpenses.03'])
 
 
 if __name__ == "__main__":

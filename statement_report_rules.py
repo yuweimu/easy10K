@@ -326,16 +326,7 @@ SOURCE_CASH_FLOW_ROWS = {
         "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.07',
         "收购子公司支付的现金净额": 'cf.investing.Outflow.07',
     },
-    # Ping An 2020 reports several valid bank/insurance cash-flow captions
-    # that have no generic exact-name match; map only these source rows.
-    "0d01e862ae857acbc9cbb38217e9f07e": {
-        "银行业务及证券业务拆借资金净增加额": 'cf.operating.Inflow.07',
-        "再保业务产生的现金净额": 'cf.operating.Outflow.04',
-        "保户质押贷款净增加额": 'cf.investing.Outflow.05',
-        "保险业务拆入资金净变动额": 'cf.financing.Inflow.07',
-        "回购股份支付的现金": 'cf.financing.Outflow.05',
-        "支付的其他与筹资活动有关的现金": 'cf.financing.Outflow.05',
-    },
+
     # Ping An 2020 Q3 uses the same separately disclosed insurance borrowing
     # inflow as its annual report; include it in financing cash inflows.
     "d7e2bec26009576a9cb3e9d0349a8970": {
@@ -846,7 +837,7 @@ SOURCE_INCOME_ROWS = {
     # match the standard chart labels after normalization. Preserve each source
     # caption and map it only for this report.
     "f90f3f9b172350d0806aab2c8d6e1150": {
-        "财务(费用)/收入": 'is.TotalCosts.25',
+        "财务(费用)/收入": 'is.TotalCosts.FinancialExpenses',
         "公允价值变动收益/": 'is.FairValueChangeGains',
         "营业利润/": 'is.OperatingProfit',
     },
@@ -953,27 +944,6 @@ SOURCE_INCOME_ROWS = {
         "所得税": 'is.IncomeTaxExpense',
         "可供出售金融资产变动": 'is.OCI.ParentOwners.03.03',
         "影子会计调整": 'is.OCI.ParentOwners.03.25',
-    },
-    # This securities company's statement reports gross revenue and expense
-    # subtotals, while the line captions "营业收入" / "营业成本" are broader
-    # totals than the standard industrial chart's corresponding leaf items.
-    # Assign the aggregate revenue/cost captions and source-specific bank-style
-    # revenue details to the source's hierarchy.
-    "1d4f40c8caee1052a5c4bf95ccbdeef5": {
-        "营业收入": 'is.TotalRevenue',
-        "手续费及佣金净收入": 'is.TotalRevenue.07',
-        "投资收益": 'is.TotalRevenue.11',
-        "其他收益": 'is.TotalRevenue.13',
-        "公允价值变动收益": 'is.TotalRevenue.15',
-        "汇兑收益": 'is.TotalRevenue.17',
-        "其他业务收入": 'is.TotalRevenue.19',
-        "资产处置收益": 'is.TotalRevenue.21',
-        "营业成本": 'is.TotalCosts',
-        "税金及附加": 'is.TotalCosts.17',
-        "业务及管理费": 'is.TotalCosts.18',
-        "其他业务成本": 'is.TotalCosts.01',
-        "营业利润": 'is.OperatingProfit',
-        "信用减值损失(收益以“-”号填列)": 'is.TotalCosts.29',
     },
 }
 SOURCE_INCOME_SIGNS = {

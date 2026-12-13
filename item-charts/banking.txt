@@ -77,23 +77,23 @@ bs.Equity.NonControllingInterests|少数股东权益
 0|负债及所有者权益
 
 is.TotalRevenue|营业收入
-is.TotalRevenue.01|利息净收入
-is.TotalRevenue.01.01|利息收入
-is.TotalRevenue.01.04|利息支出
+is.TotalRevenue.NetInterestIncome|利息净收入
+is.TotalRevenue.NetInterestIncome.InterestIncome|利息收入
+is.TotalRevenue.NetInterestIncome.InterestExpense|利息支出
 is.TotalRevenue.02|手续费及佣金净收入
 is.TotalRevenue.02.01|手续费及佣金收入
 is.TotalRevenue.02.04|手续费及佣金支出
-is.TotalRevenue.05|投资收益
-is.TotalRevenue.05.01|其中：以摊余成本计量的金融资产终止确认产生的损益
-is.TotalRevenue.05.01|其中：以摊余成本计量的金融资产终止确认产生的收益
-is.TotalRevenue.08|公允价值变动损益
-is.TotalRevenue.12|汇兑损益
+is.TotalRevenue.InvestmentIncome|投资收益
+is.TotalRevenue.InvestmentIncome.01|其中：以摊余成本计量的金融资产终止确认产生的损益
+is.TotalRevenue.InvestmentIncome.01|其中：以摊余成本计量的金融资产终止确认产生的收益
+is.TotalRevenue.FairValueChangeGains|公允价值变动损益
+is.TotalRevenue.ExchangeGains|汇兑损益
 is.TotalRevenue.20|其他业务收入
 is.TotalRevenue.28|资产处置收益
 is.TotalRevenue.35|其他收益
 is.TotalRevenue|营业收入合计
 is.TotalCosts|营业支出
-is.TotalCosts.01|税金及附加
+is.TotalCosts.TaxesAndSurcharges|税金及附加
 is.TotalCosts.06|业务及管理费
 is.TotalCosts.CreditImpairmentLosses|信用减值损失
 is.TotalCosts.AssetImpairmentLosses|资产减值损失
@@ -217,7 +217,7 @@ cf.financing.Inflow.OtherCashReceived|收到其他与筹资活动有关的现金
 
 cf.financing.Outflow|筹资活动现金流出小计
 cf.financing.Outflow.01|偿还债务支付的现金
-cf.financing.Outflow.04|偿还租赁负债支付的现金
+cf.financing.Outflow.RepayLeaseLiabilities|偿还租赁负债支付的现金
 cf.financing.Outflow.07|分配股利、利润或偿付利息支付的现金
 cf.financing.Outflow.15|赎回其他权益工具支付的现金
 cf.investing.Outflow.17|取得子公司及其他营业单位支付的现金净额

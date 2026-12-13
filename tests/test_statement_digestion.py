@@ -15,8 +15,8 @@ from statement_digestion import parse_statement
 class StatementDigestionTests(unittest.TestCase):
     def setUp(self):
         self.chart = LineItemChart()
-        self.income = {'is.TotalRevenue': "1000", 'is.TotalRevenue.01': "900", 'is.TotalRevenue.03': "100", 'is.TotalCosts': "600", 'is.TotalCosts.01': "500",
-                       'is.TotalCosts.17': "50", 'is.TotalCosts.21': "30", 'is.TotalCosts.25': "20", 'is.TotalCosts.25.01': "5", 'is.TotalCosts.25.03': "3",
+        self.income = {'is.TotalRevenue': "1000", 'is.TotalRevenue.OperatingRevenue': "900", 'is.TotalRevenue.03': "100", 'is.TotalCosts': "600", 'is.TotalCosts.CostOfRevenue': "500",
+                       'is.TotalCosts.17': "50", 'is.TotalCosts.21': "30", 'is.TotalCosts.FinancialExpenses': "20", 'is.TotalCosts.FinancialExpenses.01': "5", 'is.TotalCosts.FinancialExpenses.03': "3",
                        'is.OtherIncome': "10", 'is.InvestmentIncome': "5", 'is.FairValueChangeGains': "-2", 'is.CreditImpairmentLosses': "-3", 'is.OperatingProfit': "410", 'is.NonOperatingIncome': "2", 'is.NonOperatingExpenses': "12",
                        'is.TotalProfit': "400", 'is.IncomeTaxExpense': "100", 'is.NetProfit': "300", 'is.NetProfit.01.01': "300", 'is.NetProfit.01.03': "0",
                        'is.NetProfit.02.01': "280", 'is.NetProfit.02.03': "20", 'is.OCI': "7", 'is.OCI.ParentOwners': "6", 'is.OCI.ParentOwners.01': "4",
@@ -69,13 +69,13 @@ class StatementDigestionTests(unittest.TestCase):
     def test_income_all_equations_and_duplicate_interest_context(self):
         for notes in (False, True):
             result = self.check(income, "income_statement", self.income, notes=notes,
-                                labels={'is.TotalRevenue.01': "其中：营业收入", 'is.TotalCosts.25.01': "其中：利息费用", 'is.TotalCosts.25.03': "利息收入"})
+                                labels={'is.TotalRevenue.OperatingRevenue': "其中：营业收入", 'is.TotalCosts.FinancialExpenses.01': "其中：利息费用", 'is.TotalCosts.FinancialExpenses.03': "利息收入"})
             self.assertTrue(result["passed"], result["issues"])
             self.assertEqual(result["unmapped_rows"], [])
             items = {item["item_id"]: item for item in result["items"]}
             self.assertEqual(items['is.TotalRevenue.03']["statement_amount"], "100")
-            self.assertEqual(items['is.TotalCosts.25.03']["statement_amount"], "3")
-            self.assertFalse(any(check.get("item_id") in ('is.TotalCosts.25', 'is.InvestmentIncome', 'is.EPS') for check in result["checks"]))
+            self.assertEqual(items['is.TotalCosts.FinancialExpenses.03']["statement_amount"], "3")
+            self.assertFalse(any(check.get("item_id") in ('is.TotalCosts.FinancialExpenses', 'is.InvestmentIncome', 'is.EPS') for check in result["checks"]))
             self.assertTrue(all(check["passed"] for check in result["checks"]))
 
     def test_leading_financial_asset_marker_is_ignored(self):
@@ -198,7 +198,7 @@ class StatementDigestionTests(unittest.TestCase):
 
     def test_no_total_revenue_or_total_cost_row_uses_details_without_double_counting(self):
         values = {key: value for key, value in self.income.items() if key not in ('is.TotalRevenue', 'is.TotalCosts', 'is.TotalRevenue.03')}
-        values['is.TotalRevenue.01'] = "1000"
+        values['is.TotalRevenue.OperatingRevenue'] = "1000"
         result = self.check(income, "income_statement", values)
         self.assertTrue(result["passed"], result["issues"])
 
@@ -212,13 +212,13 @@ class StatementDigestionTests(unittest.TestCase):
 
     def test_profit_losses_and_zero_profit_are_valid(self):
         for profit in ("-100", "0"):
-            values = {'is.TotalRevenue': "100", 'is.TotalRevenue.01': "100", 'is.TotalCosts': str(100 - Decimal(profit)),
-                      'is.TotalCosts.01': str(100 - Decimal(profit)), 'is.OperatingProfit': profit, 'is.TotalProfit': profit, 'is.IncomeTaxExpense': "0", 'is.NetProfit': profit}
+            values = {'is.TotalRevenue': "100", 'is.TotalRevenue.OperatingRevenue': "100", 'is.TotalCosts': str(100 - Decimal(profit)),
+                      'is.TotalCosts.CostOfRevenue': str(100 - Decimal(profit)), 'is.OperatingProfit': profit, 'is.TotalProfit': profit, 'is.IncomeTaxExpense': "0", 'is.NetProfit': profit}
             result = self.check(income, "income_statement", values)
             self.assertTrue(result["passed"], result["issues"])
 
     def test_loss_sign_conventions_and_refunds(self):
-        values = {'is.TotalRevenue': "100", 'is.TotalRevenue.01': "100", 'is.TotalCosts': "50", 'is.TotalCosts.01': "50", 'is.CreditImpairmentLosses': "3", 'is.OperatingProfit': "47", 'is.TotalProfit': "47", 'is.IncomeTaxExpense': "-2", 'is.NetProfit': "49"}
+        values = {'is.TotalRevenue': "100", 'is.TotalRevenue.OperatingRevenue': "100", 'is.TotalCosts': "50", 'is.TotalCosts.CostOfRevenue': "50", 'is.CreditImpairmentLosses': "3", 'is.OperatingProfit': "47", 'is.TotalProfit': "47", 'is.IncomeTaxExpense': "-2", 'is.NetProfit': "49"}
         result = self.check(income, "income_statement", values, labels={'is.CreditImpairmentLosses': "减：信用减值损失"})
         self.assertTrue(result["passed"], result["issues"])
         cost_check = next(check for check in result["checks"]
@@ -454,7 +454,7 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertTrue(all(any(item["item_id"] == item_id for item in result["items"]) for item_id in ('cf.investing.Outflow.05', 'cf.investing.Outflow.09')))
 
     def test_empty_required_income_totals_and_empty_closing_cash_fail(self):
-        values = {'is.TotalRevenue': "0", 'is.TotalRevenue.01': "0", 'is.TotalCosts': "0", 'is.TotalCosts.01': "0", 'is.OperatingProfit': "", 'is.TotalProfit': "", 'is.IncomeTaxExpense': "0", 'is.NetProfit': ""}
+        values = {'is.TotalRevenue': "0", 'is.TotalRevenue.OperatingRevenue': "0", 'is.TotalCosts': "0", 'is.TotalCosts.CostOfRevenue': "0", 'is.OperatingProfit': "", 'is.TotalProfit': "", 'is.IncomeTaxExpense': "0", 'is.NetProfit': ""}
         self.assertFalse(self.check(income, "income_statement", values)["passed"])
         self.assertFalse(self.check(cash, "cash_flow_statement", {**self.cash, 'cf.EndingCashEquivalents': ""})["passed"])
 

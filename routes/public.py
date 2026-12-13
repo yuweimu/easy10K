@@ -280,8 +280,8 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     if statement == "income_statement":
         calculated_item_labels[CALCULATED_GROSS_PROFIT_ID] = "毛利润"
         for date in dates:
-            revenue_item = latest_items.get((date, 'is.TotalRevenue.01'))
-            cost_item = latest_items.get((date, 'is.TotalCosts.01'))
+            revenue_item = latest_items.get((date, 'is.TotalRevenue.OperatingRevenue'))
+            cost_item = latest_items.get((date, 'is.TotalCosts.CostOfRevenue'))
             if not revenue_item or not cost_item:
                 continue
             try:
@@ -321,7 +321,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             if (
                 statement == "income_statement"
                 and item_id == 'is.TotalCosts'
-                and child_id == 'is.TotalCosts.01'
+                and child_id == 'is.TotalCosts.CostOfRevenue'
                 and has_calculated_gross_profit
             ):
                 ordered_item_ids.append(CALCULATED_GROSS_PROFIT_ID)
@@ -476,7 +476,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         if item_id in {CALCULATED_GROSS_PROFIT_ID, 'is.OperatingProfit', 'is.NetProfit'}:
             for date in dates:
                 gross_profit = latest_items.get((date, item_id), {}).get("amount")
-                revenue_item = latest_items.get((date, 'is.TotalRevenue.01'))
+                revenue_item = latest_items.get((date, 'is.TotalRevenue.OperatingRevenue'))
                 if revenue_item is None:
                     revenue_item = latest_items.get((date, 'is.TotalRevenue'))
                 revenue = revenue_item.get("amount") if revenue_item else None
@@ -537,7 +537,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         is_other_profit_loss_detail = item_id in other_profit_loss_detail_ids
         initially_collapsed = (
             (statement == "cash_flow_statement" and item_id in {'cf.investing', 'cf.financing'})
-            or (statement == "income_statement" and item_id in {'is.InvestmentIncome', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'})
+            or (statement == "income_statement" and item_id in {'is.InvestmentIncome', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.FinancialExpenses'})
             or (statement == "balance_sheet" and item_id in {'bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability', 'bs.Equity'})
         )
         toggle = (
@@ -1363,7 +1363,7 @@ def get_public_statement_page(
       hierarchyToggleAll.setAttribute('aria-expanded', String(allExpanded));
     }}
   }}
-  const collapsedItems = new Set({json.dumps(['cf.investing', 'cf.financing'] if statement == "cash_flow_statement" else ['is.InvestmentIncome', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.25'] if statement == "income_statement" else ['bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
+  const collapsedItems = new Set({json.dumps(['cf.investing', 'cf.financing'] if statement == "cash_flow_statement" else ['is.InvestmentIncome', 'is.NetProfit', 'is.OCI', 'is.TCI', 'is.TotalCosts.FinancialExpenses'] if statement == "income_statement" else ['bs.Asset.Current.28', 'bs.Asset.NonCurrent', 'bs.Liability', 'bs.Equity'] if statement == "balance_sheet" else [])});
   let otherProfitLossExpanded = false;
   const otherProfitLossToggle = document.querySelector('[data-other-profit-loss-toggle]');
   hierarchyToggleAll?.addEventListener('click', () => {{

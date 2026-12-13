@@ -115,18 +115,19 @@ def select_amount_column(cells: list[str], amount_column: int) -> int:
             row_amount_column = 1
     return row_amount_column
 
+def remove_bracket_content(text):
+    # 匹配成对的括号（半角、全角圆括号、方括号、大括号、书名号等）及其内部内容
+    # .*? 是非贪婪匹配，确保只删到最近的闭合括号
+    pattern = r"\(.*?\)|（.*?）|\[.*?\]|【.*?】|\{.*?\}|｛.*?｝|《.*?》"
+    return re.sub(pattern, "", text)
+
 def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     """Normalize a source row label so every statement matches chart items.
-
-    Balance sheets, income statements, and cash-flow statements share this one
-    implementation. The shared core removes the bracketed footnote marker,
-    normalizes the parentheses, and drops the ``☆``/``★`` and numbered-list
-    prefixes.
     """
     label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text))
     label = re.sub(r"^[☆★]+", "", label)
     label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|\([一二三四五六七八九十\d]+\))+", "", label)
-
+    label = remove_bracket_content(label)
     # Some PDF table extractors retain the punctuation from a numbered row
     # while dropping its numeral (for example ``.持续经营净利润``).
     label = re.sub(r"^[=.．、]+", "", label)
@@ -166,10 +167,22 @@ def replace_synonyms(label: str) -> str:
         "期末" : ["年末"],
         "母公司所有者" : ["母公司股东", "上市公司股东", "上市公司所有者"],
         "设定收益计划" : ["设定受益计划"],
-
+        "所有者权益" : ["股东权益"],
         "公允价值变动损益" : ["公允价值变动收益"],
 
+        "投资收益" : [
+            "投资/收益",
+            "投资损失",
+            "投资损益",
+        ],
+
+        "利息收入" : [
+            "财务费用中的利息收入",
+            "息收入",
+        ],
         "活动产生的现金" : [
+            "活动/产生的现金",
+
             "活动产生(使用)的现金",
             "活动产生/(使用)的现金",
 
@@ -193,6 +206,30 @@ def replace_synonyms(label: str) -> str:
         "购买子公司": ["取得子公司", "收购子公司"],
         "与投资活动有关的": ["与投资有关的"],
 
+        "公允价值变动损益" : [
+            "公允价值变动收益",
+            "公允价值变动(损失)收益",
+            "公允价值变动收益/损失",
+            "公允价值变动损失",
+        ],
+
+        "信用减值损失" : [
+            "信用减值损失(转回以负号列示)",
+            "信用减值损失/(转回)",
+            "信用减值(转回)/损失",
+        ],
+        "资产减值损益" : [
+            "资产减值损失",
+            "资产减值利得",
+            "资产减值利得(损失)",
+            "资产减值转回",
+        ],
+        "资产处置损益" : [
+            "资产处置收益",
+            "资产处置损失",
+            "资产处置/收益",
+        ],
+
         "财务费用" : [
             "财务收入(费用)",
             "财务费用(收入)",
@@ -212,10 +249,22 @@ def replace_synonyms(label: str) -> str:
         ],
         "一年内" : ["1年内"],
 
+        "偿还租赁负债支付的现金" : [
+            "偿还租赁负债本金支付的现金",
+            "偿付租赁负债的本金和利息支付的现金",
+            "偿付租赁负债的本金和利息",
+        ],
         "联营和合营" : ["合营和联营"],
         "联营和合营企业" : [
+            "联营和合营企业的",
+            "联营公司和合营公司的",
             "联营公司和合营公司",
-            "联营企业和合营企业"
+            "联营企业和合营企业的",
+            "联营企业和合营企业",
+            "合营企业和联营企业的",
+            "合营企业和联营企业"
+            "合营和联营企业的"
+            "合营和联营企业"
         ],
         "取得借款收到的现金" : [
             "借款所收到的现金",
@@ -252,12 +301,12 @@ def replace_synonyms(label: str) -> str:
             "子公司和其他经营单位",
         ],
 
-        "投资收益" : [
-            "投资/收益",
-            "投资损失",
-        ],
         "汇兑损益" : [
-            "汇兑收益"
+            "汇兑收益",
+            "汇兑(损失)/收益",
+            "汇兑及汇率产品净损失",
+            "汇兑收益/(损失)",
+            "汇兑损失",
         ],
         "以公允价值计量" : ["分类为以公允价值计量"],
         "将重分类" : [

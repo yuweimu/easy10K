@@ -103,8 +103,8 @@ bs.Equity|股东权益合计
 0|负债及股东权益
 
 is.TotalRevenue|营业收入
-is.TotalRevenue.01|保险服务收入
-is.TotalRevenue.05|利息收入
+is.TotalRevenue.OperatingRevenue|保险服务收入
+is.TotalRevenue.InterestIncome|利息收入
 is.TotalRevenue.04|银行业务利息净收入
 is.TotalRevenue.04.01|银行业务利息收入
 is.TotalRevenue.04.04|银行业务利息支出
@@ -112,30 +112,29 @@ is.TotalRevenue.07|非保险业务手续费及佣金净收入
 is.TotalRevenue.07.01|非保险业务手续费及佣金收入
 is.TotalRevenue.07.04|非保险业务手续费及佣金支出
 is.TotalRevenue.10|非银行业务利息收入
-is.TotalRevenue.13|投资收益
-is.TotalRevenue.13.01|对联营企业和合营企业的投资损益
-is.TotalRevenue.13.01|对联营企业和合营企业的投资收益
-is.TotalRevenue.13.04|以摊余成本计量的金融资产终止确认产生的损益
-is.TotalRevenue.15|公允价值变动损益
-is.TotalRevenue.16|汇兑损益
+is.TotalRevenue.InvestmentIncome|投资收益
+is.TotalRevenue.InvestmentIncome.AssociatesJointInvestment|对联营企业和合营企业的投资收益
+is.TotalRevenue.InvestmentIncome.04|以摊余成本计量的金融资产终止确认产生的损益
+is.TotalRevenue.FairValueChangeGains|公允价值变动损益
+is.TotalRevenue.ExchangeGains|汇兑损益
 is.TotalRevenue.19|其他业务收入
-is.TotalRevenue.22|资产处置损益
+is.TotalRevenue.AssetDisposalGains|资产处置损益
 is.TotalRevenue.25|其他收益
 is.TotalRevenue|营业收入合计
 
 is.TotalCosts|营业支出
-is.TotalCosts.01|保险服务费用
+is.TotalCosts.InsuranceServiceExpenses|保险服务费用
 is.TotalCosts.04|分出保费的分摊
 is.TotalCosts.07|减 ：摊回保险服务费用
 is.TotalCosts.10|承保财务损益
 is.TotalCosts.12|减 ：分出再保险财务损益
-is.TotalCosts.14|利息支出
+is.TotalCosts.InterestExpense|利息支出
 is.TotalCosts.16|手续费及佣金支出
-is.TotalCosts.18|税金及附加
+is.TotalCosts.TaxesAndSurcharges|税金及附加
 is.TotalCosts.20|业务及管理费
 is.TotalCosts.22|提取保费准备金
-is.TotalCosts.25|非银行业务利息支出
-is.TotalCosts.34|信用减值损失
+is.TotalCosts.xFinancialExpenses|非银行业务利息支出
+is.TotalCosts.CreditImpairmentLosses|信用减值损失
 is.TotalCosts.OtherAssetImpairmentLosses|其他资产减值损失
 is.TotalCosts.38|其他业务成本
 is.TotalCosts|营业支出合计
@@ -272,7 +271,7 @@ cf.financing.Outflow.12|支付卖出回购金融资产款现金净额
 cf.financing.Outflow.16|保险业务卖出回购业务资金净减少额
 cf.financing.Outflow.22|保险业务拆入资金净减少额
 cf.financing.Outflow.27|长期服务计划购买股份支付的现金
-cf.financing.Outflow.32|偿还租赁负债支付的现金
+cf.financing.Outflow.RepayLeaseLiabilities|偿还租赁负债支付的现金
 cf.financing.Outflow.39|子公司赎回其他权益工具支付的现金
 cf.financing.Outflow.OtherCashPaid|支付其他与筹资活动有关的现金
 cf.financing.Outflow.OtherCashPaid|支付的其他与筹资活动有关的现金

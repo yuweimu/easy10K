@@ -520,19 +520,19 @@ def accounting_equations(state, result):
                                        "zero revenue parent was derived from detail rows")
                 continue
             add("children_sum", parent, [(item_id, 1) for item_id in children])
-    revenue = 'is.TotalRevenue' if 'is.TotalRevenue' in values else 'is.TotalRevenue.01'
-    finance_label = state.labels.get('is.TotalCosts.25', "")
+    revenue = 'is.TotalRevenue' if 'is.TotalRevenue' in values else 'is.TotalRevenue.OperatingRevenue'
+    finance_label = state.labels.get('is.TotalCosts.FinancialExpenses', "")
     finance_net_income = (
-        'is.TotalCosts.25' in values
+        'is.TotalCosts.FinancialExpenses' in values
         and (finance_label == "财务净收益"
              or (finance_label.startswith("财务费用(收益以")
                  and "号填列)" in finance_label
-                 and values.get('is.TotalCosts.25') is not None
-                 and values['is.TotalCosts.25'] < 0))
+                 and values.get('is.TotalCosts.FinancialExpenses') is not None
+                 and values['is.TotalCosts.FinancialExpenses'] < 0))
     )
     cost_ids = (['is.TotalCosts'] if 'is.TotalCosts' in values else [item_id for item_id in values
                 if item_id_parent(item_id) == 'is.TotalCosts'
-                and not (finance_net_income and item_id == 'is.TotalCosts.25')])
+                and not (finance_net_income and item_id == 'is.TotalCosts.FinancialExpenses')])
     # Some statements report all expenses as negative amounts. Identify that
     # convention from the overall cost rows so one net finance gain or other
     # negative expense does not flip the signs for an otherwise positive-cost
@@ -567,14 +567,14 @@ def accounting_equations(state, result):
     if finance_net_income:
         # The source's negative amount denotes income, so invert its sign in
         # the operating-profit equation while preserving the reported amount.
-        adjustments.append(('is.TotalCosts.25',
+        adjustments.append(('is.TotalCosts.FinancialExpenses',
                             -1 if finance_label.startswith("财务费用(收益以") else 1))
     # Label and presentation signs are preferences, not separate sign solvers.
     # Resolve all ambiguous inputs jointly against the reported subtotal.
     operating_terms = [(revenue, 1), *costs, *adjustments]
     ambiguous_ids = set(cost_ids) | set(adjustment_ids)
     if finance_net_income:
-        ambiguous_ids.add('is.TotalCosts.25')
+        ambiguous_ids.add('is.TotalCosts.FinancialExpenses')
     operating_options = tuple(
         (item_id, (coefficient, -coefficient))
         for item_id, coefficient in operating_terms if item_id in ambiguous_ids

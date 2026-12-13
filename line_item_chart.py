@@ -128,7 +128,7 @@ class LineItemChart:
                 for item_id in item_ids:
                     family = item_id_family(item_id)
                     if statement == "balance_sheet":
-                        in_family = family in {"bs.Asset", "bs.Liability", "bs.Equity"}
+                        in_family = family.startswith("bs.")
                     elif statement == "cash_flow_statement":
                         in_family = family in {
                             "cf.operating", "cf.investing", "cf.financing",
@@ -205,7 +205,7 @@ class LineItemChart:
         def belongs_to_statement(item_id: str) -> bool:
             family = item_id_family(item_id)
             if statement == "balance_sheet":
-                return family in {"bs.Asset", "bs.Liability", "bs.Equity"}
+                return family.startswith("bs.")
             if statement == "income_statement":
                 return self._is_income_family(family)
             return family in {

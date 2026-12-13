@@ -21,7 +21,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
                 "bs.Equity|股东权益",
                 "0|负债和股东权益总计",
                 "is.TotalRevenue|营业收入",
-                "is.TotalRevenue.01|其中：营业收入",
+                "is.TotalRevenue.OperatingRevenue|其中：营业收入",
                 "cf.operating|经营活动产生的现金流量净额",
                 "cf.EndingCashEquivalents|期末现金及现金等价物余额",
             )),
@@ -105,7 +105,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
         path = Path(self.temp_dir.name, "families.txt")
         path.write_text("bs.Asset.Current.03|同名项目\ncf.operating.Inflow.29|同名项目\n"
                         "is.TotalRevenue.03|利息收入\n"
-                        "is.TotalCosts.03|利息收入\n", encoding="utf-8")
+                        "is.TotalCosts.InterestExpense|利息收入\n", encoding="utf-8")
         chart = LineItemChart(path)
         self.assertIsNone(chart.get("同名项目"))
         self.assertEqual(chart.get("同名项目", statement_type="balance_sheet").item_id, 'bs.Asset.Current.03')

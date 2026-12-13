@@ -20,7 +20,7 @@ _CASH_FLOW_TOTAL_ROOTS = (
     "BeginingCashEquivalents", "EndingCashEquivalents",
 )
 _ITEM_BODY_RE = re.compile(
-    r"(?:Asset|Liability|Equity|TotalRevenue|TotalCosts|OperatingProfit|"
+    r"(?:Asset|Liability|Equity|TotalLiabilitiesAndEquity|TotalRevenue|TotalCosts|OperatingProfit|"
     r"NonOperatingIncome|NonOperatingExpenses|TotalProfit|IncomeTaxExpense|"
     r"NetProfit|OCI|TCI|EPS|"
     rf"operating|investing|financing|{_INCOME_ADJUSTMENT_ROOTS}|"
@@ -33,7 +33,7 @@ _PREFIXED_ID_RE = re.compile(
 
 def _statement_prefix(item_id: str) -> str:
     root = item_id.split(".", 1)[0]
-    if root in {"Asset", "Liability", "Equity"}:
+    if root in {"Asset", "Liability", "Equity", "TotalLiabilitiesAndEquity"}:
         return "bs"
     if root in {"operating", "investing", "financing"} or root in _CASH_FLOW_TOTAL_ROOTS:
         return "cf"
@@ -89,7 +89,8 @@ def item_id_sort_key(item_id: str) -> tuple[object, ...]:
     segments = canonical_item_id(item_id).split(".")
     prefix_order = {"bs": 10, "is": 20, "cf": 30}
     root_order = {
-        "Asset": 1, "Liability": 2, "Equity": 3, "TotalRevenue": 1,
+        "Asset": 1, "Liability": 2, "Equity": 3, "TotalLiabilitiesAndEquity": 4,
+        "TotalRevenue": 1,
         "TotalCosts": 2, "OperatingProfit": 11, "NonOperatingIncome": 12,
         "NonOperatingExpenses": 13, "TotalProfit": 14, "IncomeTaxExpense": 15,
         "NetProfit": 16, "OCI": 17, "TCI": 18, "EPS": 19,

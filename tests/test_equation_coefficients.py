@@ -48,12 +48,12 @@ class CoefficientResolutionTests(unittest.TestCase):
         self.assertTrue(check["coefficient_resolution"]["ambiguous"])
 
     def test_cost_group_cannot_flip_individual_expenses_to_force_a_match(self):
-        equation = Equation("subtotal", "is.OperatingProfit", (("is.TotalCosts.01", -1), ("is.TotalCosts.03", -1)),
-                            coefficient_options=(("is.TotalCosts.01", (-1, 1)),
-                                                 ("is.TotalCosts.03", (-1, 1))),
-                            coefficient_groups=(("is.TotalCosts.01", "is.TotalCosts.03"),))
-        check = self.check(equation, {"is.OperatingProfit": Decimal(6), "is.TotalCosts.01": Decimal(10),
-                                    "is.TotalCosts.03": Decimal(4)})
+        equation = Equation("subtotal", "is.OperatingProfit", (("is.TotalCosts.CostOfRevenue", -1), ("is.TotalCosts.InterestExpense", -1)),
+                            coefficient_options=(("is.TotalCosts.CostOfRevenue", (-1, 1)),
+                                                 ("is.TotalCosts.InterestExpense", (-1, 1))),
+                            coefficient_groups=(("is.TotalCosts.CostOfRevenue", "is.TotalCosts.InterestExpense"),))
+        check = self.check(equation, {"is.OperatingProfit": Decimal(6), "is.TotalCosts.CostOfRevenue": Decimal(10),
+                                    "is.TotalCosts.InterestExpense": Decimal(4)})
         self.assertFalse(check["passed"])
         self.assertEqual(check["coefficient_resolution"]["combinations_checked"], 2)
 
