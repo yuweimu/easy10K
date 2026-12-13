@@ -100,7 +100,7 @@ class IncomeCashFlowParsingPolicy:
             else:
                 raise
         if (pdf_hash == "1dc200f30e090a018619fb0c03157edb"
-                and item_id == 'cf.operating.Inflow.29'
+                and item_id == 'cf.operating.Inflow.CentralBankInterbankDeposits'
                 and normalized_label_name == "存放同业及其他金融机构款项净额"
                 and amount == 0
                 and not self.resolver.in_operating_cash_outflows):

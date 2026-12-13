@@ -13,7 +13,7 @@ CASH_RECEIPT_PATTERNS = {
     'cf.investing.Inflow.07': re.compile(
         r"(?:购买|取得|处置)(?!联营|合营).{0,10}(?:单位|企业|公司)收到的现金(?:净额)?"
     ),
-    'cf.financing.Inflow.04': re.compile(r"发行.{0,10}收到的现金(?:净额)?"),
+    'cf.financing.Inflow.ShareIssuanceProceeds': re.compile(r"发行.{0,10}收到的现金(?:净额)?"),
 }
 
 

@@ -20,22 +20,22 @@ REQUIRED_IDS = ('cf.operating', 'cf.investing', 'cf.CashEquivalentsNetIncrease',
 # parent rows. Keep this as a report-specific source exception; the safeguard
 # remains active for every other stock.
 MINORITY_INTEREST_DETAIL_EXCEPTIONS = {
-    ("600398", 'cf.financing.Inflow.01.01', 'cf.financing.Inflow.01'),
+    ("600398", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority', 'cf.financing.Inflow.EquityContributions'),
     ("600398", 'cf.financing.Outflow.03.01', 'cf.financing.Outflow.03'),
 }
 # The source PDF for 300308's 2025 Q1 report prints 35,692,000.00 in the
 # minority-interest detail but only 611,745.51 in its parent receipt row.
 MINORITY_INTEREST_REPORT_EXCEPTIONS = {
-    ("e53644c29920cde9758664c310b60156", 'cf.financing.Inflow.01.01',
-     'cf.financing.Inflow.01'),
+    ("e53644c29920cde9758664c310b60156", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority',
+     'cf.financing.Inflow.EquityContributions'),
     ("417ece5b70482733a69408e93957b934", 'cf.financing.Outflow.03.01',
      'cf.financing.Outflow.03'),
     # This report's subsidiary minority-interest receipt disclosure exceeds
     # the corresponding parent receipt amount in the source statement.
-    ("852d32f9a0b399b2380b09f334ad0123", 'cf.financing.Inflow.01.01', 'cf.financing.Inflow.01'),
+    ("852d32f9a0b399b2380b09f334ad0123", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority', 'cf.financing.Inflow.EquityContributions'),
     # This report discloses subsidiary minority-investor receipts as an
     # included detail; the disclosed detail may exceed the parent line.
-    ("fa87f679f56715635c5aad826f4930ad", 'cf.financing.Inflow.01.01', 'cf.financing.Inflow.01'),
+    ("fa87f679f56715635c5aad826f4930ad", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority', 'cf.financing.Inflow.EquityContributions'),
 }
 # The original 2023 annual report prints investing outflows 10,000.00 above
 # the sum of its three populated detail rows. Preserve the source amounts
@@ -62,11 +62,11 @@ SOURCE_INCLUDED_DETAIL_EXCEPTIONS = {
     "796a1f0181b21327f97fa67344a983e9": {'cf.financing.Outflow.18': ('cf.financing.Outflow', 'cf.financing.Outflow.03')},
     # CITIC Securities 2021 Q3 reports perpetual-bond proceeds as an included
     # detail of the capital-contribution cash receipt.
-    "fb18485fa8b13fd9b0c4da235ab49b47": {'cf.financing.Inflow.01.02': ('cf.financing.Inflow', 'cf.financing.Inflow.01')},
+    "fb18485fa8b13fd9b0c4da235ab49b47": {'cf.financing.Inflow.01.02': ('cf.financing.Inflow', 'cf.financing.Inflow.EquityContributions')},
     # CITIC Securities 2022 Q1 reports perpetual-debt proceeds as included in
     # the broader investment-receipt line; validate against that line without
     # counting the detail again in financing cash inflows.
-    "9847ef5c95a2942d520c1cde99bbfccb": {'cf.financing.Inflow.01.02': ('cf.financing.Inflow', 'cf.financing.Inflow.01')},
+    "9847ef5c95a2942d520c1cde99bbfccb": {'cf.financing.Inflow.01.02': ('cf.financing.Inflow', 'cf.financing.Inflow.EquityContributions')},
     # CITIC Securities 2026 Q1 reports distributions to other equity holders
     # as included detail of dividend and interest payments.
     "95be1ce039c19d215d931753c285af96": {'cf.financing.Outflow.18': ('cf.financing.Outflow', 'cf.financing.Outflow.03')},
@@ -94,7 +94,7 @@ SOURCE_INCLUDED_DETAIL_EXCEPTIONS = {
 def accounting_equations(state, result):
     values, equations = state.amounts, []
     reclassified_operating_outflows = (
-        {'cf.operating.Inflow.45'} if result["pdf_hash"] == "de6d39993d3e3388fd33262b456eeabc" else set())
+        {'cf.operating.Inflow.NetCertificatesOfDeposit'} if result["pdf_hash"] == "de6d39993d3e3388fd33262b456eeabc" else set())
     for parent in ('cf.operating.Inflow', 'cf.operating.Outflow', 'cf.investing.Inflow', 'cf.investing.Outflow', 'cf.financing.Inflow', 'cf.financing.Outflow'):
         if parent not in values:
             continue
@@ -162,12 +162,12 @@ def accounting_equations(state, result):
     if 'cf.EndingCashEquivalents' in values:
         equations.append(Equation("closing_cash", 'cf.EndingCashEquivalents',
                                   (('cf.BeginingCashEquivalents', 1), ('cf.CashEquivalentsNetIncrease', 1),
-                                   ('cf.EndingCashEquivalents.01', 1)),
+                                   ('cf.EndingCashEquivalents.HeldForSale', 1)),
                                   ('cf.BeginingCashEquivalents', 'cf.CashEquivalentsNetIncrease')))
     for item_id in ('cf.BeginingCashEquivalents', 'cf.EndingCashEquivalents'):
         if values.get(item_id) is not None and values[item_id] < 0:
             result["issues"].append(f"Item {item_id}: cash and cash equivalents balance cannot be negative")
-    for child, parent in (('cf.financing.Inflow.01.01', 'cf.financing.Inflow.01'),
+    for child, parent in (('cf.financing.Inflow.EquityContributions.SubsidiaryMinority', 'cf.financing.Inflow.EquityContributions'),
                           ('cf.financing.Outflow.03.01', 'cf.financing.Outflow.03')):
         amount, total = values.get(child), values.get(parent)
         if amount is None or total is None or amount < 0 or total < 0:

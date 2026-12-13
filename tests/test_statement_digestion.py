@@ -22,9 +22,9 @@ class StatementDigestionTests(unittest.TestCase):
                        'is.NetProfit.02.01': "280", 'is.NetProfit.02.03': "20", 'is.OCI': "7", 'is.OCI.ParentOwners': "6", 'is.OCI.ParentOwners.01': "4",
                        'is.OCI.ParentOwners.01.01': "4", 'is.OCI.ParentOwners.03': "2", 'is.OCI.ParentOwners.03.11': "2", 'is.OCI.MinorityInterests': "1", 'is.TCI': "307",
                        'is.TCI.01': "286", 'is.TCI.03': "21", 'is.EPS.Basic': "0.1256", 'is.EPS.Diluted': "0.1201"}
-        self.cash = {'cf.operating.Inflow.01': "100", 'cf.operating.Inflow.25': "50", 'cf.operating.Inflow': "150", 'cf.operating.Outflow.01': "40", 'cf.operating.Outflow.19': "20",
-                     'cf.operating.Outflow': "60", 'cf.operating': "90", 'cf.investing.Inflow.01': "10", 'cf.investing.Inflow': "10", 'cf.investing.Outflow.03': "20", 'cf.investing.Outflow': "20",
-                     'cf.investing': "-10", 'cf.financing.Inflow.01': "30", 'cf.financing.Inflow.01.01': "10", 'cf.financing.Inflow': "30", 'cf.financing.Outflow.03': "50",
+        self.cash = {'cf.operating.Inflow.01': "100", 'cf.operating.Inflow.ReverseRepos': "50", 'cf.operating.Inflow': "150", 'cf.operating.Outflow.PurchasesAndServices': "40", 'cf.operating.Outflow.19': "20",
+                     'cf.operating.Outflow': "60", 'cf.operating': "90", 'cf.investing.Inflow.InvestmentRecoveries': "10", 'cf.investing.Inflow': "10", 'cf.investing.Outflow.InvestmentPayments': "20", 'cf.investing.Outflow': "20",
+                     'cf.investing': "-10", 'cf.financing.Inflow.EquityContributions': "30", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority': "10", 'cf.financing.Inflow': "30", 'cf.financing.Outflow.03': "50",
                      'cf.financing.Outflow.03.01': "15", 'cf.financing.Outflow': "50", 'cf.financing': "-20", 'cf.84': "1", 'cf.CashEquivalentsNetIncrease': "61", 'cf.BeginingCashEquivalents': "100", 'cf.EndingCashEquivalents': "161"}
 
     def row(self, statement, values, *, notes=False, unit="元", labels=None):
@@ -61,7 +61,7 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertEqual(state.issues, [])
         self.assertEqual(state.unmapped_rows, [])
         self.assertEqual(state.amounts['cf.investing.Inflow.09'], Decimal("14490"))
-        self.assertEqual(state.amounts['cf.investing.Outflow.09'], Decimal("-7883"))
+        self.assertEqual(state.amounts['cf.investing.Outflow.DepositsAndOtherPayments'], Decimal("-7883"))
         # A different source must not acquire this report-specific alias.
         other = parse_statement(markdown, self.chart, "cash_flow_statement", pdf_hash="other")
         self.assertNotEqual(other.amounts.get('cf.investing.Inflow.09'), Decimal("14490"))
@@ -251,14 +251,14 @@ class StatementDigestionTests(unittest.TestCase):
             result = self.check(cash, "cash_flow_statement", self.cash, notes=notes)
             self.assertTrue(result["passed"], result["issues"])
             inflows = next(check for check in result["checks"] if check.get("item_id") == 'cf.financing.Inflow')
-            self.assertEqual(inflows["children"], ['cf.financing.Inflow.01'])
+            self.assertEqual(inflows["children"], ['cf.financing.Inflow.EquityContributions'])
             self.assertEqual(inflows["children_sum"], "30")
-            result = self.check(cash, "cash_flow_statement", {**self.cash, 'cf.financing.Inflow.01.01': "31"})
+            result = self.check(cash, "cash_flow_statement", {**self.cash, 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority': "31"})
             self.assertFalse(result["passed"])
             self.assertTrue(any("minority-interest" in issue for issue in result["issues"]))
 
     def test_600398_allows_source_report_minority_detail_exception(self):
-        values = {**self.cash, 'cf.financing.Inflow.01': "125", 'cf.financing.Inflow.01.01': "250", 'cf.financing.Inflow': "125",
+        values = {**self.cash, 'cf.financing.Inflow.EquityContributions': "125", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority': "250", 'cf.financing.Inflow': "125",
                   'cf.financing.Outflow.03': "10", 'cf.financing.Outflow.03.01': "20", 'cf.financing.Outflow': "10", 'cf.financing': "115",
                   'cf.CashEquivalentsNetIncrease': "196", 'cf.EndingCashEquivalents': "296"}
         row = self.row("cash_flow_statement", values)
@@ -324,7 +324,7 @@ class StatementDigestionTests(unittest.TestCase):
                     self.assertEqual(items['cf.financing.Outflow.03.03']["statement_amount"], "4")
 
     def test_300308_source_report_exception_is_limited_to_one_pdf(self):
-        values = {**self.cash, 'cf.financing.Inflow.01': "611745.51", 'cf.financing.Inflow.01.01': "35692000",
+        values = {**self.cash, 'cf.financing.Inflow.EquityContributions': "611745.51", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority': "35692000",
                   'cf.financing.Inflow': "611745.51", 'cf.financing': "611695.51", 'cf.CashEquivalentsNetIncrease': "611776.51",
                   'cf.EndingCashEquivalents': "611876.51"}
         row = self.row("cash_flow_statement", values)
@@ -376,7 +376,7 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertFalse(any("Unable to check report" in issue for issue in result["issues"]))
 
     def test_negative_financial_sector_cash_components_are_valid(self):
-        result = self.check(cash, "cash_flow_statement", {**self.cash, 'cf.operating.Inflow.03': "-5", 'cf.operating.Inflow.25': "55"})
+        result = self.check(cash, "cash_flow_statement", {**self.cash, 'cf.operating.Inflow.CustomerAndInterbankDeposits': "-5", 'cf.operating.Inflow.ReverseRepos': "55"})
         self.assertTrue(result["passed"], result["issues"])
 
     def test_blank_financing_activity_and_zero_net_cash_are_valid(self):
@@ -439,9 +439,9 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertTrue(relaxed["passed"], relaxed["issues"])
 
     def test_multiple_possible_omissions_are_not_guessed(self):
-        values = {**self.cash, 'cf.investing.Outflow.05': "5", 'cf.investing.Outflow.09': "5", 'cf.investing.Outflow': "25", 'cf.investing': "-15", 'cf.CashEquivalentsNetIncrease': "56", 'cf.EndingCashEquivalents': "156"}
+        values = {**self.cash, 'cf.investing.Outflow.PledgedPolicyLoans': "5", 'cf.investing.Outflow.DepositsAndOtherPayments': "5", 'cf.investing.Outflow': "25", 'cf.investing': "-15", 'cf.CashEquivalentsNetIncrease': "56", 'cf.EndingCashEquivalents': "156"}
         row = self.row("cash_flow_statement", values, notes=True)
-        for item_id in ('cf.investing.Outflow.05', 'cf.investing.Outflow.09'):
+        for item_id in ('cf.investing.Outflow.PledgedPolicyLoans', 'cf.investing.Outflow.DepositsAndOtherPayments'):
             name = self.chart._items_by_id[item_id].name
             row["cash_flow_statement"] = row["cash_flow_statement"].replace(
                 f"| {name} | 六、1 | 5 | 99999 |", f"| {name} | | 5.00 | |")
@@ -451,7 +451,7 @@ class StatementDigestionTests(unittest.TestCase):
             result = cash.check_report(row, self.chart)
         self.assertFalse(result["passed"])
         self.assertNotIn("column_adjustments", result)
-        self.assertTrue(all(any(item["item_id"] == item_id for item in result["items"]) for item_id in ('cf.investing.Outflow.05', 'cf.investing.Outflow.09')))
+        self.assertTrue(all(any(item["item_id"] == item_id for item in result["items"]) for item_id in ('cf.investing.Outflow.PledgedPolicyLoans', 'cf.investing.Outflow.DepositsAndOtherPayments')))
 
     def test_empty_required_income_totals_and_empty_closing_cash_fail(self):
         values = {'is.TotalRevenue': "0", 'is.TotalRevenue.OperatingRevenue': "0", 'is.TotalCosts': "0", 'is.TotalCosts.CostOfRevenue': "0", 'is.OperatingProfit': "", 'is.TotalProfit': "", 'is.IncomeTaxExpense': "0", 'is.NetProfit': ""}
@@ -461,7 +461,7 @@ class StatementDigestionTests(unittest.TestCase):
     def test_shifted_current_amount_and_ambiguous_prior_period_are_resolved(self):
         for module, field, original, extra_id, parent_id in (
                 (income, "income_statement", self.income, 'is.TotalCosts.05', 'is.TotalCosts'),
-                (cash, "cash_flow_statement", self.cash, 'cf.investing.Outflow.05', 'cf.investing.Outflow')):
+                (cash, "cash_flow_statement", self.cash, 'cf.investing.Outflow.PledgedPolicyLoans', 'cf.investing.Outflow')):
             for shifted, keep, extra in ((True, False, "5"), (False, True, "5"), (True, True, "0")):
                 with self.subTest(field=field, shifted=shifted, extra=extra):
                     row = self.row(field, {**original, extra_id: extra}, notes=True)

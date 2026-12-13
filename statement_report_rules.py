@@ -7,26 +7,26 @@ SOURCE_CASH_FLOW_ROWS = {
     # Guolian Securities 2020 annual report presents capital contributions
     # as net receipts; map the source caption to the existing contribution item.
     "9bfa0743a727e749b49fba7f890ff71b": {
-        "吸收投资收到的现金净额": 'cf.financing.Inflow.01',
+        "吸收投资收到的现金净额": 'cf.financing.Inflow.EquityContributions',
     },
     # Guolian Securities 2024 annual report reports the brokerage net cash
     # increase among operating inflows; classify it as the chart's existing
     # brokerage cash receipt item while preserving the source caption.
     "94aade2f4d6ec33419aaf9e934f72c82": {
-        "代理买卖证券增加的现金净额": 'cf.operating.Inflow.21',
+        "代理买卖证券增加的现金净额": 'cf.operating.Inflow.SecuritiesBrokerageReceipts',
     },
     # Guolian Securities 2021 annual report presents capital contributions
     # as net receipts; map the source caption to the existing contribution item.
     "158e061f149a1dcb4a7a6f5e6f397c13": {
-        "吸收投资收到的现金净额": 'cf.financing.Inflow.01',
+        "吸收投资收到的现金净额": 'cf.financing.Inflow.EquityContributions',
     },
     # CITIC Securities 2023 H1 places these two net-change captions under
     # operating cash outflows: funds lent are 81.02.45 and interbank funds
     # borrowed are the decrease-in-borrowings item 81.02.31. The generic label
     # matcher otherwise assigns the latter to operating inflows.
     "1ff17a7d5aecad634323026c33aa30da": {
-        "融出资金净变动额": 'cf.operating.Outflow.45',
-        "拆入资金净变动额": 'cf.operating.Outflow.31',
+        "融出资金净变动额": 'cf.operating.Outflow.MarginFinancingIncrease',
+        "拆入资金净变动额": 'cf.operating.Outflow.BorrowedFunds',
     },
     # CITIC Securities 2021 Q3 includes perpetual-bond proceeds in the
     # capital-contribution amount; retain the included detail without adding
@@ -50,9 +50,9 @@ SOURCE_CASH_FLOW_ROWS = {
     # Keep the report's CIP payment and other-equity distribution distinct.
     "de6d39993d3e3388fd33262b456eeabc": {
         "经营活动现金流入：同业及其他金融机构存放款项净额": 'cf.operating.Inflow.39',
-        "经营活动现金流出：同业及其他金融机构存放款项净额": 'cf.operating.Outflow.21',
-        "经营活动现金流出：存放中央银行款项净额": 'cf.operating.Outflow.05',
-        "经营活动现金流出：以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.27',
+        "经营活动现金流出：同业及其他金融机构存放款项净额": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
+        "经营活动现金流出：存放中央银行款项净额": 'cf.operating.Outflow.CentralBankInterbankDeposits',
+        "经营活动现金流出：以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.TradingFinancialAssets',
         "支付给其他权益工具持有者的股利或利息": 'cf.financing.Outflow.18',
     },
     # CITIC Securities 2022 Q3 includes perpetual-bond proceeds in the
@@ -64,7 +64,7 @@ SOURCE_CASH_FLOW_ROWS = {
     # CITIC Securities 2021 Q1 places the repurchase-funds net decrease among
     # operating inflows. Retain the source label and classify by that placement.
     "6636dd29e93ffc65dc7e8dee4c2e0a76": {
-        "回购业务资金净减少额": 'cf.operating.Inflow.19',
+        "回购业务资金净减少额": 'cf.operating.Inflow.Repos',
     },
     # CITIC Securities 2020 Q3 prints the subsidiary-acquisition cash line
     # within investing cash inflows (and includes it in that subtotal), despite
@@ -76,25 +76,25 @@ SOURCE_CASH_FLOW_ROWS = {
     # operating outflows; classify it in that section while retaining its
     # source wording in the manual statement.
     "166f155a6b08ed8955d8d897d02a0a2a": {
-        "代理买卖证券收到的现金净额": 'cf.operating.Outflow.51',
+        "代理买卖证券收到的现金净额": 'cf.operating.Outflow.SecuritiesBrokeragePayments',
     },
     # CITIC Securities 2018 Q3 reports disposal of trading financial assets
     # as a net operating cash-flow movement. Keep the exact source caption
     # and aggregate it with the trading-financial-assets cash-flow item.
     "0f278d59c0c01ec5dc78bd7313591fe7": {
-        "处置交易性金融资产净额": 'cf.operating.Outflow.27',
+        "处置交易性金融资产净额": 'cf.operating.Outflow.TradingFinancialAssets',
     },
     # CITIC Securities 2017 annual report presents proceeds from disposing of
     # trading financial assets in operating cash inflows; use the matching
     # financial-asset decrease item rather than the generic increase item.
     "8e9749516914805199d429bce8e37002": {
-        "处置以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Inflow.33',
+        "处置以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Inflow.TradingFinancialAssets',
     },
     # CITIC Securities 2017 Q3 places the trading-instrument cash movement
     # within operating inflows and available-for-sale proceeds within
     # investing inflows; map by those printed sections.
     "2d3902465e1dcdf1e4e6c08f624d2b83": {
-        "以公允价值计量且其变动计入当期损益的金融工具净增加额": 'cf.operating.Inflow.33',
+        "以公允价值计量且其变动计入当期损益的金融工具净增加额": 'cf.operating.Inflow.TradingFinancialAssets',
         "可供出售金融资产净增加额": 'cf.investing.Inflow.09',
     },
     # CITIC Securities 2017 Q1 lists trading-asset and funds-lent movements
@@ -102,8 +102,8 @@ SOURCE_CASH_FLOW_ROWS = {
     # investing inflows. Resolve the signed disclosures by their statement
     # placement while retaining the source captions in the export.
     "d0e2ca212e10f45c2735327322ddba4f": {
-        "以公允价值计量且其变动计入当期损益的金融工具净增加额": 'cf.operating.Outflow.27',
-        "拆出资金净流出额": 'cf.operating.Outflow.09',
+        "以公允价值计量且其变动计入当期损益的金融工具净增加额": 'cf.operating.Outflow.TradingFinancialAssets',
+        "拆出资金净流出额": 'cf.operating.Outflow.InterbankLending',
         "可供出售金融资产净增加额": 'cf.investing.Inflow.09',
     },
     # CITIC Securities 2026 Q1 reports perpetual-bond proceeds as a detail
@@ -126,9 +126,9 @@ SOURCE_CASH_FLOW_ROWS = {
     # it also lists perpetual-bond proceeds as included detail in capital
     # contributions. Keep the source rows and resolve them by their placement.
     "361943fe584e2f3332f7bc9e056b11d0": {
-        "为交易目的而持有的金融资产净变动额": 'cf.operating.Inflow.33',
-        "融出资金净变动额": 'cf.operating.Inflow.04',
-        "拆入资金净变动额": 'cf.operating.Outflow.31',
+        "为交易目的而持有的金融资产净变动额": 'cf.operating.Inflow.TradingFinancialAssets',
+        "融出资金净变动额": 'cf.operating.Inflow.MarginFinancingDecrease',
+        "拆入资金净变动额": 'cf.operating.Outflow.BorrowedFunds',
         "发行永续债收到的现金": 'cf.financing.Inflow.01.02',
     },
     # CITIC Securities 2024 Q3 reports perpetual-bond proceeds and a
@@ -148,20 +148,20 @@ SOURCE_CASH_FLOW_ROWS = {
     # while mapping the former to its dedicated chart item and the latter to
     # included-detail item 83.01.01.02.
     "9c474e5e7f4c7889ba1c29ce52ec4a42": {
-        "为交易目的而持有的金融资产现金净额": 'cf.operating.Outflow.27',
+        "为交易目的而持有的金融资产现金净额": 'cf.operating.Outflow.TradingFinancialAssets',
         "其中：发行永续债收到的现金": 'cf.financing.Inflow.01.02',
         "发行永续债收到的现金": 'cf.financing.Inflow.01.02',
     },
     # CITIC Securities 2018 interim cash-flow statement labels two
     # operating outflow components in wording that otherwise remains unmapped.
     "40b709ba4f75026bbbf3a2cbe2f8e9e2": {
-        "处置交易性金融资产净额": 'cf.operating.Outflow.27',
-        "拆入资金净减少额": 'cf.operating.Outflow.31',
+        "处置交易性金融资产净额": 'cf.operating.Outflow.TradingFinancialAssets',
+        "拆入资金净减少额": 'cf.operating.Outflow.BorrowedFunds',
     },
     # CITIC Securities 2019 interim report places this trading-asset net
     # disposal row in operating outflows; keep its subtotal classification.
     "0c5204edc047987cf21e504664f4092b": {
-        "处置交易性金融资产净额": 'cf.operating.Outflow.27',
+        "处置交易性金融资产净额": 'cf.operating.Outflow.TradingFinancialAssets',
     },
     # CITIC Securities 2021 annual report shows perpetual-bond proceeds as a
     # detail included in contributions, not as a second bond-proceeds row.
@@ -174,7 +174,7 @@ SOURCE_CASH_FLOW_ROWS = {
     # Perpetual-bond proceeds are a detail of capital contributions, not a
     # second financing receipt. Keep both source captions unchanged.
     "4094d19f97de6eac9ad1558070f3a11f": {
-        "为交易目的而持有的金融资产净变动额": 'cf.operating.Inflow.33',
+        "为交易目的而持有的金融资产净变动额": 'cf.operating.Inflow.TradingFinancialAssets',
         "发行永续债收到的现金": 'cf.financing.Inflow.01.02',
         "其中：发行永续债收到的现金": 'cf.financing.Inflow.01.02',
     },
@@ -210,8 +210,8 @@ SOURCE_CASH_FLOW_ROWS = {
     # deposit movements and full-width slash forms in cash-flow subtotals.
     # Keep those exact labels in the export while classifying their amounts.
     "f90f3f9b172350d0806aab2c8d6e1150": {
-        "吸收存款和同业及其他金融机构存放款项净增加额": 'cf.operating.Inflow.03',
-        "吸收存款和同业及其他金融机构存放款项净减少额": 'cf.operating.Outflow.21',
+        "吸收存款和同业及其他金融机构存放款项净增加额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "吸收存款和同业及其他金融机构存放款项净减少额": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
         "经营活动产生/(使用)的现金流量净额": 'cf.operating',
         "投资活动(使用)/产生的现金流量净额": 'cf.investing',
         "现金及现金等价物净增加/额": 'cf.CashEquivalentsNetIncrease',
@@ -220,34 +220,34 @@ SOURCE_CASH_FLOW_ROWS = {
     # movements; preserve it and classify increases/decreases under the chart's
     # operating cash-flow deposit items.
     "0adfb2980b4254f4f6b85175de81c12c": {
-        "吸收存款和同业及其他金融机构存放款项净增加额": 'cf.operating.Inflow.03',
-        "吸收存款和同业及其他金融机构存放款项净减少额": 'cf.operating.Outflow.21',
+        "吸收存款和同业及其他金融机构存放款项净增加额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "吸收存款和同业及其他金融机构存放款项净减少额": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
     },
     # SF Holding 2020 annual report uses a fuller caption for its deposit
     # outflow; classify it with the chart's operating deposit-decrease item.
     "a46cf80d130d74f3c0ae93bd578a5207": {
-        "吸收存款和同业及其他金融机构存放款项净减少额": 'cf.operating.Outflow.21',
+        "吸收存款和同业及其他金融机构存放款项净减少额": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
     },
     # SF Holding 2021 interim report presents absorbed deposits as a separate
     # operating cash inflow. Map the exact source caption to the chart's
     # customer-deposit movement item while retaining the reported label.
     "1a2939e8dfd41910931d3c9abe678823": {
-        "吸收存款净增加额": 'cf.operating.Inflow.03',
+        "吸收存款净增加额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
     },
     # China Shenhua 2021 annual report separately presents term deposits and
     # restricted-use funds within investing outflows; preserve both captions
     # in the export and aggregate them into chart item 82.02.09 for digestion.
     "aa1af251e2cc640a0ad4cc7feb889f33": {
-        "存放于金融机构的定期存款": 'cf.investing.Outflow.09',
-        "存放于金融机构的限制用途资金": 'cf.investing.Outflow.09',
+        "存放于金融机构的定期存款": 'cf.investing.Outflow.DepositsAndOtherPayments',
+        "存放于金融机构的限制用途资金": 'cf.investing.Outflow.DepositsAndOtherPayments',
     },
     # China Shenhua 2022 annual report separately presents term deposits and
     # restricted-use funds within investing outflows, and subsidiary
     # non-controlling-interest acquisition within financing outflows. Preserve
     # the source captions while aggregating to the chart's corresponding items.
     "ea1e918777d5362ab63ff05563ed0d4a": {
-        "存放于金融机构的定期存款": 'cf.investing.Outflow.09',
-        "存放于金融机构的限制用途资金": 'cf.investing.Outflow.09',
+        "存放于金融机构的定期存款": 'cf.investing.Outflow.DepositsAndOtherPayments',
+        "存放于金融机构的限制用途资金": 'cf.investing.Outflow.DepositsAndOtherPayments',
         "收购子公司少数股东股权支付的现金": 'cf.financing.Outflow.16',
     },
     # China Shenhua 2024 annual report separately presents restricted-use
@@ -256,13 +256,13 @@ SOURCE_CASH_FLOW_ROWS = {
     # existing 82.02.09 synonym (omitting only "净额"); aggregate these source
     # rows for digestion while preserving each row in the exported statement.
     "bd4df7fc72dbf66da7d26ab0745010ba": {
-        "存放于金融机构的限制用途资金": 'cf.investing.Outflow.09',
+        "存放于金融机构的限制用途资金": 'cf.investing.Outflow.DepositsAndOtherPayments',
     },
     # China Shenhua 2023 annual report uses the same restricted-deposit
     # caption under investing cash outflows; aggregate the separately shown
     # amount with term deposits without changing the exported source row.
     "014ecde9ed13e336d9d68a9dcf206cd7": {
-        "存放于金融机构的限制用途资金": 'cf.investing.Outflow.09',
+        "存放于金融机构的限制用途资金": 'cf.investing.Outflow.DepositsAndOtherPayments',
     },
     # Shanghai Silicon 2021 separately reports cash paid to acquire minority
     # interests in subsidiaries in financing activities; preserve it as the
@@ -273,45 +273,45 @@ SOURCE_CASH_FLOW_ROWS = {
     # Shanghai Silicon 2024 Q1 separately reports a third-party loan payment
     # alongside its general investing payment.
     "fe85f1f53e362305035ac397a7065c35": {
-        "向第三方贷款支付的现金": 'cf.investing.Outflow.03',
+        "向第三方贷款支付的现金": 'cf.investing.Outflow.InvestmentPayments',
     },
     # Shanghai Silicon reports shareholder loans and bond proceeds as
     # separate financing receipts. Keep the captions and map each to its
     # appropriate financing item; shareholder loans aggregate with borrowings.
     "f8aa8b1a647dd27c38f2498789492a09": {
         "取得股东借款收到的现金": 'cf.financing.Inflow.03',
-        "取得发行债券收到的现金": 'cf.financing.Inflow.04',
+        "取得发行债券收到的现金": 'cf.financing.Inflow.ShareIssuanceProceeds',
     },
     "37d982f91ab164a2c4594246a0a80cac": {
         "取得股东借款收到的现金": 'cf.financing.Inflow.03',
-        "发行债券收到的现金": 'cf.financing.Inflow.04',
+        "发行债券收到的现金": 'cf.financing.Inflow.ShareIssuanceProceeds',
     },
     "84b7db5e17b151dc3b1ac406fb4ecf32": {
         "取得股东借款收到的现金": 'cf.financing.Inflow.03',
-        "发行债券收到的现金": 'cf.financing.Inflow.04',
+        "发行债券收到的现金": 'cf.financing.Inflow.ShareIssuanceProceeds',
     },
     # The 2024 interim report separately presents a third-party loan payment
     # within investing activities, alongside the general investment payment.
     "8809746b5de3116440da40406b1ff3b4": {
-        "向第三方提供借款支付的现金": 'cf.investing.Outflow.03',
+        "向第三方提供借款支付的现金": 'cf.investing.Outflow.InvestmentPayments',
     },
     # Shanghai Silicon 2019 separately reports loans to related parties as
     # investing outflows; classify this source-specific investment payment
     # under cash paid for investments while retaining the reported caption.
     "efd09373f33b0e5e9f3b9c212b7638b2": {
-        "向关联方贷款支付的现金": 'cf.investing.Outflow.03',
+        "向关联方贷款支付的现金": 'cf.investing.Outflow.InvestmentPayments',
     },
     # Ping An 2020 Q1 and 2019 Q1 report valid bank cash-flow captions that
     # need exact source mappings; 2019 Q1 separates subsidiary disposal cash.
     "af7af8d2a0d8daca4d94492ab5b0e348": {
-        "保险业务拆入资金净变动额": 'cf.financing.Inflow.07',
+        "保险业务拆入资金净变动额": 'cf.financing.Inflow.MinorityContributions',
     },
     "75139aabfb4003a16eb6a08f619a9ab6": {
         "收购子公司收到的现金净额": 'cf.investing.Inflow.13',
     },
     "a91abdfb50609f4a72b0448352d23d7b": {
-        "为交易目的而持有的金融资产的净增加额": 'cf.operating.Outflow.27',
-        "处置子公司减少的现金净额": 'cf.investing.Outflow.15',
+        "为交易目的而持有的金融资产的净增加额": 'cf.operating.Outflow.TradingFinancialAssets',
+        "处置子公司减少的现金净额": 'cf.investing.Outflow.SubsidiariesDisposal',
     },
     # Ping An Bank 2017 Q3 splits dividend/bond-interest payments and reports
     # repayment of previously issued other equity instruments separately.
@@ -323,77 +323,77 @@ SOURCE_CASH_FLOW_ROWS = {
     # Ping An 2019 presents the minority-interest acquisition payment as a
     # separate investing cash-flow component under its acquisition subtotal.
     "5ee42414804ed0fc723d71b8d7794678": {
-        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.07',
-        "收购子公司支付的现金净额": 'cf.investing.Outflow.07',
+        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
+        "收购子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
 
     # Ping An 2020 Q3 uses the same separately disclosed insurance borrowing
     # inflow as its annual report; include it in financing cash inflows.
     "d7e2bec26009576a9cb3e9d0349a8970": {
-        "保险业务拆入资金净变动额": 'cf.financing.Inflow.07',
+        "保险业务拆入资金净变动额": 'cf.financing.Inflow.MinorityContributions',
     },
     # Ping An 2018 uses bank-specific deposit/borrowing captions; its
     # borrowing inflow is the standard net increase in funds borrowed. The
     # minority-stake purchase is a general investment payment in this source.
     "bbe3abfde36c1f098c58ab22becfd663": {
-        "银行业务及证券业务拆借资金净增加额": 'cf.operating.Inflow.07',
-        "购买子公司部分少数股权支付的现金": 'cf.investing.Outflow.07',
-        "收购子公司支付的现金净额": 'cf.investing.Outflow.07',
+        "银行业务及证券业务拆借资金净增加额": 'cf.operating.Inflow.FinancialInstitutionBorrowings',
+        "购买子公司部分少数股权支付的现金": 'cf.investing.Outflow.SubsidiariesAcquisition',
+        "收购子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
     # Ping An 2016 reports a banking-business borrowing inflow and two
     # subsidiary acquisition/disposal rows under investing activities.
     "c2cec08565f4f592e650949a71dd9f0c": {
-        "银行业务及证券业务拆借资金净增加额": 'cf.operating.Inflow.07',
-        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.07',
-        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.07',
+        "银行业务及证券业务拆借资金净增加额": 'cf.operating.Inflow.FinancialInstitutionBorrowings',
+        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
+        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
     # Ping An quarterly cash-flow tables separately disclose policyholder
     # pledge-loan increases and bank loan advances; combine them under the
     # chart's single loans-and-advances outflow item for these reports.
     "8ecbc67e849d7ecb8e66a92d1c7e2dbd": {
-        "保单质押贷款净增加额": 'cf.operating.Outflow.03',
-        "发放贷款及垫款净增加额": 'cf.operating.Outflow.03',
+        "保单质押贷款净增加额": 'cf.operating.Outflow.LoansAndAdvances',
+        "发放贷款及垫款净增加额": 'cf.operating.Outflow.LoansAndAdvances',
     },
     "1ba2ea70215692efaa7f93dd5d8dd872": {
-        "保单质押贷款净增加额": 'cf.operating.Outflow.03',
-        "发放贷款及垫款净增加额": 'cf.operating.Outflow.03',
+        "保单质押贷款净增加额": 'cf.operating.Outflow.LoansAndAdvances',
+        "发放贷款及垫款净增加额": 'cf.operating.Outflow.LoansAndAdvances',
     },
     "fb302691645f5bc03f7d8feebab45cb3": {
-        "保单质押贷款净增加额": 'cf.operating.Outflow.03',
-        "发放贷款及垫款净增加额": 'cf.operating.Outflow.03',
+        "保单质押贷款净增加额": 'cf.operating.Outflow.LoansAndAdvances',
+        "发放贷款及垫款净增加额": 'cf.operating.Outflow.LoansAndAdvances',
     },
     "5472dc792394bcc760e8d48020e87c6e": {
-        "客户存款和银行同业存放款项净减少额": 'cf.operating.Outflow.21',
-        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.13',
-        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.07',
+        "客户存款和银行同业存放款项净减少额": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
+        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.SubsidiaryMinorityStakePurchase',
+        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
     "81eb477336b6d18972c3ebd6be09758e": {
         "收购子公司收到的现金净额": 'cf.investing.Inflow.07',
         "处置子公司收到的现金净额": 'cf.investing.Inflow.07',
     },
     "ae396d3d1197c7e4d72c89c49921e36a": {
-        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.13',
-        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.07',
+        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.SubsidiaryMinorityStakePurchase',
+        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
         "保险业务卖出回购资金净增加额": 'cf.financing.Inflow.09',
     },
     "5e35e38302b85f17ca3a9db0277ec564": {
-        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.13',
-        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.07',
+        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.SubsidiaryMinorityStakePurchase',
+        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
     "38c6f0bc56cd5f9193a4e3aee43c109e": {
-        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.13',
-        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.07',
-        "客户存款和银行同业存放款项净减少额": 'cf.operating.Outflow.21',
+        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.SubsidiaryMinorityStakePurchase',
+        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
+        "客户存款和银行同业存放款项净减少额": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
         "保险业务卖出回购资金净减少额": 'cf.financing.Outflow.19',
     },
     "c68f6bb2df03fe97f755140de007d56a": {
-        "收购子公司支付的现金净额": 'cf.investing.Outflow.07',
-        "处置子公司支付的现金净额": 'cf.investing.Outflow.07',
-        "保险业务拆入资金净变动额": 'cf.financing.Inflow.07',
+        "收购子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
+        "处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
+        "保险业务拆入资金净变动额": 'cf.financing.Inflow.MinorityContributions',
     },
     "32122b26f5bcde29ca6cb161af08eb95": {
         "投资活动(使用)/产生的现金流量净额": 'cf.investing',
-        "收购子公司支付的现金净额": 'cf.investing.Outflow.07',
+        "收购子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
     "8a1a6132c56308e3f42e07288f290b20": {
         "投资活动产生/(使用)的现金流量净额": 'cf.investing',
@@ -412,7 +412,7 @@ SOURCE_CASH_FLOW_ROWS = {
     # Guolian Minsheng's 2025 consolidated cash-flow statement describes the
     # net increase in brokerage client funds as cash received from brokerage.
     "1d4f40c8caee1052a5c4bf95ccbdeef5": {
-        "代理买卖证券收到的现金净额": 'cf.operating.Inflow.21',
+        "代理买卖证券收到的现金净额": 'cf.operating.Inflow.SecuritiesBrokerageReceipts',
     },
     # Ping An's 2017 annual report uses the separate finance-leasing
     # outflow item; keep it distinct from the bank's account receivable flow.
@@ -420,8 +420,8 @@ SOURCE_CASH_FLOW_ROWS = {
     # outflow; aggregate this with the other borrowing decrease disclosed in
     # the same subtotal.
     "3a87a95a7e237de65566625acba97628": {
-        "银行业务及证券业务拆借资金净减少额": 'cf.operating.Outflow.31',
-        "融资租赁业务借款净减少额": 'cf.operating.Outflow.31',
+        "银行业务及证券业务拆借资金净减少额": 'cf.operating.Outflow.BorrowedFunds',
+        "融资租赁业务借款净减少额": 'cf.operating.Outflow.BorrowedFunds',
     },
     "088bc20d0fd9f3f9e7ee06a9aa3550a7": {"发行永续债收到的现金": 'cf.financing.Inflow.01.02'},
     "a98b7f154a3d84feda05d3213ae113be": {"发行永续债收到的现金": 'cf.financing.Inflow.01.02'},
@@ -446,8 +446,8 @@ SOURCE_CASH_FLOW_ROWS = {
     "c4aa450f3cd95947c2b8e5a628088176": {"发行永续债收到的现金": 'cf.financing.Inflow.01.02'},
     "635503961b0f75f62791b281e71bda54": {"发行永续债收到的现金": 'cf.financing.Inflow.01.02'},
     "2ef5e91c44dafdb484e8cc0211483116": {
-        "投资支付的现金": 'cf.investing.Outflow.03',
-        "取得联营及合营企业支付的现金": 'cf.investing.Outflow.03',
+        "投资支付的现金": 'cf.investing.Outflow.InvestmentPayments',
+        "取得联营及合营企业支付的现金": 'cf.investing.Outflow.InvestmentPayments',
         "为发行债务证券支付的现金": 'cf.financing.Outflow.05',
         "为发行和赎回其他权益工具支付的现金": 'cf.financing.Outflow.05',
         "购买子公司少数股东权益支付的现金": 'cf.financing.Outflow.05',
@@ -456,16 +456,16 @@ SOURCE_CASH_FLOW_ROWS = {
     # labels identify rows whose amounts are components of the same chart
     # item and may therefore be safely aggregated during digestion.
     "721cf2bf3ebc5dbff53650dd00b98e48": {
-        "客户存款净额": 'cf.operating.Inflow.03',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.03',
-        "存放同业及其他金融机构款项净额": 'cf.operating.Outflow.05',
-        "投资联营及合营企业支付的现金": 'cf.investing.Outflow.03',
-        "投资支付的现金": 'cf.investing.Outflow.03',
-        "购建固定资产、无形资产和其他长期资产支付的现金": 'cf.investing.Outflow.01',
-        "购建固定资产、无形资产和其他 长期资产支付的现金": 'cf.investing.Outflow.01',
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
+        "客户存款净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "存放同业及其他金融机构款项净额": 'cf.operating.Outflow.CentralBankInterbankDeposits',
+        "投资联营及合营企业支付的现金": 'cf.investing.Outflow.InvestmentPayments',
+        "投资支付的现金": 'cf.investing.Outflow.InvestmentPayments',
+        "购建固定资产、无形资产和其他长期资产支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
+        "购建固定资产、无形资产和其他 长期资产支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
         "偿还债务证券支付的现金": 'cf.financing.Outflow.01',
-        "支付的利息、手续费及佣金的现金": 'cf.operating.Outflow.11',
+        "支付的利息、手续费及佣金的现金": 'cf.operating.Outflow.InterestFeesCommissionsPaid',
         "支付债务证券利息": 'cf.financing.Outflow.03',
         "分配普通股股利所支付的现金": 'cf.financing.Outflow.03',
         "支付给其他权益工具持有者的股利或利息": 'cf.financing.Outflow.03',
@@ -477,40 +477,40 @@ SOURCE_CASH_FLOW_ROWS = {
     # and financing cash flows. Aggregate only these source-verified rows
     # into the chart's corresponding statement items.
     "eebd969017e800e968cd64b7d5927725": {
-        "客户存款净额": 'cf.operating.Inflow.03',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.03',
-        "存款证净额": 'cf.operating.Inflow.45',
-        "收回投资收到的现金": 'cf.investing.Inflow.01',
+        "客户存款净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "存款证净额": 'cf.operating.Inflow.NetCertificatesOfDeposit',
+        "收回投资收到的现金": 'cf.investing.Inflow.InvestmentRecoveries',
         "取得投资收益收到的现金": 'cf.investing.Inflow.03',
         "处置固定资产、无形资产和其他长期资产(不含抵债资产)收回的现金": 'cf.investing.Inflow.05',
-        "投资支付的现金": 'cf.investing.Outflow.03',
-        "投资联营及合营企业所支付的现金": 'cf.investing.Outflow.03',
-        "购建固定资产、无形资产和其他长期资产支付的现金": 'cf.investing.Outflow.01',
-        "购建固定资产、无形资产和其他 长期资产支付的现金": 'cf.investing.Outflow.01',
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
-        "增加在建工程所支付的现金": 'cf.investing.Outflow.01',
+        "投资支付的现金": 'cf.investing.Outflow.InvestmentPayments',
+        "投资联营及合营企业所支付的现金": 'cf.investing.Outflow.InvestmentPayments',
+        "购建固定资产、无形资产和其他长期资产支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
+        "购建固定资产、无形资产和其他 长期资产支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
+        "增加在建工程所支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
         "支付债务证券利息": 'cf.financing.Outflow.03',
         "分配普通股股利所支付的现金": 'cf.financing.Outflow.03',
         "支付给其他权益工具持有者的股利或利息": 'cf.financing.Outflow.03',
         "支付给少数股东的股利": 'cf.financing.Outflow.03',
     },
     "3cffaaf7631b67b1464fec2f7b6c9fcb": {
-        "客户存款净额": 'cf.operating.Inflow.03',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.03',
-        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.29',
-        "存放中央银行款项净额": 'cf.operating.Inflow.29',
-        "投资联营及合营企业支付的现金": 'cf.investing.Outflow.03',
-        "投资支付的现金": 'cf.investing.Outflow.03',
+        "客户存款净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.CentralBankInterbankDeposits',
+        "存放中央银行款项净额": 'cf.operating.Inflow.CentralBankInterbankDeposits',
+        "投资联营及合营企业支付的现金": 'cf.investing.Outflow.InvestmentPayments',
+        "投资支付的现金": 'cf.investing.Outflow.InvestmentPayments',
         "支付债务证券利息": 'cf.financing.Outflow.03',
         "分配普通股股利支付的现金": 'cf.financing.Outflow.03',
         "支付给其他权益工具持有者的股利或利息": 'cf.financing.Outflow.03',
         "支付给少数股东的股利": 'cf.financing.Outflow.03',
     },
     "281d5699d7de61e8474f0af8680dbf47": {
-        "客户存款净额": 'cf.operating.Inflow.03',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.03',
-        "投资联营及合营企业支付的现金": 'cf.investing.Outflow.03',
-        "投资支付的现金": 'cf.investing.Outflow.03',
+        "客户存款净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "投资联营及合营企业支付的现金": 'cf.investing.Outflow.InvestmentPayments',
+        "投资支付的现金": 'cf.investing.Outflow.InvestmentPayments',
         "支付债务证券利息": 'cf.financing.Outflow.03',
         "分配普通股股利所支付的现金": 'cf.financing.Outflow.03',
         "支付给其他权益工具持有者的股利或利息": 'cf.financing.Outflow.03',
@@ -519,54 +519,54 @@ SOURCE_CASH_FLOW_ROWS = {
     "3973ff210ca6ac009b3df710f5b89afd": {
         "收到已到期于金融机构的定期存款": 'cf.investing.Inflow.09',
         "收回于金融机构的限制用途资金的净额": 'cf.investing.Inflow.09',
-        "存放于金融机构的定期存款": 'cf.investing.Outflow.09',
-        "存放于金融机构的限制用途资金的净额": 'cf.investing.Outflow.09',
+        "存放于金融机构的定期存款": 'cf.investing.Outflow.DepositsAndOtherPayments',
+        "存放于金融机构的限制用途资金的净额": 'cf.investing.Outflow.DepositsAndOtherPayments',
     },
     # This source presents acquisition and disposal cash flows for subsidiaries
     # as separate rows, both of which belong to the chart's combined item 82.02.07.
     "b237481e52e63b8d1c54d221972f0e1c": {
-        "购买子公司及其他经营单位支付的现金净额": 'cf.investing.Outflow.07',
-        "处置子公司及其他经营单位支付的现金净额": 'cf.investing.Outflow.07',
+        "购买子公司及其他经营单位支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
+        "处置子公司及其他经营单位支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
     # This report prints the subsidiary disposal cash item with a "收到"
     # caption inside the investing outflow section; its amount reconciles as
     # an outflow (82.02.07), not as disposal proceeds (82.01.07).
     "e1d0ce810c02976624968ad2e808ed35": {
-        "处置子公司收到的现金净额": 'cf.investing.Outflow.07',
+        "处置子公司收到的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
     # SAIC 2016 separately presents cash paid to acquire and dispose of
     # subsidiaries; both detail rows reconcile to the combined investing item.
     "37a853a5c9a2ba57c52ec7b005cc2640": {
-        "取得子公司支付的现金净额": 'cf.investing.Outflow.07',
-        "处置子公司支付的现金净额": 'cf.investing.Outflow.07',
+        "取得子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
+        "处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
     # Ping An 2017 presents a minority-interest purchase and the net cash
     # from subsidiary acquisitions/disposals as separate details of 82.02.07.
     "25adfef7f624057fb755889a67f86ac2": {
-        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.07',
+        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
     # Guotai Junan Capital reports securities-investment movements in
     # operating cash flows; preserve the source's separate asset categories.
     "05b640b1774a03e7285bfc4d12688bf8": {
-        "债权投资净减少额": 'cf.operating.Inflow.49',
-        "其他债权投资净增加额": 'cf.operating.Outflow.39',
-        "其他权益工具净增加额": 'cf.operating.Outflow.43',
-        "返售业务净增加额": 'cf.operating.Outflow.23',
+        "债权投资净减少额": 'cf.operating.Inflow.DebtInvestmentsNetDecrease',
+        "其他债权投资净增加额": 'cf.operating.Outflow.OtherDebtInvestments',
+        "其他权益工具净增加额": 'cf.operating.Outflow.OtherEquityInstruments',
+        "返售业务净增加额": 'cf.operating.Outflow.ReverseRepos',
     },
     "264e5fece516306185779b9d1be59d77": {
-        "债权投资净增加额": 'cf.operating.Outflow.37',
-        "其他债权投资净增加额": 'cf.operating.Outflow.39',
-        "其他权益工具净增加额": 'cf.operating.Outflow.43',
-        "融出资金净增加额": 'cf.operating.Outflow.45',
-        "返售业务净增加额": 'cf.operating.Outflow.23',
+        "债权投资净增加额": 'cf.operating.Outflow.DebtInvestmentsNetIncrease',
+        "其他债权投资净增加额": 'cf.operating.Outflow.OtherDebtInvestments',
+        "其他权益工具净增加额": 'cf.operating.Outflow.OtherEquityInstruments',
+        "融出资金净增加额": 'cf.operating.Outflow.MarginFinancingIncrease',
+        "返售业务净增加额": 'cf.operating.Outflow.ReverseRepos',
     },
     "430c247d061eff1a79e7af375f0b6b2c": {
-        "债权投资净减少额": 'cf.operating.Inflow.49',
-        "返售业务净增加额": 'cf.operating.Inflow.41',
-        "其他债券投资净增加额": 'cf.operating.Outflow.41',
-        "融出资金净增加额": 'cf.operating.Outflow.45',
-        "回购业务资金净减少额": 'cf.operating.Outflow.25',
-        "其他权益工具净增加额": 'cf.operating.Outflow.43',
+        "债权投资净减少额": 'cf.operating.Inflow.DebtInvestmentsNetDecrease',
+        "返售业务净增加额": 'cf.operating.Inflow.ReverseRepos',
+        "其他债券投资净增加额": 'cf.operating.Outflow.OtherBondInvestments',
+        "融出资金净增加额": 'cf.operating.Outflow.MarginFinancingIncrease',
+        "回购业务资金净减少额": 'cf.operating.Outflow.Repos',
+        "其他权益工具净增加额": 'cf.operating.Outflow.OtherEquityInstruments',
     },
     # China Railway Rolling Stock classifies the subsidiary minority-interest
     # acquisition payment within financing outflows in these annual reports.
@@ -595,22 +595,22 @@ SOURCE_CASH_FLOW_ROWS = {
     # despite the caption saying "net increase". Preserve the row and classify
     # it by its reported cash-inflow section as customer-loan cash received.
     "e9a18038b660f40e14f65d1a9a404831": {
-        "客户贷款及垫款净增加额": 'cf.operating.Inflow.27',
+        "客户贷款及垫款净增加额": 'cf.operating.Inflow.LoansAndAdvances',
     },
     # ICBC 2025 Q3: aggregate separately disclosed deposits into the chart's
     # combined bank-deposit item; classify the paired reserve/trading-asset
     # outflows and detailed construction/debt-interest/dividend rows by section.
     "2244f5d22959a543d08692e503bdb4fc": {
-        "客户存款净额": 'cf.operating.Inflow.03',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.03',
-        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.29',
-        "存放中央银行款项净额": 'cf.operating.Inflow.29',
-        "存放中央银行款项净额(经营活动现金流出)": 'cf.operating.Outflow.05',
-        "以公允价值计量且其变动计入当期损益的金融资产净额(经营活动现金流出)": 'cf.operating.Outflow.27',
-        "投资支付的现金": 'cf.investing.Outflow.03',
-        "投资联营及合营企业所支付的现金": 'cf.investing.Outflow.03',
-        "购建固定资产、无形资产和其他长期资产支付的现金": 'cf.investing.Outflow.01',
-        "增加在建工程所支付的现金": 'cf.investing.Outflow.01',
+        "客户存款净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.CentralBankInterbankDeposits',
+        "存放中央银行款项净额": 'cf.operating.Inflow.CentralBankInterbankDeposits',
+        "存放中央银行款项净额(经营活动现金流出)": 'cf.operating.Outflow.CentralBankInterbankDeposits',
+        "以公允价值计量且其变动计入当期损益的金融资产净额(经营活动现金流出)": 'cf.operating.Outflow.TradingFinancialAssets',
+        "投资支付的现金": 'cf.investing.Outflow.InvestmentPayments',
+        "投资联营及合营企业所支付的现金": 'cf.investing.Outflow.InvestmentPayments',
+        "购建固定资产、无形资产和其他长期资产支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
+        "增加在建工程所支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
         "支付债务证券利息": 'cf.financing.Outflow.03',
         "支付给其他权益工具持有者的股利或利息": 'cf.financing.Outflow.03',
         "支付给少数股东的股利": 'cf.financing.Outflow.03',
@@ -620,12 +620,12 @@ SOURCE_CASH_FLOW_ROWS = {
     # operating outflow subtotal. Map by the printed section and aggregate
     # the separately reported pieces only where the chart has a combined item.
     "339b1e2903dab478cd89dc84e69b6126": {
-        "客户存款净额": 'cf.operating.Inflow.03',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.03',
-        "存放中央银行款项净额": 'cf.operating.Outflow.05',
-        "存款证净额": 'cf.operating.Outflow.21',
-        "以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.27',
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
+        "客户存款净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "存放中央银行款项净额": 'cf.operating.Outflow.CentralBankInterbankDeposits',
+        "存款证净额": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
+        "以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.TradingFinancialAssets',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
         "支付债务证券利息": 'cf.financing.Outflow.03',
         "支付给其他权益工具持有者的股利或利息": 'cf.financing.Outflow.03',
         "支付给少数股东的股利": 'cf.financing.Outflow.03',
@@ -635,33 +635,33 @@ SOURCE_CASH_FLOW_ROWS = {
     # progress spending alongside fixed-asset acquisition. Preserve and
     # aggregate only those source-verified components into their chart items.
     "23ca8b0f223600a89f1908195e029986": {
-        "客户存款净额": 'cf.operating.Inflow.03',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.03',
-        "以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.27',
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
+        "客户存款净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.TradingFinancialAssets',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
     },
     # ICBC 2024 annual statement separately reports customer and interbank
     # deposit inflows, reserve deposit decreases, trading-asset outflows,
     # and construction-in-progress spending. Aggregate the equivalent rows
     # while using section context for the repeated financial-liability label.
     "7f03343ca3efe71dc5e8a43dd29ed0b0": {
-        "客户存款净额": 'cf.operating.Inflow.03',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.03',
-        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.29',
-        "存放中央银行款项净额": 'cf.operating.Inflow.29',
-        "以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.27',
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
-        "增加在建工程所支付的现金": 'cf.investing.Outflow.01',
+        "客户存款净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.CentralBankInterbankDeposits',
+        "存放中央银行款项净额": 'cf.operating.Inflow.CentralBankInterbankDeposits',
+        "以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.TradingFinancialAssets',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
+        "增加在建工程所支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
     },
     # ICBC 2024 H1 separates deposit, reserve and certificate movements
     # across operating inflows/outflows; it also presents trading-asset and
     # construction-in-progress outflows plus dividend details separately.
     "1dc200f30e090a018619fb0c03157edb": {
-        "客户存款净额": 'cf.operating.Inflow.03',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.03',
-        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.29',
-        "以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.27',
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
+        "客户存款净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.CustomerAndInterbankDeposits',
+        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.CentralBankInterbankDeposits',
+        "以公允价值计量且其变动计入当期损益的金融资产净额": 'cf.operating.Outflow.TradingFinancialAssets',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
         "支付债务证券利息": 'cf.financing.Outflow.03',
         "支付给其他权益工具持有者的股利或利息": 'cf.financing.Outflow.03',
         "支付给少数股东的股利": 'cf.financing.Outflow.03',
@@ -669,27 +669,27 @@ SOURCE_CASH_FLOW_ROWS = {
     # ICBC 2024 Q3/2023 Q3 use expanded wording for construction-in-progress
     # payments. These are included in the fixed-asset acquisition subtotal.
     "00d06c439d8eba1313214bf8a73a8b7d": {
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
         "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.39',
-        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.29',
-        "存放中央银行款项净额": 'cf.operating.Inflow.29',
+        "存放同业及其他金融机构款项净额": 'cf.operating.Inflow.CentralBankInterbankDeposits',
+        "存放中央银行款项净额": 'cf.operating.Inflow.CentralBankInterbankDeposits',
     },
     "d278b3a3cf31ad41f9e1e8e12e24c25c": {
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
-        "同业及其他金融机构存放款项净额(经营流出)": 'cf.operating.Outflow.21',
-        "以公允价值计量且其变动计入当期损益的金融资产净额(经营流入)": 'cf.operating.Inflow.34',
-        "存放中央银行款项净额": 'cf.operating.Outflow.05',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
+        "同业及其他金融机构存放款项净额(经营流出)": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
+        "以公允价值计量且其变动计入当期损益的金融资产净额(经营流入)": 'cf.operating.Inflow.FVTPLAssetDisposals',
+        "存放中央银行款项净额": 'cf.operating.Outflow.CentralBankInterbankDeposits',
     },
     "3a572f178a1796103c316817dd5240d5": {
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
         "同业及其他金融机构存放款项净额": 'cf.operating.Inflow.39',
-        "存放中央银行款项净额": 'cf.operating.Outflow.05',
+        "存放中央银行款项净额": 'cf.operating.Outflow.CentralBankInterbankDeposits',
         "经营活动产生的现金流量净额(附注四、44)": 'cf.operating',
         "年末现金及现金等价物余额(附注四、43)": 'cf.EndingCashEquivalents',
     },
     "f6c8521d7431f387de79df7185f8720f": {
-        "增加在建工程支付的现金": 'cf.investing.Outflow.01',
-        "同业及其他金融机构存放款项净额": 'cf.operating.Outflow.21',
+        "增加在建工程支付的现金": 'cf.investing.Outflow.LongTermAssetsPurchase',
+        "同业及其他金融机构存放款项净额": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
     },
 }
 

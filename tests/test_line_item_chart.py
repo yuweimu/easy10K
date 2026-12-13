@@ -86,15 +86,15 @@ class LineItemChartItemNamesTests(unittest.TestCase):
 
     def test_prefixes_and_unlisted_receipt_wording_are_not_automatic_matches(self):
         path = Path(self.temp_dir.name, "strict.txt")
-        path.write_text("cf.operating.Inflow.29|存放中央银行款项净减少额\n"
-                        "cf.financing.Inflow.04|取得借款收到的现金\n", encoding="utf-8")
+        path.write_text("cf.operating.Inflow.CentralBankInterbankDeposits|存放中央银行款项净减少额\n"
+                        "cf.financing.Inflow.ShareIssuanceProceeds|取得借款收到的现金\n", encoding="utf-8")
         chart = LineItemChart(path)
         self.assertIsNone(chart.get("存放中央银行款项"))
         self.assertIsNone(chart.get("发行某种新证券收到的现金"))
         self.assertIsNone(chart.get("发行某种新证券收到的现金", statement_type="cash_flow_statement"))
         self.assertIsNone(chart.get("存放中央银行款项净减少额", statement_type="balance_sheet"))
         self.assertEqual(chart.get("存放中央银行款项净减少额",
-                                   statement_type="cash_flow_statement").item_id, 'cf.operating.Inflow.29')
+                                   statement_type="cash_flow_statement").item_id, 'cf.operating.Inflow.CentralBankInterbankDeposits')
         from statement_item_matching import _find_statement_item
         self.assertIsNone(_find_statement_item("发行某种新证券收到的现金", chart,
                                                "cash_flow_statement")[0])
@@ -103,13 +103,13 @@ class LineItemChartItemNamesTests(unittest.TestCase):
 
     def test_family_filtering_precedes_exact_caption_selection(self):
         path = Path(self.temp_dir.name, "families.txt")
-        path.write_text("bs.Asset.Current.03|同名项目\ncf.operating.Inflow.29|同名项目\n"
+        path.write_text("bs.Asset.Current.03|同名项目\ncf.operating.Inflow.CentralBankInterbankDeposits|同名项目\n"
                         "is.TotalRevenue.03|利息收入\n"
                         "is.TotalCosts.InterestExpense|利息收入\n", encoding="utf-8")
         chart = LineItemChart(path)
         self.assertIsNone(chart.get("同名项目"))
         self.assertEqual(chart.get("同名项目", statement_type="balance_sheet").item_id, 'bs.Asset.Current.03')
-        self.assertEqual(chart.get("同名项目", statement_type="cash_flow_statement").item_id, 'cf.operating.Inflow.29')
+        self.assertEqual(chart.get("同名项目", statement_type="cash_flow_statement").item_id, 'cf.operating.Inflow.CentralBankInterbankDeposits')
         self.assertIsNone(chart.get("利息收入", statement_type="income_statement"))
         self.assertIsNone(chart.get("同名项目", statement_type="income_statement"))
 

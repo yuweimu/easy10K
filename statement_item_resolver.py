@@ -146,7 +146,7 @@ class StatementItemResolver:
                 and "吸收投资收到的现金" in label):
             # A malformed Markdown row can concatenate the financing section
             # caption with its first cash inflow item.
-            item_id = 'cf.financing.Inflow.01'
+            item_id = 'cf.financing.Inflow.EquityContributions'
         if (self.statement_type == "cash_flow_statement"
                 and self.in_investing_cash_flow_section
                 and not is_insurance_company(str(self.stock_code or ""))
@@ -155,7 +155,7 @@ class StatementItemResolver:
                 and not re.search(r"联营|合营", label)
                 and not re.search(r"部分少数股权", label)
                 and re.search(r"(?:收购|购买|取得).{0,12}支付的现金", label)):
-            item_id = 'cf.investing.Outflow.07'
+            item_id = 'cf.investing.Outflow.SubsidiariesAcquisition'
         if (self.statement_type == "cash_flow_statement"
                 and self.in_financing_cash_flow_section
                 and 'cf.financing.Outflow.03' in chart._items_by_id
