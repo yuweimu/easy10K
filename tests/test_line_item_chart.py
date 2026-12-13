@@ -15,8 +15,8 @@ class LineItemChartItemNamesTests(unittest.TestCase):
             "\n".join((
                 "bs.Asset|资产",
                 "bs.Asset.Current|流动资产",
-                "bs.Asset.Current.01|货币资金",
-                "bs.Asset.Current.01|现金",
+                "bs.Asset.Current.Cash|货币资金",
+                "bs.Asset.Current.Cash|现金",
                 "bs.Liability|负债",
                 "bs.Equity|股东权益",
                 "0|负债和股东权益总计",
@@ -37,8 +37,8 @@ class LineItemChartItemNamesTests(unittest.TestCase):
             with self.subTest(title=title):
                 names = self.chart.item_names(title)
 
-                self.assertEqual(names["货币资金"].item_id, 'bs.Asset.Current.01')
-                self.assertEqual(names["现金"].item_id, 'bs.Asset.Current.01')
+                self.assertEqual(names["货币资金"].item_id, 'bs.Asset.Current.Cash')
+                self.assertEqual(names["现金"].item_id, 'bs.Asset.Current.Cash')
                 self.assertEqual(names["负债和股东权益总计"].item_id, "0")
                 self.assertLess(list(names).index("货币资金"), list(names).index("现金"))
                 self.assertNotIn("营业收入", names)
@@ -77,12 +77,12 @@ class LineItemChartItemNamesTests(unittest.TestCase):
     def test_receivables_constants_match_current_chart(self):
         chart = LineItemChart()
         for item_id, name in (
-                ('bs.Asset.Current.16', "应收票据及应收账款"),
-                ('bs.Asset.Current.17', "应收票据"),
-                ('bs.Asset.Current.18', "应收账款")):
+                ('bs.Asset.Current.TradeReceivables', "应收票据及应收账款"),
+                ('bs.Asset.Current.NotesReceivable', "应收票据"),
+                ('bs.Asset.Current.AccountsReceivable', "应收账款")):
             with self.subTest(item_id=item_id):
                 self.assertEqual(chart._items_by_id[item_id].name, name)
-        self.assertEqual(('bs.Asset.Current.17', 'bs.Asset.Current.18'), ('bs.Asset.Current.17', 'bs.Asset.Current.18'))
+        self.assertEqual(('bs.Asset.Current.NotesReceivable', 'bs.Asset.Current.AccountsReceivable'), ('bs.Asset.Current.NotesReceivable', 'bs.Asset.Current.AccountsReceivable'))
 
     def test_prefixes_and_unlisted_receipt_wording_are_not_automatic_matches(self):
         path = Path(self.temp_dir.name, "strict.txt")
@@ -103,19 +103,19 @@ class LineItemChartItemNamesTests(unittest.TestCase):
 
     def test_family_filtering_precedes_exact_caption_selection(self):
         path = Path(self.temp_dir.name, "families.txt")
-        path.write_text("bs.Asset.Current.03|同名项目\ncf.operating.Inflow.CentralBankInterbankDeposits|同名项目\n"
+        path.write_text("bs.Asset.Current.DueFromCentralBank|同名项目\ncf.operating.Inflow.CentralBankInterbankDeposits|同名项目\n"
                         "is.TotalRevenue.03|利息收入\n"
                         "is.TotalCosts.InterestExpense|利息收入\n", encoding="utf-8")
         chart = LineItemChart(path)
         self.assertIsNone(chart.get("同名项目"))
-        self.assertEqual(chart.get("同名项目", statement_type="balance_sheet").item_id, 'bs.Asset.Current.03')
+        self.assertEqual(chart.get("同名项目", statement_type="balance_sheet").item_id, 'bs.Asset.Current.DueFromCentralBank')
         self.assertEqual(chart.get("同名项目", statement_type="cash_flow_statement").item_id, 'cf.operating.Inflow.CentralBankInterbankDeposits')
         self.assertIsNone(chart.get("利息收入", statement_type="income_statement"))
         self.assertIsNone(chart.get("同名项目", statement_type="income_statement"))
 
     def test_explicit_aliases_and_normalized_captions_still_match(self):
-        self.assertEqual(self.chart.get("现金", statement_type="balance_sheet").item_id, 'bs.Asset.Current.01')
-        self.assertEqual(self.chart.get("（一）货币资金", statement_type="balance_sheet").item_id, 'bs.Asset.Current.01')
+        self.assertEqual(self.chart.get("现金", statement_type="balance_sheet").item_id, 'bs.Asset.Current.Cash')
+        self.assertEqual(self.chart.get("（一）货币资金", statement_type="balance_sheet").item_id, 'bs.Asset.Current.Cash')
         self.assertIsNone(self.chart.get("其中:营业收入", statement_type="income_statement"))
         self.assertEqual(self.chart.get("经营活动产生的现金流量",
                                        statement_type="cash_flow_statement").item_id, 'cf.operating')
@@ -157,7 +157,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
         self.assertNotIn("注释中的项目", chart.items)
 
     def test_serialized_items_use_chinese_names_only(self):
-        items = serialize_items({'bs.Asset.Current.01': Decimal("12")}, self.chart._items_by_id, {}, Decimal("1"))
+        items = serialize_items({'bs.Asset.Current.Cash': Decimal("12")}, self.chart._items_by_id, {}, Decimal("1"))
         self.assertEqual(items[0]["matched_name"], "货币资金")
         self.assertEqual(items[0]["original_name"], "货币资金")
         self.assertNotIn("english_name", items[0])
@@ -174,7 +174,7 @@ class LineItemChartItemNamesTests(unittest.TestCase):
     def test_public_statement_items_remain_chinese_in_both_languages(self):
         from routes.public import _statement_content
 
-        items = [{"reporting_date": "2025-12-31", "item_id": 'bs.Equity.ParentOwnersEquity.04', "amount": "100"}]
+        items = [{"reporting_date": "2025-12-31", "item_id": 'bs.Equity.ParentOwnersEquity.CapitalReserve', "amount": "100"}]
         for language in ("zh", "en"):
             with self.subTest(language=language):
                 rows, _, _ = _statement_content(items, ["2025-12-31"], "balance_sheet",

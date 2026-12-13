@@ -13,7 +13,7 @@ def _resolve_duplicate_item(
     if item_id not in state.amounts or state.amounts[item_id] is None:
         return False
     if (pdf_hash == "0d01e862ae857acbc9cbb38217e9f07e"
-            and item_id == 'is.OCI.ParentOwners.03.99'
+            and item_id == 'is.OCI.ParentOwners.WillClassify.Other'
             and label in {"影子会计调整(将重分类进损益)", "其他"}
             and all(previous in {"影子会计调整(将重分类进损益)", "其他"}
                     for previous in state.labels.get(item_id, "").split("、"))):
@@ -108,11 +108,11 @@ def _resolve_duplicate_item(
             state.original_names[item_id] = f"{state.original_names.get(item_id, raw)}、{raw}"
             cash_receipt_labels[item_id].add(label)
             return True
-        if item_id == 'is.OCI.ParentOwners.01.05' and amount == 0:
+        if item_id == 'is.OCI.ParentOwners.NotClassify.EquityFairValueChanges' and amount == 0:
             # This OCI component can appear twice in a report, with
             # one row serving as a zero placeholder. Keep its value.
             return True
-        if item_id == 'is.OCI.ParentOwners.01.05' and state.amounts[item_id] == 0:
+        if item_id == 'is.OCI.ParentOwners.NotClassify.EquityFairValueChanges' and state.amounts[item_id] == 0:
             state.amounts[item_id], state.labels[item_id] = amount, label
             state.original_names[item_id] = raw
             return True
@@ -293,7 +293,7 @@ class BalanceSheetAccumulator:
     def add(self, item_id, amount, label, raw):
         previous = self.state.amounts.get(item_id)
         if previous is not None:
-            if item_id in ('bs.Asset.Current.07', 'bs.Asset.NonCurrent.17'):
+            if item_id in ('bs.Asset.Current.07', 'bs.Asset.NonCurrent.OtherNoncurrentFinancialAssets'):
                 # Legacy asset captions may repeat a populated row with a zero placeholder.
                 if amount == 0 and previous != 0:
                     return False

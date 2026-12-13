@@ -13,10 +13,10 @@ class LatestItemSectionTests(unittest.TestCase):
     def test_balance_sheet_starts_at_statement_and_tracks_leaf(self):
         resolver = BalanceSheetItemResolver(self.chart)
         self.assertEqual(resolver.sections.stack, ["bs"])
-        self.assertEqual(resolver.resolve("货币资金").item_id, "bs.Asset.Current.01")
+        self.assertEqual(resolver.resolve("货币资金").item_id, "bs.Asset.Current.Cash")
         self.assertEqual(resolver.sections.stack, ["bs", "Asset", "Current", "01"])
         resolver.update_sections("非流动资产")
-        self.assertEqual(resolver.resolve("货币资金").item_id, "bs.Asset.Current.01")
+        self.assertEqual(resolver.resolve("货币资金").item_id, "bs.Asset.Current.Cash")
 
     def test_unique_income_detail_can_change_branch_without_heading(self):
         resolver = StatementItemResolver(self.chart, "income_statement")
@@ -66,7 +66,7 @@ class LatestItemSectionTests(unittest.TestCase):
 
     def test_interest_matches_nearest_latest_receivables_parent(self):
         resolver = BalanceSheetItemResolver(self.chart)
-        self.assertEqual(resolver.resolve("应收款项").item_id, "bs.Asset.Current.34")
+        self.assertEqual(resolver.resolve("应收款项").item_id, "bs.Asset.Current.Receivables")
         self.assertEqual(resolver.sections.stack, ["bs", "Asset", "Current", "34"])
         self.assertEqual(resolver.resolve("应收利息").item_id, "bs.Asset.Current.34.01")
         self.assertEqual(resolver.sections.stack, ["bs", "Asset", "Current", "34", "01"])
@@ -74,15 +74,15 @@ class LatestItemSectionTests(unittest.TestCase):
     def test_direct_sibling_beats_siblings_child(self):
         resolver = BalanceSheetItemResolver(self.chart)
         resolver.resolve("流动资产")
-        self.assertEqual(resolver.resolve("衍生金融资产").item_id, "bs.Asset.Current.15")
-        self.assertEqual(resolver.resolve("应收票据").item_id, "bs.Asset.Current.17")
+        self.assertEqual(resolver.resolve("衍生金融资产").item_id, "bs.Asset.Current.DerivativeFinancialAssets")
+        self.assertEqual(resolver.resolve("应收票据").item_id, "bs.Asset.Current.NotesReceivable")
         self.assertEqual(resolver.sections.stack, ["bs", "Asset", "Current", "17"])
 
     def test_active_combined_receivables_prefers_its_child_over_sibling(self):
         resolver = BalanceSheetItemResolver(self.chart)
-        resolver.sections.observe("bs.Asset.Current.16")
-        self.assertEqual(resolver.resolve("应收票据").item_id, "bs.Asset.Current.16.01")
-        self.assertEqual(resolver.resolve("应收账款").item_id, "bs.Asset.Current.16.02")
+        resolver.sections.observe("bs.Asset.Current.TradeReceivables")
+        self.assertEqual(resolver.resolve("应收票据").item_id, "bs.Asset.Current.TradeReceivables.NotesReceivable")
+        self.assertEqual(resolver.resolve("应收账款").item_id, "bs.Asset.Current.TradeReceivables.AccountsReceivable")
 
     def test_prefix_ranking_and_ties_do_not_change_context(self):
         from line_item_chart import LineItem
@@ -93,7 +93,7 @@ class LatestItemSectionTests(unittest.TestCase):
             "bs.Asset.Current.35.01",
         )]
         self.assertEqual(context.scope(candidates), candidates)
-        context.observe("bs.Asset.Current.34")
+        context.observe("bs.Asset.Current.Receivables")
         self.assertEqual(context.scope(candidates), candidates[:1])
         context.observe("bs.Asset.Current.35.02")
         self.assertEqual(context.scope(candidates), candidates[2:])
@@ -111,7 +111,7 @@ class LatestItemSectionTests(unittest.TestCase):
             self.assertIsNone(resolver.resolve("同名"))
             self.assertIsNotNone(resolver.last_ambiguity)
             self.assertEqual(resolver.sections.stack, ["bs"])
-            resolver.sections.observe("bs.Asset.NonCurrent.34")
+            resolver.sections.observe("bs.Asset.NonCurrent.ConstructionMaterials")
             self.assertEqual(resolver.resolve("同名").item_id, "bs.Asset.NonCurrent.34.01")
 
     def test_subtotal_does_not_infer_next_section(self):

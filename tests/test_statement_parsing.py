@@ -1,6 +1,20 @@
 import unittest
 
-from statement_parsing import normalize_statement_label
+from statement_parsing import normalize_statement_label, replace_raw_aliases
+
+
+class ReplaceRawAliasesTests(unittest.TestCase):
+    def test_replaces_only_exact_whole_labels(self):
+        canonical = "归属于母公司股东的净利润"
+        for source, expected in (
+            ("母公司股东的净利润/(亏损)", canonical),
+            ("归属母公司所有者净利润", canonical),
+            (canonical, canonical),
+            ("其中：归属母公司所有者净利润", "其中：归属母公司所有者净利润"),
+            ("guishu母公司股东的净利润/(亏损)", "guishu母公司股东的净利润/(亏损)"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(replace_raw_aliases(source), expected)
 
 
 class NormalizeStatementLabelTests(unittest.TestCase):
@@ -9,7 +23,7 @@ class NormalizeStatementLabelTests(unittest.TestCase):
             ("净(减少)/增加", "净/增加"),
             ("净（本期减少额）/增加", "净/增加"),
             ("现金(增加或减少)净额(减少以负号列示)", "现金"),
-            ("现金(注释)(本期减少)(其他)", "现金(注释)(其他)"),
+            ("现金(注释)(本期减少)(其他)", "现金"),
         ):
             with self.subTest(source=source):
                 self.assertEqual(normalize_statement_label(source), expected)
@@ -32,15 +46,15 @@ class NormalizeStatementLabelTests(unittest.TestCase):
     def test_basic(self):
         cases = (
             ("筹资活动产生的现金流量净额", "筹资活动产生的现金流量"),
-            ("发放贷款及垫款(一年内)", "发放贷款和垫款(一年内)"),
-            ("发放垫款和垫款(一年内)", "发放贷款和垫款(一年内)"),
-            ("发放贷款及垫款(1年内)", "发放贷款和垫款(一年内)"),
-            ("发放贷款和垫款(1年内)", "发放贷款和垫款(一年内)"),
-            ("发放垫款和贷款(1年内)", "发放贷款和垫款(一年内)"),
+            ("发放贷款及垫款(一年内)", "发放贷款和垫款"),
+            ("发放垫款和垫款(一年内)", "发放贷款和垫款"),
+            ("发放贷款及垫款(1年内)", "发放贷款和垫款"),
+            ("发放贷款和垫款(1年内)", "发放贷款和垫款"),
+            ("发放垫款和贷款(1年内)", "发放贷款和垫款"),
 
             ("其中:应付利息", "应付利息"),
-            ("公允价值变动(损失)╱收益", "公允价值变动损益"),
-            ("汇兑(损失)╱ 收益 ", "汇兑损益"),
+            ("公允价值变动(损失)╱收益", "公允价值变动/收益"),
+            ("汇兑(损失)╱ 收益 ", "汇兑/收益"),
         )
         for source, expected in cases:
             with self.subTest(source=source):
@@ -65,7 +79,7 @@ class NormalizeStatementLabelTests(unittest.TestCase):
         cases = (
             ("☆（一）1. 其中：应收票据【附注】", "应收票据"),
             (" 流动资产： ", "流动资产"),
-            ("负债及所有者权益（或股东权益）总计", "负债和所有者权益(或股东权益)总计"),
+            ("负债及所有者权益（或股东权益）总计", "负债和所有者权益总计"),
             ("元／股╱份", "元/股/份"),
         )
         for source, expected in cases:
@@ -78,6 +92,7 @@ class NormalizeStatementLabelTests(unittest.TestCase):
             ("处置子公司及其他经营单位减少的现金净额", "处置子公司减少的现金"),
             ("处置子公司所支付的现金", "处置子公司支付的现金"),
             ("筹资活动(所用)/产生的现金流量净额", "筹资活动产生的现金流量"),
+            ("归属于母公司股东的净利润", "母公司所有者净利润"),
         )
         for source, expected in cases:
             with self.subTest(source=source):

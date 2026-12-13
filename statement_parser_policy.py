@@ -68,7 +68,7 @@ class IncomeCashFlowParsingPolicy:
         cells, normalized_label_name = row.cells, row.label
         statement_type, pdf_hash = self.statement_type, self.pdf_hash
         current_amount_text = _statement_amount_text(cells, column, normalized_label_name, statement_type)
-        if (item_id == 'is.OCI.ParentOwners.03.03'
+        if (item_id == 'is.OCI.ParentOwners.WillClassify.DebtFairValueChanges'
                 and normalized_label_name in {"可供出售金融资产公允价值变动损益",
                               "可供出售金融资产公允价值变动"}
                 and clean_cell_text(current_amount_text) in {"不适用", "不适用。"}):
@@ -77,7 +77,7 @@ class IncomeCashFlowParsingPolicy:
             # When the legacy row is explicitly not applicable, it must not
             # override or conflict with the current-schema amount.
             return SKIP_ROW
-        if (item_id == 'is.OCI.ParentOwners.03.05'
+        if (item_id == 'is.OCI.ParentOwners.WillClassify.FinancialAssetReclassification'
                 and pdf_hash in {"a46ca96e6e0d9da29bb63307a1d502bc",
                                  "de6c601a996aa46079fb9deb8596c572",
                                  "bc1f07a260e88050a555931b2f3bd621"}

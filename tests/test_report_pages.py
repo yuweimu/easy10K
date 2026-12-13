@@ -18,15 +18,15 @@ class ReportPageTests(unittest.TestCase):
         storage.get_statement_items.return_value = [
             {"reporting_date": "2025-12-31", "item_id": 'bs.Equity.ParentOwnersEquity', "amount": "2000.00",
              "report_creation_time": "created", "amount_unit": "元"},
-            {"reporting_date": "2025-12-31", "item_id": 'bs.Equity.ParentOwnersEquity.01', "amount": "100.00",
+            {"reporting_date": "2025-12-31", "item_id": 'bs.Equity.ParentOwnersEquity.ShareCapital', "amount": "100.00",
              "report_creation_time": "created", "amount_unit": "元"},
             {"reporting_date": "2025-12-31", "item_id": 'bs.Asset.Current.10', "amount": "50.00",
              "report_creation_time": "created", "amount_unit": "元"},
             {"reporting_date": "2025-12-31", "item_id": 'bs.Liability.Current.08', "amount": "60.00",
              "report_creation_time": "created", "amount_unit": "元"},
-            {"reporting_date": "2025-12-31", "item_id": 'bs.Equity.ParentOwnersEquity.04', "amount": "1234.50",
+            {"reporting_date": "2025-12-31", "item_id": 'bs.Equity.ParentOwnersEquity.CapitalReserve', "amount": "1234.50",
              "report_creation_time": "created", "amount_unit": "元"},
-            {"reporting_date": "2024-12-31", "item_id": 'bs.Equity.ParentOwnersEquity.04', "amount": "1000.00",
+            {"reporting_date": "2024-12-31", "item_id": 'bs.Equity.ParentOwnersEquity.CapitalReserve', "amount": "1000.00",
              "report_creation_time": "created", "amount_unit": "元"},
         ]
         storage.get_statement_stock_codes.return_value = [

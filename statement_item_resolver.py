@@ -12,7 +12,7 @@ from item_id_utils import item_id_child
 
 def _dynamic_other_item(chart, parent_id):
     """Resolve the context-specific ``其他`` child for a statement parent."""
-    item_id = item_id_child(parent_id, "99")
+    item_id = item_id_child(parent_id, "Other")
     item = chart._items_by_id.get(item_id)
     if item is None:
         item = LineItem("其他", item_id)
@@ -46,7 +46,7 @@ class StatementItemResolver:
 
     @property
     def oci_group(self):
-        for parent in ("is.OCI.ParentOwners.01", "is.OCI.ParentOwners.03"):
+        for parent in ("is.OCI.ParentOwners.NotClassify", "is.OCI.ParentOwners.WillClassify"):
             if self._within(parent):
                 return parent
         return None
@@ -164,9 +164,9 @@ class StatementItemResolver:
             item_id = 'cf.financing.Outflow.03'
         if self.in_comprehensive_income_section:
             if label == "归属于母公司股东":
-                item_id = 'is.TCI.01'
+                item_id = 'is.TCI.ParentOwners'
             elif label == "归属于少数股东":
-                item_id = 'is.TCI.03'
+                item_id = 'is.TCI.MinorityInterests'
         if (self.statement_type == "cash_flow_statement"
                 and label == "子公司发行永续债收到的现金"):
             # This disclosure is included in 83.01.01 in some reports, rather

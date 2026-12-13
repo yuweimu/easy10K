@@ -233,10 +233,10 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         latest_items[(str(item["reporting_date"]), str(item["item_id"]))] = item
     if statement == "balance_sheet":
         # Older chart items bs.Asset.Current.08 and bs.Liability.Current.08 describe the same display rows
-        # as bs.Asset.Current.07 and bs.Liability.Current.07. Use them only when the current item is absent,
+        # as bs.Asset.Current.07 and bs.Liability.Current.TradingFinancialLiabilities. Use them only when the current item is absent,
         # blank, or zero, and always hide the legacy item IDs in the response.
         for date in dates:
-            for display_id, legacy_id in (('bs.Asset.Current.07', 'bs.Asset.Current.08'), ('bs.Liability.Current.07', 'bs.Liability.Current.08')):
+            for display_id, legacy_id in (('bs.Asset.Current.07', 'bs.Asset.Current.08'), ('bs.Liability.Current.TradingFinancialLiabilities', 'bs.Liability.Current.08')):
                 legacy_item = latest_items.pop((date, legacy_id), None)
                 if legacy_item is None:
                     continue
@@ -265,15 +265,15 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         # Keep the classification headings and earnings-per-share group
         # visible even when extraction omitted them; these rows are display-only.
         for date in dates:
-            for item_id in ('is.NetProfit.01', 'is.NetProfit.02', 'is.EPS'):
+            for item_id in ('is.NetProfit.Continuity', 'is.NetProfit.Ownership', 'is.EPS'):
                 latest_items[(date, item_id)] = {
                     "amount": None,
                     "item_id": item_id,
                     "reporting_date": date,
                 }
-            latest_items.setdefault((date, 'is.NetProfit.01.03'), {
+            latest_items.setdefault((date, 'is.NetProfit.Continuity.DiscontinuedOperations'), {
                 "amount": None,
-                "item_id": 'is.NetProfit.01.03',
+                "item_id": 'is.NetProfit.Continuity.DiscontinuedOperations',
                 "reporting_date": date,
             })
     calculated_item_labels: dict[str, str] = {}
@@ -428,8 +428,8 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         'is.TotalProfit': "四、利润总额",
         'is.IncomeTaxExpense': "\u00a0减：所得税费用",
         'is.NetProfit': "五、净利润",
-        'is.NetProfit.01': "(一)按经营持续性分类",
-        'is.NetProfit.02': "(二)按所有权归属分类",
+        'is.NetProfit.Continuity': "(一)按经营持续性分类",
+        'is.NetProfit.Ownership': "(二)按所有权归属分类",
         'is.OCI': "六、其他综合收益的税后净额",
         'is.TCI': "七、综合收益总额",
         'is.EPS': "八、每股收益",
@@ -449,7 +449,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
             except (InvalidOperation, ValueError):
                 has_unparseable_value = True
                 break
-        if (item_id not in {OTHER_PROFIT_LOSS_GROUP_ID, 'is.NetProfit.01.03'} and numeric_values
+        if (item_id not in {OTHER_PROFIT_LOSS_GROUP_ID, 'is.NetProfit.Continuity.DiscontinuedOperations'} and numeric_values
                 and not has_unparseable_value and all(value == 0 for value in numeric_values)):
             continue
         if item_id in calculated_item_labels:
@@ -470,8 +470,8 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
         )
         item_language = "zh-CN"
         per_share = statement == "income_statement" and item_id in {'is.EPS.Basic', 'is.EPS.Diluted'}
-        is_income_statement_blank_item = statement == "income_statement" and item_id in {'is.NetProfit.01', 'is.NetProfit.02', 'is.EPS'}
-        is_income_classification_heading = statement == "income_statement" and item_id in {'is.NetProfit.01', 'is.NetProfit.02'}
+        is_income_statement_blank_item = statement == "income_statement" and item_id in {'is.NetProfit.Continuity', 'is.NetProfit.Ownership', 'is.EPS'}
+        is_income_classification_heading = statement == "income_statement" and item_id in {'is.NetProfit.Continuity', 'is.NetProfit.Ownership'}
         gross_margin_values: dict[str, str] = {}
         if item_id in {CALCULATED_GROSS_PROFIT_ID, 'is.OperatingProfit', 'is.NetProfit'}:
             for date in dates:
@@ -663,7 +663,7 @@ def _statement_content(items, dates, statement, stock_code, stock_name, language
     if statement == "income_statement":
         net_profit_value = equation_number(latest_items.get((latest_date, 'is.NetProfit'), {}).get("amount"))
         net_profit_cn, net_profit_en = item_label('is.NetProfit')
-        for child_ids in (('is.NetProfit.01.01', 'is.NetProfit.01.03'), ('is.NetProfit.02.01', 'is.NetProfit.02.03')):
+        for child_ids in (('is.NetProfit.Continuity.ContinuingOperations', 'is.NetProfit.Continuity.DiscontinuedOperations'), ('is.NetProfit.Ownership.ParentOwners', 'is.NetProfit.Ownership.MinorityInterests')):
             child_values = [
                 equation_number(latest_items.get((latest_date, child_id), {}).get("amount"))
                 for child_id in child_ids
@@ -795,7 +795,7 @@ def _add_missing_balance_sheet_subtotals(items: list[dict], stock_code: str = ""
             # do not count its component rows again when both forms exist.
             if parent_id == 'bs.Asset.Current' and 'bs.Asset.Current.10' in child_ids:
                 child_ids = [item_id for item_id in child_ids if item_id not in {'bs.Asset.Current.11', 'bs.Asset.Current.13'}]
-            if parent_id == 'bs.Liability.Current' and 'bs.Liability.Current.08' in child_ids and 'bs.Liability.Current.07' in child_ids:
+            if parent_id == 'bs.Liability.Current' and 'bs.Liability.Current.08' in child_ids and 'bs.Liability.Current.TradingFinancialLiabilities' in child_ids:
                 child_ids.remove('bs.Liability.Current.08')
             amounts = []
             for item_id in child_ids:

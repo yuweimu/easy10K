@@ -124,7 +124,8 @@ def remove_bracket_content(text):
 def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     """Normalize a source row label so every statement matches chart items.
     """
-    label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", text))
+    label = replace_raw_aliases(text)
+    label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", label))
     label = re.sub(r"^[☆★]+", "", label)
     label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|\([一二三四五六七八九十\d]+\))+", "", label)
     label = remove_bracket_content(label)
@@ -146,6 +147,20 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
 
     return label.rstrip(":")
 
+def replace_raw_aliases(label: str) -> str:
+    label_aliases = {
+        "归属于母公司股东的净利润" : [
+            "母公司股东的净利润/(亏损)",
+            "归属母公司所有者净利润",
+        ],
+    }
+
+    for canonical, aliases in label_aliases.items():
+        for alias in aliases:
+            if label == alias:
+                return canonical
+    return label
+
 
 def replace_synonyms(label: str) -> str:
     """Replace known label variants with their canonical wording."""
@@ -153,21 +168,35 @@ def replace_synonyms(label: str) -> str:
         "和": ["以及", "及"],
         "其他": ["其它", "其他的", "其它的"],
         "支付的": ["所支付的", "而支付的"],
-        "收到的": ["所收到的", "而收回的", "而收到的", "取得的"],
+        "收到的": ["所收到的", "而收回的", "而收到的", "取得的", "收回的"],
         "归属" : ["归属于", "归属于:"],
         "净额" : ["净额合计", "净额小计", "净额总计"],
         "收益" : ["收益合计", "收益小计", "收益总计", "收益总额"],
         "金额" : ["金额合计", "金额小计", "金额总计"],
         "净额" : ["净额合计", "净额小计", "净额总计"],
+        "权益": ["权益合计"],
 
         "现金": ["现金净额"],
         "现金流量": ["现金流量净额"],
         "本期" : ["本年"],
         "期初" : ["年初"],
         "期末" : ["年末"],
-        "母公司所有者" : ["母公司股东", "上市公司股东", "上市公司所有者"],
+        "母公司所有者" : [
+            "母公司所有者的",
+            "母公司股东的",
+            "母公司股东",
+            "上市公司股东的",
+            "上市公司股东",
+            "上市公司所有者的"
+            "上市公司所有者"
+        ],
+        
         "设定收益计划" : ["设定受益计划"],
         "所有者权益" : ["股东权益"],
+        "归属母公司所有者权益" : [
+            "归属母公司所有者所有者权益",
+        ],
+
         "公允价值变动损益" : ["公允价值变动收益"],
 
         "投资收益" : [
@@ -217,12 +246,15 @@ def replace_synonyms(label: str) -> str:
             "信用减值损失(转回以负号列示)",
             "信用减值损失/(转回)",
             "信用减值(转回)/损失",
+            "信用减值/转回",
+            "信用减值转回",
         ],
         "资产减值损益" : [
             "资产减值损失",
             "资产减值利得",
             "资产减值利得(损失)",
             "资产减值转回",
+            "资产减值/转回",
         ],
         "资产处置损益" : [
             "资产处置收益",
@@ -242,6 +274,11 @@ def replace_synonyms(label: str) -> str:
         ],
         "的影响" : [
             "的影响额",
+        ],
+
+        "母公司所有者净利润" : [
+            "归属母公司所有者净利润",
+            "净利润归属母公司所有者",
         ],
         "贷款和垫款": [
             "垫款和贷款",

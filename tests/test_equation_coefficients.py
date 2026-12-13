@@ -65,14 +65,14 @@ class CoefficientResolutionTests(unittest.TestCase):
         self.assertEqual(check["coefficient_resolution"]["combinations_checked"], 1)
 
     def test_balance_sheet_treasury_stock_supports_both_presentations(self):
-        equation = _subtotal_equation("bs.Equity.ParentOwnersEquity", ("bs.Equity.ParentOwnersEquity.01", "bs.Equity.ParentOwnersEquity.03"))
+        equation = _subtotal_equation("bs.Equity.ParentOwnersEquity", ("bs.Equity.ParentOwnersEquity.ShareCapital", "bs.Equity.ParentOwnersEquity.TreasuryShares"))
         for treasury, sign in ((10, -1), (-10, 1)):
             with self.subTest(treasury=treasury):
                 check = self.check(equation, {"bs.Equity.ParentOwnersEquity": Decimal(90),
-                                             "bs.Equity.ParentOwnersEquity.01": Decimal(100),
-                                             "bs.Equity.ParentOwnersEquity.03": Decimal(treasury)})
+                                             "bs.Equity.ParentOwnersEquity.ShareCapital": Decimal(100),
+                                             "bs.Equity.ParentOwnersEquity.TreasuryShares": Decimal(treasury)})
                 self.assertTrue(check["passed"])
-                self.assertEqual(check["coefficients"]["bs.Equity.ParentOwnersEquity.03"], sign)
+                self.assertEqual(check["coefficients"]["bs.Equity.ParentOwnersEquity.TreasuryShares"], sign)
 
     def test_cash_flow_resolves_positive_and_negative_outflows(self):
         for parent in ("cf.operating", "cf.investing", "cf.financing"):

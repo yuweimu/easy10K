@@ -30,6 +30,6 @@ def serialize_statement_items(state, chart, statement, multiplier):
     return serialize_items(
         state.amounts, chart._items_by_id, state.original_names, multiplier,
         per_share_ids={'is.EPS.Basic', 'is.EPS.Diluted'} if statement == "income_statement" else (),
-        excluded_ids=() if balance_sheet else {'is.NetProfit.01', 'is.NetProfit.02', 'is.EPS'},
+        excluded_ids=() if balance_sheet else {'is.NetProfit.Continuity', 'is.NetProfit.Ownership', 'is.EPS'},
         include_amount_unit=not balance_sheet, zero_multiplier_is_missing=not balance_sheet,
     )

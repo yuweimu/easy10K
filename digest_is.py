@@ -21,65 +21,65 @@ REQUIRED_IDS = ('is.OperatingProfit', 'is.TotalProfit', 'is.NetProfit')
 # two ownership reconciliation equations that conflict with that source layout.
 SOURCE_EQUATION_EXCEPTIONS = {
     "0b3d644adb631dd54a6a451ffa229c1c": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     "7c0752d4dc82f2a1e8de83e836fabfd3": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2016 annual report does not allocate its reported OCI between
     # parent and minority shareholders in the income statement.
     "7aaf8634253a41f636bde490915fbf13": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2017 H1 reports ownership comprehensive-income totals but does
     # not allocate OCI between parent and minority shareholders.
     "59399c4fbd4e02c4a468b814a8ab807f": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2017 annual report reports OCI and ownership comprehensive-income
     # totals without allocating OCI by ownership. Preserve the source figures
     # and omit only those two unsupported ownership reconciliations.
     "13b23a5c80761069fd196c5debee81da": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2018 H1 reports parent and minority comprehensive-income totals,
     # but does not allocate its 258 million of OCI by ownership. Retain the
     # printed ownership totals and skip only the two unsupported reconciliations.
     "608a2af178df40756711ba3cd4a8770a": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2019 H1 ownership-level comprehensive-income rows differ from
     # recomputation using total OCI because its ownership allocation is not
     # separately disclosed. Keep consolidated equations and reported totals.
     "07070c91201103d7f55eac109da025ad": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2019 annual report does not allocate OCI by ownership; preserve
     # reported parent/minority comprehensive-income totals and skip only their
     # ownership reconciliation equations.
     "a23f9bcd8b0de0cc10656152b9eca0ce": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2018 reports comprehensive income by ownership but not OCI by
     # ownership; preserve reported figures and skip only those two reconciliations.
     "e260c26fb81ef16d4d4de29886bfdf09": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2022 H1 does not allocate reported OCI between parent and minority
     # shareholders, so only the ownership comprehensive-income reconciliations
     # cannot be tested from the source disclosure.
     "8eadcde71aa4f8f7354d94a0316cf9f7": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec's 2020 annual report reports total OCI and comprehensive income
     # by ownership, but does not allocate OCI itself between owners. Preserve
@@ -87,38 +87,38 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # reconciliation that cannot be checked from the source disclosure.
     "d327f2a3123012ff905c38a9858e8b46": {
         ("children_sum", 'is.OCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2020 H1 leaves minority OCI undisclosed; its reported minority
     # comprehensive income therefore cannot be reconciled from the printed rows.
     "a9c5681027c8013b66700cc552647ee4": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec's 2022 annual income statement reports consolidated OCI and
     # parent/minority comprehensive-income totals, but no parent/minority OCI
     # split. Retain the reported totals and skip only those two ownership
     # equations that depend on the absent split.
     "8fb1af89a92c5f13afcdd7c22b8df915": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec Q1 reports OCI components and consolidated OCI, but does not
     # allocate OCI between owners and non-controlling interests.
     "ae170c0360da68d99f936cfbd3e8afed": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     "681f01b6a05c0f1e3d41845c9fd2d5e8": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # Sinopec 2020 Q3 reports nine-month OCI in aggregate and comprehensive
     # income by ownership, but does not disclose the ownership split of OCI.
     "813a190deefe8281cb7b7ea69bc4bade": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # The 2017 Q3 securities-company revenue total includes the separately
     # disclosed investment, FX, fair-value, and other revenue components.
@@ -164,8 +164,8 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # total to the parent and leaves the minority row blank. Preserve those
     # printed amounts and skip only the incompatible ownership reconciliations.
     "eeb86212172b705be091ca7ad964a5ea": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # These quarterly reports leave the ownership-attribution rows for net
     # profit and comprehensive income blank. Keep the consolidated net-profit,
@@ -174,21 +174,21 @@ SOURCE_EQUATION_EXCEPTIONS = {
     "08391e1761e6d1ef5eff528d0664ab2c": {
         ("net_profit_by_ownership", 'is.NetProfit'),
         ("children_sum", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     "cdfd0ea6ee5b241fa6acf1d32b982a1a": {
         ("net_profit_by_ownership", 'is.NetProfit'),
         ("children_sum", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # The source reports the 570101 subtotal but has no component values for
     # its child rows, so their parsed zero placeholders cannot reconcile it.
     "64b518f828cafb0daf7bff46ea9b4d58": {
-        ("children_sum", 'is.OCI.ParentOwners.01'),
+        ("children_sum", 'is.OCI.ParentOwners.NotClassify'),
     },
     "09f90159437d97d2effb0d1fbc11f424": {
         ("children_sum", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # The 2022 Q1 PDF repeats consolidated comprehensive income in the
     # parent-attribution row and leaves the minority total blank. Parent
@@ -196,14 +196,14 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # total by 2,052,749.72. Retain the consolidated net-profit-plus-OCI check.
     "529ac6454b8fbfeda1840f0dfd7e0dbc": {
         ("children_sum", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # This 2025 Q1 source report's parent/minority OCI attributions do not
     # reconcile to its reported ownership-level comprehensive-income totals;
     # the equal and opposite differences preserve the consolidated total.
     "5881774b369c5641b7bcb993caa33c76": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # This report prints total OCI as the parent attribution and leaves the
     # minority OCI row blank, while the ownership-level comprehensive-income
@@ -211,8 +211,8 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # consolidated OCI/comprehensive-income checks and skip only these two
     # ownership reconciliations that contradict the printed source rows.
     "e5a1827239ca4e893e4a598c48c031fd": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # This source report's comprehensive-income and parent-attribution totals
     # each include minority net profit a second time. The reported total still
@@ -220,11 +220,11 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # skip only the two component equations that contradict the source rows.
     "38ccb6f81ba18948aaa7863d3f530df2": {
         ("comprehensive_income", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     "ab4c0f75c5542f1d9f321cd7639c4eec": {
         ("comprehensive_income", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # The 2025 Q3 report prints a dash for parent OCI although its
     # reclassifiable OCI subtotal is 7,737,063.82. Consolidated OCI and parent
@@ -233,7 +233,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     "8575a4eb3298fe2e6cd412f92cd240b8": {
         ("children_sum", 'is.OCI.ParentOwners'),
         ("children_sum", 'is.OCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # This report's stated operating profit differs from the amount calculated
     # from all disclosed income-statement rows by 1,971,976.50; the cost
@@ -249,7 +249,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # and skip only the two component equations that contradict the source.
     "146782597b73533953f4cfa59285876d": {
         ("comprehensive_income", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # This 2022 H1 report prints comprehensive-income totals equal to net
     # profit, despite reporting 75,039.40 of OCI attributable to the parent.
@@ -257,27 +257,27 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # would otherwise add that disclosed OCI a second time.
     "466bb9b0be8413c94bf9a4f5f0442507": {
         ("comprehensive_income", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # This report also prints its comprehensive-income totals equal to net
     # profit, despite reporting -44,952.12 of parent-attributed OCI.
     "bca76f36b0416608c34311e5e06f5d3a": {
         ("comprehensive_income", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # The report's consolidated and parent comprehensive-income totals are
     # each 252,420 below their net-profit-plus-OCI components. Preserve the
     # reported totals and exempt only these two source-inconsistent equations.
     "618f787aa5092ad3df7732bfe1fd3c25": {
         ("comprehensive_income", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # The original 2025 Q1 PDF prints consolidated and parent comprehensive
     # income each 1,499,167.25 below their net-profit-plus-OCI components.
     # Preserve the source amounts and retain the ownership-total check.
     "8ebc67ff282ff62f580e8874153099fa": {
         ("comprehensive_income", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # For this source report, the reported ownership-level comprehensive
     # income totals add to twice the consolidated total, while the minority
@@ -285,7 +285,7 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # Preserve all source amounts and skip only these two inconsistent checks.
     "15504860cb17cfb1d148fe2917b6c951": {
         ("children_sum", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # This report's consolidated and parent comprehensive-income totals equal
     # their respective net-profit totals despite 266,192.88 of reported OCI.
@@ -293,14 +293,14 @@ SOURCE_EQUATION_EXCEPTIONS = {
     "be26ba48e3fe20660475a9d1f7df0a7d": {
         ("children_sum", 'is.TCI'),
         ("comprehensive_income", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # This source's consolidated and parent comprehensive-income totals are
     # both 198,506.05 below their net-profit amounts, despite zero parsed OCI.
     # Keep the reported figures and exempt only the two conflicting checks.
     "ddde3dadf8e7781f48b26ff66e3909b4": {
         ("comprehensive_income", 'is.TCI'),
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
     },
     # The 2023 Q1 source's operating-profit subtotal differs from the sum of
     # the printed revenue, cost, and adjustment rows by 37,305,781.60. Keep
@@ -330,47 +330,47 @@ SOURCE_EQUATION_EXCEPTIONS = {
     # Preserve all printed totals and aggregate equations; skip only the two
     # ownership equations that cannot be recomputed from the disclosed rows.
     "621914a84302a997ff78354af92aa1c6": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # This 2017 Q1 report discloses total OCI components and ownership-level
     # comprehensive-income totals, but not parent/minority OCI attribution.
     "e09c41731bf17427a1b2d7653be7ed4b": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     "98d3b2f1eaef7ca6c136823155a9ad9d": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     "4bfb933c7cd37a317a1029a91cb74a33": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     "e4d7cb27ade8c67a7ac537dced19ec71": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     "5fee7520a9d3ce8a3d1a2f70b7b0d71d": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     "667ee7879916ff5065c88ff2c3b60a94": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     "4a99b395f39a8042527a0cd17a1d1acc": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     "307b700dff136b2723f94579aa7d7e0f": {
-        ("comprehensive_income_by_ownership", 'is.TCI.01'),
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.ParentOwners'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
     # The 2025 Q1 reported minority comprehensive-income amount differs by
     # one rounded million from minority net profit plus minority OCI.
     "98c2d3e2e6d6b0fbe69547a43d748b4f": {
-        ("comprehensive_income_by_ownership", 'is.TCI.03'),
+        ("comprehensive_income_by_ownership", 'is.TCI.MinorityInterests'),
     },
 }
 
@@ -398,10 +398,10 @@ def repair_comprehensive_income(state):
     # attribution means zero, so the omitted total is derivable and should
     # participate in the parent comprehensive-income equation.
     for total, profit, other_income in (
-            ('is.TCI.01', 'is.NetProfit.02.01',
+            ('is.TCI.ParentOwners', 'is.NetProfit.Ownership.ParentOwners',
              'is.OCI.ParentOwners'),
-            ('is.TCI.03',
-             'is.NetProfit.02.03',
+            ('is.TCI.MinorityInterests',
+             'is.NetProfit.Ownership.MinorityInterests',
              'is.OCI.MinorityInterests')):
         if total not in values or values[total] is None:
             if profit not in values or values[profit] is None:
@@ -409,27 +409,27 @@ def repair_comprehensive_income(state):
             values[total] = values[profit] + (values.get(other_income) or Decimal(0))
 
     required = (
-        'is.TCI.01',
-        'is.TCI.03',
+        'is.TCI.ParentOwners',
+        'is.TCI.MinorityInterests',
         'is.NetProfit',
-        'is.NetProfit.02.01',
-        'is.NetProfit.02.03',
+        'is.NetProfit.Ownership.ParentOwners',
+        'is.NetProfit.Ownership.MinorityInterests',
     )
     if not all(item_id in values and values[item_id] is not None for item_id in required):
         return
-    if values['is.TCI.01'] != values['is.NetProfit']:
+    if values['is.TCI.ParentOwners'] != values['is.NetProfit']:
         return
-    if values['is.TCI.03'] != values['is.NetProfit.02.01']:
+    if values['is.TCI.MinorityInterests'] != values['is.NetProfit.Ownership.ParentOwners']:
         return
-    if values['is.NetProfit.02.03'] == values['is.NetProfit.02.01']:
+    if values['is.NetProfit.Ownership.MinorityInterests'] == values['is.NetProfit.Ownership.ParentOwners']:
         return
 
-    values['is.TCI.01'] = (
-        values['is.NetProfit.02.01']
+    values['is.TCI.ParentOwners'] = (
+        values['is.NetProfit.Ownership.ParentOwners']
         + (values.get('is.OCI.ParentOwners') or Decimal(0))
     )
-    values['is.TCI.03'] = (
-        values['is.NetProfit.02.03']
+    values['is.TCI.MinorityInterests'] = (
+        values['is.NetProfit.Ownership.MinorityInterests']
         + (values.get('is.OCI.MinorityInterests') or Decimal(0))
     )
     values['is.TCI'] = (
@@ -466,8 +466,8 @@ def accounting_equations(state, result):
     # absent 5701 parent can be filled with zero before its blank 570101/570103
     # children have themselves been derived from their reported components.
     for parent in sorted(('is.OCI', 'is.OCI.ParentOwners',
-                          'is.OCI.ParentOwners.01',
-                          'is.OCI.ParentOwners.03', 'is.OCI.ParentOwners.02',
+                          'is.OCI.ParentOwners.NotClassify',
+                          'is.OCI.ParentOwners.WillClassify', 'is.OCI.ParentOwners.02',
                           'is.OCI.MinorityInterests'),
                          key=lambda item_id: len(str(item_id)), reverse=True):
         children = [item_id for item_id in values if item_id_parent(item_id) == parent]
@@ -483,8 +483,8 @@ def accounting_equations(state, result):
 
     credit_impairment_is_cost_child = False
     for parent in ('is.TotalRevenue', 'is.TotalCosts', 'is.OCI.ParentOwners',
-                   'is.OCI.ParentOwners.01',
-                   'is.OCI.ParentOwners.03', 'is.OCI',
+                   'is.OCI.ParentOwners.NotClassify',
+                   'is.OCI.ParentOwners.WillClassify', 'is.OCI',
                    'is.TCI'):
         children = [item_id for item_id in values if item_id_parent(item_id) == parent]
         if (parent == 'is.TotalCosts' and 'is.TotalCosts' in values
@@ -509,8 +509,8 @@ def accounting_equations(state, result):
             # placeholders do not represent the reported subtotal, so leave
             # the affected OCI reconciliation unchecked.
             if (parent in ('is.OCI', 'is.OCI.ParentOwners',
-                           'is.OCI.ParentOwners.01',
-                           'is.OCI.ParentOwners.03')
+                           'is.OCI.ParentOwners.NotClassify',
+                           'is.OCI.ParentOwners.WillClassify')
                     and all((values.get(item_id) or Decimal(0)) == 0 for item_id in children)):
                 print_skipped_subtotal(result["pdf_hash"], parent,
                                        "all component rows are blank or zero placeholders")
@@ -592,16 +592,16 @@ def accounting_equations(state, result):
         [('is.TotalProfit', 1), ('is.IncomeTaxExpense', -1)], ['is.TotalProfit', 'is.IncomeTaxExpense'],
         coefficient_options=(('is.IncomeTaxExpense', (-1, 1)),))
     if any(values.get(item_id) is not None for item_id in (
-            'is.NetProfit.01.01', 'is.NetProfit.01.03')):
+            'is.NetProfit.Continuity.ContinuingOperations', 'is.NetProfit.Continuity.DiscontinuedOperations')):
         add("net_profit_by_operations", 'is.NetProfit',
-            [('is.NetProfit.01.01', 1), ('is.NetProfit.01.03', 1)])
-    if 'is.NetProfit.02.01' in values or 'is.NetProfit.02.03' in values:
+            [('is.NetProfit.Continuity.ContinuingOperations', 1), ('is.NetProfit.Continuity.DiscontinuedOperations', 1)])
+    if 'is.NetProfit.Ownership.ParentOwners' in values or 'is.NetProfit.Ownership.MinorityInterests' in values:
         add("net_profit_by_ownership", 'is.NetProfit',
-            [('is.NetProfit.02.01', 1), ('is.NetProfit.02.03', 1)])
+            [('is.NetProfit.Ownership.ParentOwners', 1), ('is.NetProfit.Ownership.MinorityInterests', 1)])
     add("comprehensive_income", 'is.TCI',
         [('is.NetProfit', 1), ('is.OCI', 1)], ['is.NetProfit'])
-    for total, profit, other_income in (('is.TCI.01', 'is.NetProfit.02.01', 'is.OCI.ParentOwners'),
-                                        ('is.TCI.03', 'is.NetProfit.02.03', 'is.OCI.MinorityInterests')):
+    for total, profit, other_income in (('is.TCI.ParentOwners', 'is.NetProfit.Ownership.ParentOwners', 'is.OCI.ParentOwners'),
+                                        ('is.TCI.MinorityInterests', 'is.NetProfit.Ownership.MinorityInterests', 'is.OCI.MinorityInterests')):
         if profit in values:
             add("comprehensive_income_by_ownership", total, [(profit, 1), (other_income, 1)], [profit])
     exceptions = SOURCE_EQUATION_EXCEPTIONS.get(result["pdf_hash"], set())

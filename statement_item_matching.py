@@ -27,14 +27,14 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
             r"(?:分类为)?以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动(?:损益)?",
             matching_label)):
         item_id = {
-            'is.OCI.ParentOwners.01': 'is.OCI.ParentOwners.01.05',
-            'is.OCI.ParentOwners.03': 'is.OCI.ParentOwners.03.23',
+            'is.OCI.ParentOwners.NotClassify': 'is.OCI.ParentOwners.NotClassify.EquityFairValueChanges',
+            'is.OCI.ParentOwners.WillClassify': 'is.OCI.ParentOwners.WillClassify.FairValueChangeFVOCI',
         }.get(oci_group)
         return chart._items_by_id.get(item_id), False, None
     if statement_type == "income_statement" and matching_label == "影子会计调整":
         item_id = {
-            'is.OCI.ParentOwners.01': 'is.OCI.ParentOwners.01.11',
-            'is.OCI.ParentOwners.03': 'is.OCI.ParentOwners.03.25',
+            'is.OCI.ParentOwners.NotClassify': 'is.OCI.ParentOwners.NotClassify.InsuranceFinanceChanges',
+            'is.OCI.ParentOwners.WillClassify': 'is.OCI.ParentOwners.WillClassify.InsuranceFinanceChanges',
         }.get(oci_group)
         if item_id is not None:
             return chart._items_by_id.get(item_id), False, None
@@ -45,23 +45,23 @@ def _find_statement_item(label, chart, statement_type=None, names=None, *,
             "de6c601a996aa46079fb9deb8596c572",
             "bc1f07a260e88050a555931b2f3bd621",
         }:
-            item = chart._items_by_id.get('bs.Asset.NonCurrent.01')
+            item = chart._items_by_id.get('bs.Asset.NonCurrent.LoansAndAdvances')
         if normalized_label == "可供出售金融资产":
             item = chart._items_by_id.get(
-                'bs.Asset.Current.06' if asset_section == "current" else 'bs.Asset.NonCurrent.04'
+                'bs.Asset.Current.AvailableForSaleFinancialAssets' if asset_section == "current" else 'bs.Asset.NonCurrent.AvailableForSaleFinancialAssets'
             )
         elif (item is not None and item.item_id == 'bs.Asset.Current.08'
                 and asset_section == "noncurrent"):
-            item = chart._items_by_id.get('bs.Asset.NonCurrent.17')
+            item = chart._items_by_id.get('bs.Asset.NonCurrent.OtherNoncurrentFinancialAssets')
         return item, False, 1.0 if item is not None else None
 
     if names is None:
         names = chart.item_names(statement_type) if statement_type else chart.items
     eligible_names = [(name, item) for name, item in names.items()
-                      if (item.item_id != 'is.OCI.ParentOwners.01.09'
-                          or oci_group == 'is.OCI.ParentOwners.01')
-                      and (item.item_id != 'is.OCI.ParentOwners.03.23'
-                           or oci_group == 'is.OCI.ParentOwners.03')]
+                      if (item.item_id != 'is.OCI.ParentOwners.NotClassify.TaxEffects'
+                          or oci_group == 'is.OCI.ParentOwners.NotClassify')
+                      and (item.item_id != 'is.OCI.ParentOwners.WillClassify.FairValueChangeFVOCI'
+                           or oci_group == 'is.OCI.ParentOwners.WillClassify')]
     item = next((item for name, item in eligible_names
                  if normalize_statement_label(name) == matching_label), None)
     return (item, False, 1.0) if item is not None else (None, False, None)

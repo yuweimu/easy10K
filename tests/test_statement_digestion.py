@@ -16,12 +16,12 @@ class StatementDigestionTests(unittest.TestCase):
     def setUp(self):
         self.chart = LineItemChart()
         self.income = {'is.TotalRevenue': "1000", 'is.TotalRevenue.OperatingRevenue': "900", 'is.TotalRevenue.03': "100", 'is.TotalCosts': "600", 'is.TotalCosts.CostOfRevenue': "500",
-                       'is.TotalCosts.17': "50", 'is.TotalCosts.21': "30", 'is.TotalCosts.FinancialExpenses': "20", 'is.TotalCosts.FinancialExpenses.01': "5", 'is.TotalCosts.FinancialExpenses.03': "3",
+                       'is.TotalCosts.17': "50", 'is.TotalCosts.AdministrativeExpenses': "30", 'is.TotalCosts.FinancialExpenses': "20", 'is.TotalCosts.FinancialExpenses.01': "5", 'is.TotalCosts.FinancialExpenses.03': "3",
                        'is.OtherIncome': "10", 'is.InvestmentIncome': "5", 'is.FairValueChangeGains': "-2", 'is.CreditImpairmentLosses': "-3", 'is.OperatingProfit': "410", 'is.NonOperatingIncome': "2", 'is.NonOperatingExpenses': "12",
-                       'is.TotalProfit': "400", 'is.IncomeTaxExpense': "100", 'is.NetProfit': "300", 'is.NetProfit.01.01': "300", 'is.NetProfit.01.03': "0",
-                       'is.NetProfit.02.01': "280", 'is.NetProfit.02.03': "20", 'is.OCI': "7", 'is.OCI.ParentOwners': "6", 'is.OCI.ParentOwners.01': "4",
-                       'is.OCI.ParentOwners.01.01': "4", 'is.OCI.ParentOwners.03': "2", 'is.OCI.ParentOwners.03.11': "2", 'is.OCI.MinorityInterests': "1", 'is.TCI': "307",
-                       'is.TCI.01': "286", 'is.TCI.03': "21", 'is.EPS.Basic': "0.1256", 'is.EPS.Diluted': "0.1201"}
+                       'is.TotalProfit': "400", 'is.IncomeTaxExpense': "100", 'is.NetProfit': "300", 'is.NetProfit.Continuity.ContinuingOperations': "300", 'is.NetProfit.Continuity.DiscontinuedOperations': "0",
+                       'is.NetProfit.Ownership.ParentOwners': "280", 'is.NetProfit.Ownership.MinorityInterests': "20", 'is.OCI': "7", 'is.OCI.ParentOwners': "6", 'is.OCI.ParentOwners.NotClassify': "4",
+                       'is.OCI.ParentOwners.NotClassify.BenefitPlanRemeasurements': "4", 'is.OCI.ParentOwners.WillClassify': "2", 'is.OCI.ParentOwners.WillClassify.ForeignCurrencyTranslation': "2", 'is.OCI.MinorityInterests': "1", 'is.TCI': "307",
+                       'is.TCI.ParentOwners': "286", 'is.TCI.MinorityInterests': "21", 'is.EPS.Basic': "0.1256", 'is.EPS.Diluted': "0.1201"}
         self.cash = {'cf.operating.Inflow.01': "100", 'cf.operating.Inflow.ReverseRepos': "50", 'cf.operating.Inflow': "150", 'cf.operating.Outflow.PurchasesAndServices': "40", 'cf.operating.Outflow.19': "20",
                      'cf.operating.Outflow': "60", 'cf.operating': "90", 'cf.investing.Inflow.InvestmentRecoveries': "10", 'cf.investing.Inflow': "10", 'cf.investing.Outflow.InvestmentPayments': "20", 'cf.investing.Outflow': "20",
                      'cf.investing': "-10", 'cf.financing.Inflow.EquityContributions': "30", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority': "10", 'cf.financing.Inflow': "30", 'cf.financing.Outflow.03': "50",
@@ -105,8 +105,8 @@ class StatementDigestionTests(unittest.TestCase):
             "| 2.权益法下在被投资单位不 能重分类进损益的其他综合收益中 享有的份额 | 2 |  |",
         ))
         state = parse_statement(markdown, self.chart, "income_statement")
-        self.assertEqual(state.amounts['is.OCI.ParentOwners.01'], Decimal("1"))
-        self.assertEqual(state.amounts['is.OCI.ParentOwners.01.03'], Decimal("2"))
+        self.assertEqual(state.amounts['is.OCI.ParentOwners.NotClassify'], Decimal("1"))
+        self.assertEqual(state.amounts['is.OCI.ParentOwners.NotClassify.EquityMethodIncome'], Decimal("2"))
         self.assertEqual(state.unmapped_rows, [])
 
     def test_nonreclassifiable_oci_tax_effect_uses_its_section_context(self):
@@ -121,14 +121,14 @@ class StatementDigestionTests(unittest.TestCase):
             "| 所得税影响 | -5 | |",
         ))
         state = parse_statement(markdown, self.chart, "income_statement")
-        self.assertEqual(state.amounts['is.OCI.ParentOwners.01.09'], Decimal("-2"))
+        self.assertEqual(state.amounts['is.OCI.ParentOwners.NotClassify.TaxEffects'], Decimal("-2"))
         self.assertEqual(state.issues, [])
         self.assertEqual([row["label"] for row in state.unmapped_rows],
                          ["所得税影响", "所得税影响"])
-        self.assertEqual(self.chart._items_by_id['is.OCI.ParentOwners.01.09'].name, "所得税影响")
+        self.assertEqual(self.chart._items_by_id['is.OCI.ParentOwners.NotClassify.TaxEffects'].name, "所得税影响")
 
     def test_oci_tax_effect_context_ends_at_another_section(self):
-        for boundary in ('is.OCI.ParentOwners.03', 'is.OCI.MinorityInterests', 'is.TCI', 'is.IncomeTaxExpense', 'is.EPS.Basic'):
+        for boundary in ('is.OCI.ParentOwners.WillClassify', 'is.OCI.MinorityInterests', 'is.TCI', 'is.IncomeTaxExpense', 'is.EPS.Basic'):
             for label in ("所得税影响", "所得税影响额"):
                 with self.subTest(boundary=boundary, label=label):
                     markdown = "\n".join((
@@ -139,20 +139,20 @@ class StatementDigestionTests(unittest.TestCase):
                         f"| {label} | -2 | |",
                     ))
                     state = parse_statement(markdown, self.chart, "income_statement")
-                    self.assertNotIn('is.OCI.ParentOwners.01.09', state.amounts)
+                    self.assertNotIn('is.OCI.ParentOwners.NotClassify.TaxEffects', state.amounts)
                     self.assertEqual([row["label"] for row in state.unmapped_rows], [label])
 
     def test_oci_tax_effect_is_included_in_its_subtotal(self):
         values = {}
         for item_id, amount in self.income.items():
-            values[item_id] = "5" if item_id == 'is.OCI.ParentOwners.01.01' else amount
-            if item_id == 'is.OCI.ParentOwners.01.01':
-                values['is.OCI.ParentOwners.01.09'] = "-1"
+            values[item_id] = "5" if item_id == 'is.OCI.ParentOwners.NotClassify.BenefitPlanRemeasurements' else amount
+            if item_id == 'is.OCI.ParentOwners.NotClassify.BenefitPlanRemeasurements':
+                values['is.OCI.ParentOwners.NotClassify.TaxEffects'] = "-1"
         result = self.check(income, "income_statement", values)
         self.assertTrue(result["passed"], result["issues"])
         subtotal = next(check for check in result["checks"]
-                        if check["check"] == "children_sum" and check["item_id"] == 'is.OCI.ParentOwners.01')
-        self.assertIn('is.OCI.ParentOwners.01.09', subtotal["children"])
+                        if check["check"] == "children_sum" and check["item_id"] == 'is.OCI.ParentOwners.NotClassify')
+        self.assertIn('is.OCI.ParentOwners.NotClassify.TaxEffects', subtotal["children"])
         self.assertEqual(subtotal["children_sum"], "4")
 
     def test_income_each_required_total_and_tax_dependency(self):
@@ -166,20 +166,20 @@ class StatementDigestionTests(unittest.TestCase):
             for label in ("8.应收款项融资信用减值准备", "应收款项融资信用减值准备金"):
                 for notes in (False, True):
                     with self.subTest(debt_impairment=debt_impairment, label=label, notes=notes):
-                        values = {**self.income, 'is.OCI.ParentOwners.03.07': debt_impairment, 'is.OCI.ParentOwners.03.08': "3",
-                                  'is.OCI.ParentOwners.03.11': str(-1 - Decimal(debt_impairment))}
+                        values = {**self.income, 'is.OCI.ParentOwners.WillClassify.CreditLossAllowanceFVOCI': debt_impairment, 'is.OCI.ParentOwners.WillClassify.ReceivablesFinancingCreditLosses': "3",
+                                  'is.OCI.ParentOwners.WillClassify.ForeignCurrencyTranslation': str(-1 - Decimal(debt_impairment))}
                         result = self.check(income, "income_statement", values, notes=notes,
-                                            labels={'is.OCI.ParentOwners.03.08': label})
+                                            labels={'is.OCI.ParentOwners.WillClassify.ReceivablesFinancingCreditLosses': label})
                         self.assertTrue(result["passed"], result["issues"])
                         self.assertEqual(result["unmapped_rows"], [])
                         items = {item["item_id"]: item for item in result["items"]}
-                        self.assertEqual(items['is.OCI.ParentOwners.03.07']["statement_amount"], debt_impairment)
-                        self.assertEqual(items['is.OCI.ParentOwners.03.08']["statement_amount"], "3")
+                        self.assertEqual(items['is.OCI.ParentOwners.WillClassify.CreditLossAllowanceFVOCI']["statement_amount"], debt_impairment)
+                        self.assertEqual(items['is.OCI.ParentOwners.WillClassify.ReceivablesFinancingCreditLosses']["statement_amount"], "3")
                         subtotal = next(check for check in result["checks"]
                                         if check["check"] == "children_sum"
-                                        and check["item_id"] == 'is.OCI.ParentOwners.03')
-                        self.assertIn('is.OCI.ParentOwners.03.07', subtotal["children"])
-                        self.assertIn('is.OCI.ParentOwners.03.08', subtotal["children"])
+                                        and check["item_id"] == 'is.OCI.ParentOwners.WillClassify')
+                        self.assertIn('is.OCI.ParentOwners.WillClassify.CreditLossAllowanceFVOCI', subtotal["children"])
+                        self.assertIn('is.OCI.ParentOwners.WillClassify.ReceivablesFinancingCreditLosses', subtotal["children"])
                         self.assertEqual(subtotal["children_sum"], "2")
 
     def test_income_legacy_business_tax_label_maps_to_tax_surcharges(self):
@@ -236,7 +236,7 @@ class StatementDigestionTests(unittest.TestCase):
         checks = {check["check"]: check for check in result["checks"]}
         self.assertEqual(checks["net_profit_by_operations"]["children_sum"], "300")
         self.assertEqual(checks["net_profit_by_ownership"]["children_sum"], "300")
-        result = self.check(income, "income_statement", {**self.income, 'is.NetProfit.02.03': "21"})
+        result = self.check(income, "income_statement", {**self.income, 'is.NetProfit.Ownership.MinorityInterests': "21"})
         self.assertFalse(result["passed"])
 
     def test_net_profit_with_superscript_footnote_reconciles(self):
@@ -349,7 +349,7 @@ class StatementDigestionTests(unittest.TestCase):
                             for issue in state.issues))
 
     def test_comprehensive_income_ownership_must_reconcile_even_when_total_matches(self):
-        values = {**self.income, 'is.TCI.01': "285", 'is.TCI.03': "22"}
+        values = {**self.income, 'is.TCI.ParentOwners': "285", 'is.TCI.MinorityInterests': "22"}
         result = self.check(income, "income_statement", values)
         self.assertFalse(result["passed"])
         self.assertTrue(any(check["check"] == "comprehensive_income_by_ownership" and not check["passed"]
@@ -359,18 +359,18 @@ class StatementDigestionTests(unittest.TestCase):
         values = {key: value for key, value in self.income.items()
                   if not str(key).startswith(("is.NetProfit", "is.OCI", "is.TCI"))}
         values.update({'is.OperatingProfit': "369611314.60", 'is.TotalProfit': "369611314.60", 'is.IncomeTaxExpense': "0",
-                       'is.NetProfit': "369611314.60", 'is.NetProfit.02.01': "370592915.28",
-                       'is.NetProfit.02.03': "-981600.68", 'is.OCI': "0", 'is.TCI.01': "370592915.28",
+                       'is.NetProfit': "369611314.60", 'is.NetProfit.Ownership.ParentOwners': "370592915.28",
+                       'is.NetProfit.Ownership.MinorityInterests': "-981600.68", 'is.OCI': "0", 'is.TCI.ParentOwners': "370592915.28",
                        'is.TCI': "369611314.60"})
         result = self.check(income, "income_statement", values)
         check = next(check for check in result["checks"]
-                     if check.get("item_id") == 'is.TCI.03')
+                     if check.get("item_id") == 'is.TCI.MinorityInterests')
         self.assertTrue(check["passed"])
         self.assertEqual(check["amount"], "-981600.68")
         self.assertEqual(check["children_sum"], "-981600.68")
 
     def test_blank_ownership_profit_does_not_crash_comprehensive_repair(self):
-        values = {**self.income, 'is.NetProfit.02.03': "", 'is.TCI.03': ""}
+        values = {**self.income, 'is.NetProfit.Ownership.MinorityInterests': "", 'is.TCI.MinorityInterests': ""}
         result = self.check(income, "income_statement", values)
         self.assertFalse(result["passed"])
         self.assertFalse(any("Unable to check report" in issue for issue in result["issues"]))
@@ -460,7 +460,7 @@ class StatementDigestionTests(unittest.TestCase):
 
     def test_shifted_current_amount_and_ambiguous_prior_period_are_resolved(self):
         for module, field, original, extra_id, parent_id in (
-                (income, "income_statement", self.income, 'is.TotalCosts.05', 'is.TotalCosts'),
+                (income, "income_statement", self.income, 'is.TotalCosts.FeesAndCommissions', 'is.TotalCosts'),
                 (cash, "cash_flow_statement", self.cash, 'cf.investing.Outflow.PledgedPolicyLoans', 'cf.investing.Outflow')):
             for shifted, keep, extra in ((True, False, "5"), (False, True, "5"), (True, True, "0")):
                 with self.subTest(field=field, shifted=shifted, extra=extra):

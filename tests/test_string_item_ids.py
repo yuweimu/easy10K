@@ -17,14 +17,14 @@ class StringItemIdTests(unittest.TestCase):
             path = Path(directory) / "chart.txt"
             path.write_text(
                 "is.TotalCosts.00.01|保留前导零\nbs.Asset.Current|流动资产\nbs.Asset.Current.01|货币资金\n"
-                "bs.Liability.Current.01|短期借款\nbs.Equity.ParentOwnersEquity.02.03|示例项目\n"
+                "bs.Liability.Current.ShortTermBorrowings|短期借款\nbs.Equity.ParentOwnersEquity.02.03|示例项目\n"
                 "is.TotalRevenue.OperatingRevenue|营业收入\n"
             )
             chart = LineItemChart(path)
             self.assertEqual(chart.get_item_id("保留前导零"), "is.TotalCosts.00.01")
             self.assertEqual(chart.get_item_id("流动资产"), "bs.Asset.Current")
-            self.assertEqual(chart.get_item_id("短期借款"), "bs.Liability.Current.01")
-            self.assertEqual(chart.get_item_id("示例项目"), "bs.Equity.ParentOwnersEquity.02.03")
+            self.assertEqual(chart.get_item_id("短期借款"), "bs.Liability.Current.ShortTermBorrowings")
+            self.assertEqual(chart.get_item_id("示例项目"), "bs.Equity.ParentOwnersEquity.OtherEquity.ConvertibleBonds")
             self.assertEqual(chart.get_item_id("营业收入"), "is.TotalRevenue.OperatingRevenue")
             self.assertIsNone(chart.get("保留前导零", statement_type="balance_sheet"))
             self.assertTrue(all(isinstance(item_id, str) for item_id in chart._items_by_id))
