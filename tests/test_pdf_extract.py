@@ -121,12 +121,19 @@ class PDFExtractTests(unittest.TestCase):
                 "pdf_hash": "registered", "local_path": "report.pdf",
                 "stock_code": "600519", "reporting_date": "2025-12-31",
             }
-            self.assertEqual(main(), 0)
+            with patch("sys.stdout.isatty", return_value=False):
+                self.assertEqual(main(), 0)
             storage.get_report_by_hash.assert_called_once_with("registered")
             storage.get_reports_at_FileOK.assert_not_called()
             storage.store_extracted_report.assert_called_once()
             for markdown in storage.store_extracted_report.call_args.args[2:5]:
                 output.assert_any_call(markdown, flush=True)
+            output.reset_mock()
+            with patch("sys.stdout.isatty", return_value=True):
+                self.assertEqual(main(), 0)
+            colors = ("255;204;153", "255;255;153", "153;255;153")
+            for color, markdown in zip(colors, storage.store_extracted_report.call_args.args[2:5]):
+                output.assert_any_call(f"\033[38;2;{color}m{markdown}\033[0m", flush=True)
 
     def test_cli_empty_downloaded_queue_does_not_extract_or_write(self):
         with patch("extract.extract_report") as extract, \

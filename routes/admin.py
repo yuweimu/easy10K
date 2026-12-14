@@ -153,7 +153,7 @@ def get_report_digestion(
 
 @router.post("/report-digestion/{pdf_hash}/export-md")
 def export_report_markdown(pdf_hash: str) -> dict:
-    """Write a report's statement Markdown strings to export_edit."""
+    """Write a report's statement Markdown strings to manual-edit."""
     with _storage_factory() as storage:
         if not storage.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")

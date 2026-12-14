@@ -57,6 +57,11 @@ STATEMENTS = {
     "中期合并现金流量表": "cash_flow_statement",
 }
 STATEMENT_FIELDS = tuple(dict.fromkeys(STATEMENTS.values()))
+MARKDOWN_COLORS = {
+    "balance_sheet": "\033[38;2;255;204;153m",  # Light orange
+    "income_statement": "\033[38;2;255;255;153m",  # Light yellow
+    "cash_flow_statement": "\033[38;2;153;255;153m",  # Light green
+}
 PROJECT_DIR = Path(__file__).resolve().parent
 _LINE_ITEM_CHART = LineItemChart()
 STATEMENT_LOOKAHEAD_LINES = 64
@@ -1158,9 +1163,10 @@ def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool
         for name in STATEMENT_FIELDS
     }
     if verbose:
-        for text in markdown.values():
+        use_color = sys.stdout.isatty()
+        for name, text in markdown.items():
             if text:
-                print(text, flush=True)
+                print(f"{MARKDOWN_COLORS[name]}{text}\033[0m" if use_color else text, flush=True)
     storage.store_extracted_report(
         pdf_hash, payload, markdown["balance_sheet"], markdown["income_statement"],
         markdown["cash_flow_statement"], local_path=result.pdf_file,
