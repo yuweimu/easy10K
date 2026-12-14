@@ -9,7 +9,8 @@ from unittest.mock import call, patch
 
 import pymupdf
 
-from extract import (STATEMENTS, Statement, ReportExtraction, _recover_blank_table_rows, clean_rows,
+from extract import (STATEMENTS, Statement, ReportExtraction, _find_statement_tables,
+                     _recover_blank_table_rows, clean_rows,
                      detect_statement_title as statement_title, extract_report, main)
 
 
@@ -43,6 +44,26 @@ class PDFExtractTests(unittest.TestCase):
             [(relaxed_table, [["资本公积", "1,752,043,671.89", "1,720,618,162.56"]])],
         )
         self.assertEqual(result[0][1][0][1:], ["1,752,043,671.89", "1,720,618,162.56"])
+
+    def test_relaxed_grid_is_used_before_text_when_strict_grid_is_missing(self):
+        rows = [["项目", "附注", "2023年12月31日", "2022年12月31日"],
+                ["流动资产", "", "", ""],
+                ["非流动资产", "", "", ""],
+                ["非流动资产合计", "", "823,744,563", "714,716,479"],
+                ["资产总计", "", "1,829,439,189", "1,613,282,322"]]
+        table = SimpleNamespace(extract=lambda: rows)
+        clip = pymupdf.Rect(0, 0, 600, 800)
+        with patch("pymupdf.Page.find_tables", side_effect=[
+            SimpleNamespace(tables=[]), SimpleNamespace(tables=[table]),
+        ]) as find_tables, pymupdf.open() as document:
+            self.assertEqual(
+                _find_statement_tables(document.new_page(), clip, "balance_sheet", 0, 800),
+                [(table, rows)],
+            )
+        self.assertEqual(find_tables.call_args_list, [
+            call(clip=clip, strategy="lines_strict"),
+            call(clip=clip, strategy="lines"),
+        ])
 
     def test_cli_queries_downloaded_reports_without_path_arguments(self):
         with patch("extract.extract_report", return_value=ReportExtraction(
@@ -191,7 +212,10 @@ class PDFExtractTests(unittest.TestCase):
     def test_markdown_preserves_dates_units_and_text_fallback(self):
         statement = Statement("合并资产负债表", rows=[["项目", "金额"]],
                               text="2025年12月31日 单位：千元 项目 金额\n单位：千元")
+        original_text = statement.text
         markdown = statement.markdown()
+        self.assertEqual(statement.markdown(), markdown)
+        self.assertEqual(statement.text, original_text)
         self.assertIn("2025-12-31", markdown)
         self.assertEqual(markdown.count("单位：千元"), 1)
         self.assertIn("原始内容", Statement("合并利润表", text="原始内容").markdown())
