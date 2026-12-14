@@ -67,7 +67,7 @@ _LINE_ITEM_CHART = LineItemChart()
 STATEMENT_LOOKAHEAD_LINES = 64
 STATEMENT_END_PATTERNS = {
     "balance_sheet": re.compile(r"负债[和及].{0,12}权益.{0,12}总计"),
-    "income_statement": re.compile(r"稀释每股收益"),
+    "income_statement": re.compile(r"稀释每股(?:[（(]亏损[）)]/)?收益"),
     "cash_flow_statement": re.compile(r"[期年].{0,3}末现金[及和]现金等价物余额"),
 }
 # Even a generic 每股收益 heading can be followed by a sign-off block.
@@ -255,7 +255,9 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[li
     return combined
 
 
-def _has_ordered_statement_rows(blocks: list[str] | tuple[str, ...], title: str) -> bool:
+def _has_ordered_statement_rows(
+    blocks: list[str] | tuple[str, ...], title: str, *, minimum_balance_sheet_anchors: int = 3,
+) -> bool:
     names = _statement_item_names(title)
     if not names:
         return False
@@ -320,7 +322,7 @@ def _has_ordered_statement_rows(blocks: list[str] | tuple[str, ...], title: str)
             previous_order = row_order
             if (item_count >= minimum_item_count
                     and ("资产负债表" not in title
-                         or len(balance_sheet_anchor_items) >= 3)):
+                         or len(balance_sheet_anchor_items) >= minimum_balance_sheet_anchors)):
                 return True
             continue
 
@@ -403,6 +405,8 @@ def detect_statement_title(text: str, following_lines: list[str] | tuple[str, ..
     if not any(marker in title for marker in ("资产负债表", "利润表", "现金流量表")):
         return None
     has_statement_rows = _has_ordered_statement_rows(following_lines, title)
+    if not has_statement_rows and STATEMENTS.get(title) == "balance_sheet":
+        has_statement_rows = bool(_recover_two_column_statement("balance_sheet", following_lines))
     bank_statement_context = any("银行" in line for line in following_lines[:8])
     if (not has_statement_rows and bank_statement_context
             and title in {"合并利润表", "利润表", "合并现金流量表",
@@ -671,6 +675,13 @@ def _find_page_boundaries(document, page_number: int, lines, result: ReportExtra
             following_lines.extend(next_page_lookahead[:STATEMENT_LOOKAHEAD_LINES - len(following_lines)])
         title = detect_statement_title(text, following_lines)
         if title is not None:
+            if STATEMENTS.get(title) in ("income_statement", "cash_flow_statement") and any(
+                re.fullmatch(r"截至9月30日止3个月[（(]7[-–—]9月[）)]期间", re.sub(r"\s+", "", line))
+                for line in following_lines[:1]
+            ):
+                boundaries.append((bbox, None))
+                current_statement = None
+                continue
             boundaries.append((bbox, title))
             current_statement = STATEMENTS.get(title)
             statement_end_seen = False
@@ -865,11 +876,10 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                 [cells for _, cells in pairs],
             ))
     ending = _statement_ending(marker, lines, top, bottom, region_table_data)
-    visual_lines = []
-    if statement == "income_statement" or (statement == "cash_flow_statement" and not region_table_data):
-        visual_lines = _merge_visual_lines([
-            (bbox, line) for bbox, line in lines if top <= bbox[1] < bottom
-        ])
+    visual_lines = _merge_visual_lines([
+        (bbox, line) for bbox, line in lines if top <= bbox[1] < bottom
+    ])
+    comparative_rows = _recover_two_column_statement(statement, visual_lines)
     post_eps_income = statement == "income_statement" and _has_comprehensive_income_after_eps(visual_lines)
     if post_eps_income:
         # Some annual reports put comprehensive income after EPS. Keep its
@@ -878,7 +888,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         ending = min((bbox[1] for bbox, line in lines
                       if eps_end <= bbox[1] < bottom
                       and _is_statement_footer(line)), default=bottom)
-    recovered_rows = (
+    recovered_rows = comparative_rows or (
         _recover_combined_flow_rows(statement, visual_lines)
         if visual_lines and (not region_table_data or post_eps_income) else []
     )
@@ -895,7 +905,11 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         if dates:
             result.balance_sheet_reporting_date = dates[0]
     if statement == "balance_sheet" and not result.balance_sheet_table_reporting_date:
-        result.balance_sheet_table_reporting_date = _balance_sheet_caption_date(region_table_data) or ""
+        if comparative_rows:
+            dates = match_reporting_dates(comparative_rows[0][1])
+            result.balance_sheet_table_reporting_date = dates[0] if dates else ""
+        else:
+            result.balance_sheet_table_reporting_date = _balance_sheet_caption_date(region_table_data) or ""
     for table, extracted in ([] if recovered_rows else region_table_data):
         retained = []
         for row, cells in zip(table.rows, extracted):
@@ -922,13 +936,13 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         active.rows.extend(recovered_rows)
         active.source_rows.extend(
             {"page_number": page_number, "bbox": None, "cells": cells}
-            for cells in recovered_rows[2:]
+            for cells in recovered_rows[3 if comparative_rows and statement != "balance_sheet" else 2:]
         )
     if bank_report and bank_statement_title and not region_table_data and not recovered_rows:
         active.rows.extend(_bank_statement_text_rows(lines, top, bottom))
     # The visual fallback already joined wrapped OCI labels; don't merge
     # attribution headings such as 归属于 into the preceding numeric row.
-    if not (post_eps_income and recovered_rows):
+    if not comparative_rows and not (post_eps_income and recovered_rows):
         active.rows = _combine_continuation_rows(active.rows, statement)
     return None if ending is not None else active
 
@@ -964,13 +978,73 @@ def _is_statement_footer(line: str) -> bool:
             or any(marker in compact for marker in SIGNOFF_MARKERS))
 
 
+def _recover_two_column_statement(statement: str, lines: list[str] | tuple[str, ...]) -> list[list[str]]:
+    """Read unruled rows under a split comparative caption with repeated units."""
+    is_balance_sheet = statement == "balance_sheet"
+    header_size = 2 if is_balance_sheet else 3
+    if len(lines) <= header_size:
+        return []
+    asset_label = r"资产|负债[及和](?:股东|所有者)权益"
+    unit = "人民币百万元"
+    year = r"20\d{2}\s*年"
+    month_day = r"\d{1,2}\s*月\s*\d{1,2}\s*日"
+    if is_balance_sheet:
+        dates = re.fullmatch(rf"({year}\s*{month_day}) ({year}\s*{month_day})", lines[0])
+        label = re.fullmatch(rf"({asset_label}) {unit} {unit}", lines[1])
+        if dates and label:
+            asset_heading = label[1]
+            periods = dates.groups()
+        elif (len(lines) > 3
+              and (years := re.fullmatch(rf"({year}) ({year})", lines[0]))
+              and (dates := re.fullmatch(rf"({asset_label}) ({month_day}) ({month_day})", lines[1]))
+              and lines[2] == f"{unit} {unit}"):
+            header_size = 3
+            asset_heading = dates[1]
+            periods = (f"{years[1]}{dates[2]}", f"{years[2]}{dates[3]}")
+        else:
+            return []
+        rows = [["", *periods], [asset_heading, unit, unit]]
+        closing_label = "资产总计" if asset_heading == "资产" else "负债[及和].+权益总计"
+    else:
+        years = re.fullmatch(rf"(项目 )?({year}) ({year}(?:\s*注(?:释)?)?)", lines[1])
+        if years is None or not re.fullmatch(r"截至\s*\d+\s*月\s*\d+\s*日止\s*\d+\s*个月期间", lines[0]):
+            return []
+        if lines[2] != f"{'' if years[1] else '项目 '}{unit} {unit}":
+            return []
+        rows = [["", lines[0], ""], [(years[1] or "").strip(), years[2], years[3]],
+                ["" if years[1] else "项目", unit, unit]]
+        closing_label = (
+            r"稀释每股(?:[（(]亏损[）)]/)?收益.*" if statement == "income_statement"
+            else STATEMENT_END_PATTERNS[statement]
+        )
+    found_end = False
+    for line in lines[header_size:]:
+        if re.match(r"注(?:释)?[：:]|\d+\s*/\s*\d+$|董事长\s", line) or re.fullmatch(r"[_\s]+", line) or _is_statement_footer(line):
+            break
+        fields = line.rsplit(maxsplit=2)
+        if len(fields) == 3 and all(COMBINED_AMOUNT.fullmatch(cell) for cell in fields[1:]):
+            if (statement == "cash_flow_statement" and len(rows) > 3 and not any(rows[-1][1:])
+                    and re.fullmatch(r"(?:处置|购建).*(?:无形资产|其他长)|其中：子公司.*(?:投资收|股东的)", rows[-1][0])):
+                fields[0] = rows.pop()[0] + fields[0]
+            rows.append(fields)
+            if re.fullmatch(closing_label, re.sub(r"\s+", "", fields[0])):
+                found_end = True
+                if statement != "income_statement":
+                    break
+        elif COMBINED_AMOUNT.fullmatch(fields[-1]):
+            return []
+        else:
+            rows.append([line, "", ""])
+    return rows if found_end else []
+
+
 def _has_comprehensive_income_after_eps(lines: list[str]) -> bool:
     eps_seen = False
     for line in lines:
         if _is_statement_footer(line):
             break
         compact = re.sub(r"\s+", "", line)
-        if compact.startswith("稀释每股收益"):
+        if STATEMENT_END_PATTERNS["income_statement"].match(compact):
             eps_seen = True
         elif eps_seen and compact.startswith(("其他综合收益", "综合收益")):
             return True
@@ -1081,7 +1155,7 @@ def _combined_balance_sheet_rows(lines, ending: re.Pattern[str]) -> list[list[st
 
 
 def _recover_titleless_balance_sheet(asset_lines, continuation_lines, page_number: int) -> Statement | None:
-    """Use a verified continuation to recover a combined asset page without a text heading."""
+    """Recover a combined balance sheet using its continuation and matching totals."""
     asset_header = next((i for i, line in enumerate(asset_lines) if COMBINED_ASSET_HEADER.fullmatch(line)), None)
     liability_header = next((i for i, line in enumerate(continuation_lines)
                              if COMBINED_LIABILITY_HEADER.fullmatch(line)), None)
@@ -1096,12 +1170,28 @@ def _recover_titleless_balance_sheet(asset_lines, continuation_lines, page_numbe
         None,
     )
     dates = match_reporting_dates(continuation_lines[liability_header - 1]) if liability_header else []
+    if not dates and liability_header >= 2:
+        years, months_and_days = continuation_lines[liability_header - 2:liability_header]
+        year_cells = re.findall(r"20\d{2}\s*年", years)
+        month_day_cells = re.findall(r"\d{1,2}\s*月\s*\d{1,2}\s*日", months_and_days)
+        if len(year_cells) == len(month_day_cells) == 4:
+            dates = match_reporting_dates(" ".join(
+                year + month_day for year, month_day in zip(year_cells, month_day_cells)
+            ))
     unit = AMOUNT_UNIT_PATTERN.search("".join(continuation_lines[:liability_header]))
     if (heading is None or len(dates) != 4 or dates[:2] != dates[2:]
             or dates[0] <= dates[1] or unit is None
             or match_reporting_dates(heading[0]) != dates[:1]):
         return None
-    if not _has_ordered_statement_rows(asset_lines[asset_header + 1:], heading[1]):
+    # A matching dated heading on the asset page corroborates the row evidence.
+    asset_heading = re.sub(r"[（(]续[）)]$", "", heading[0])
+    has_matching_heading = any(
+        re.sub(r"\s+", "", line) == asset_heading for line in asset_lines[:asset_header]
+    )
+    if not _has_ordered_statement_rows(
+        asset_lines[asset_header + 1:], heading[1],
+        minimum_balance_sheet_anchors=2 if has_matching_heading else 3,
+    ):
         return None
 
     assets = _combined_balance_sheet_rows(asset_lines[asset_header + 1:], re.compile(r"资产总计"))

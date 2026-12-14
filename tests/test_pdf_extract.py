@@ -128,6 +128,17 @@ class PDFExtractTests(unittest.TestCase):
         self.assertIsNone(_recover_titleless_balance_sheet(
             assets, [*continuation[:-1], "负债及股东权益总计 100 80 60 41"], 111))
 
+        sparse_assets = [*assets[:3], "预付款项 5 4 3 2", "其他应收款 8 10 8 6 4", *assets[5:]]
+        split_dates = [
+            *continuation[:2], "2022 年 2021 年 2022 年 2021 年",
+            "12 月31 日 12 月31 日 12 月31 日 12 月31 日", *continuation[3:],
+        ]
+        self.assertIsNone(_recover_titleless_balance_sheet(sparse_assets, split_dates, 111))
+        statement = _recover_titleless_balance_sheet(
+            [continuation[0].removesuffix("(续)"), *sparse_assets], split_dates, 111)
+        self.assertIsNotNone(statement)
+        self.assertEqual(statement.rows[0][2:4], ["2022-12-31（合并）", "2021-12-31（合并）"])
+
     def test_cli_selected_manual_export_uses_report_metadata_in_progress_log(self):
         pdf_hash = "34c30759e088dc5ddc506267213f7698"
         report = {"pdf_hash": pdf_hash, "stock_code": "000333",
