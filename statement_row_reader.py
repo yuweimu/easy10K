@@ -126,8 +126,11 @@ def read_statement_rows(markdown, resolver, issues, reporting_date=None):
         and any(
             len(cells) == 5
             and not clean_cell_text(cells[0])
-            and [normalize_statement_label(cell) for cell in cells[1:]] ==
-                ["合并", "合并", "公司", "公司"]
+            and [normalize_statement_label(cell) for cell in cells[1:]] in (
+                ["合并", "合并", "公司", "公司"],
+                ["本集团", "本集团", "本银行", "本银行"],
+                ["本集团", "本集团", "本行", "本行"],
+            )
             for line in markdown.splitlines()
             if (cells := split_cells(line))
         )

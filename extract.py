@@ -30,7 +30,22 @@ from report_sources import normalized_bbox, warm_statement_previews
 from statement_parsing import AMOUNT_UNIT_PATTERN, normalize_statement_label
 
 
+GROUP_AND_BANK_PAIRED_TITLES = {
+    f"合并{title}{conjunction}{title}": statement
+    for title, statement in (
+        ("资产负债表", "balance_sheet"),
+        ("利润表", "income_statement"),
+        ("现金流量表", "cash_flow_statement"),
+    )
+    for conjunction in ("及", "和")
+}
+GROUP_AND_BANK_SCOPE = re.compile(r"本集团\s+(本银行|本行)")
+GENERIC_GROUP_AND_BANK_TITLES = {"资产负债表", "利润表", "现金流量表"}
+SPLIT_BALANCE_YEARS = re.compile(r"(20\d{2})\s*年\s+(20\d{2})\s*年")
+SPLIT_BALANCE_DATES = re.compile(r"附注\s+(\d{1,2}\s*月\s*\d{1,2}\s*日)\s+(\d{1,2}\s*月\s*\d{1,2}\s*日)")
+CHINESE_NOTE_SUFFIX = re.compile(r"\s+([一二三四五六七八九十]+、\s*\d+)\s*$")
 STATEMENTS = {
+    **GROUP_AND_BANK_PAIRED_TITLES,
     "合并资产负债表": "balance_sheet",
     "合并利润表": "income_statement",
     "利润表": "income_statement",
@@ -48,6 +63,7 @@ STATEMENTS = {
     "合并及公司现金流量表": "cash_flow_statement",
     "合并及母公司资产负债表": "balance_sheet",
     "合并及银行资产负债表": "balance_sheet",
+    "合并及银行利润表": "income_statement",
     "合并及银行现金流量表": "cash_flow_statement",
     "合并及母公司利润表": "income_statement",
     "合并及母公司现金流量表": "cash_flow_statement",
@@ -94,7 +110,7 @@ HEADING = re.compile(
     r"[（(][\d一二三四五六七八九十]+[）)])?"
     rf"(?:{COMPARATIVE_PERIOD}|{PERIOD_END}|{DATE_RANGE_PERIOD}|20\d{{2}}年\d{{1,2}}月\d{{1,2}}日|20\d{{2}}年度|{QUARTER_PERIOD})?"
     r"(?:未经审计)?"
-    r"((?:合并及银行(?:资产负债表|现金流量表)|"
+    rf"((?:{'|'.join(GROUP_AND_BANK_PAIRED_TITLES)}|合并及银行(?:资产负债表|利润表|现金流量表)|"
     r"(?:(?:中期)?合并(?:及(?:母公司|公司))?|合共及公司|母公司|公司)"
     r"(?:资产负债表|(?:年初[到至]报告期末)?利润表|"
     r"(?:年初[到至]报告期末)?现金流量表|所有者权益变动表|股东权益变动表)|"
@@ -327,6 +343,10 @@ def _has_ordered_statement_rows(
                 return True
             continue
 
+        # A balance-sheet breakdown row is not a new section or an anchor.
+        if item_count and "资产负债表" in title and compact_block.startswith(("其中：", "其中:")):
+            continue
+
         if (not block or numeric_block.fullmatch(block)
                 or empty_amount.fullmatch(block) or other_block.fullmatch(block)):
             if item_count:
@@ -405,9 +425,31 @@ def detect_statement_title(text: str, following_lines: list[str] | tuple[str, ..
     title = match.group(1)
     if not any(marker in title for marker in ("资产负债表", "利润表", "现金流量表")):
         return None
-    has_statement_rows = _has_ordered_statement_rows(following_lines, title)
+    caption_lines = following_lines[:5]
+    has_balance_sheet_columns = title == "合并资产负债表" and (
+        any(re.fullmatch(r"(?:项目|资产)\s+(?:附注\S*\s+)?期末余额\s+年初余额", line.strip())
+            for line in caption_lines)
+        or any(
+            SPLIT_BALANCE_YEARS.fullmatch(years.strip()) and SPLIT_BALANCE_DATES.fullmatch(dates.strip())
+            for years, dates in zip(caption_lines, caption_lines[1:])
+        )
+    )
+    has_group_and_bank_columns = any(
+        GROUP_AND_BANK_SCOPE.fullmatch(line.strip()) for line in following_lines[:5]
+    )
+    has_bank_balance_sheet_columns = STATEMENTS.get(title) == "balance_sheet" and has_group_and_bank_columns
+    has_statement_rows = _has_ordered_statement_rows(
+        following_lines, title,
+        minimum_balance_sheet_anchors=2 if has_balance_sheet_columns or has_bank_balance_sheet_columns else 3,
+    )
     if not has_statement_rows and STATEMENTS.get(title) == "balance_sheet":
         has_statement_rows = bool(_recover_two_column_statement("balance_sheet", following_lines))
+    if not has_statement_rows and (
+        title in GROUP_AND_BANK_PAIRED_TITLES
+        or (title in GENERIC_GROUP_AND_BANK_TITLES and has_group_and_bank_columns)
+    ):
+        bank_rows = _recover_group_and_bank_rows(list(following_lines), include_scope_header=False)
+        has_statement_rows = sum(all(row[-4:]) for row in bank_rows) >= 5
     bank_statement_context = any("银行" in line for line in following_lines[:8])
     if (not has_statement_rows and bank_statement_context
             and title in {"合并利润表", "利润表", "合并现金流量表",
@@ -677,7 +719,9 @@ def _find_page_boundaries(document, page_number: int, lines, result: ReportExtra
         title = detect_statement_title(text, following_lines)
         if title is not None:
             if STATEMENTS.get(title) in ("income_statement", "cash_flow_statement") and any(
-                re.fullmatch(r"截至9月30日止3个月(?:[（(]7[-–—]9月[）)])?期间", re.sub(r"\s+", "", line))
+                re.fullmatch(r"(?:截至(?:20\d{2}年)?|自(?:20\d{2}年)?7月1日至)9月30日止"
+                             r"[3三]个月(?:[（(]7[-–—]9月[）)])?期间",
+                             re.sub(r"\s+", "", line))
                 for line in following_lines[:1]
             ):
                 boundaries.append((bbox, None))
@@ -893,6 +937,24 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         _recover_combined_flow_rows(statement, visual_lines)
         if visual_lines and (not region_table_data or post_eps_income) else []
     )
+    bank_rows = []
+    if (active.title in GROUP_AND_BANK_PAIRED_TITLES
+            or active.title in GENERIC_GROUP_AND_BANK_TITLES
+            or active.title in {"合并及银行资产负债表", "合并及银行利润表"}):
+        bank_rows = _recover_group_and_bank_rows(
+            _merge_visual_lines([(bbox, line) for bbox, line in lines
+                                 if top <= bbox[1] < (ending if ending is not None else bottom)]),
+            include_scope_header=not active.rows,
+            include_note_column=len(active.rows[0]) == 6 if active.rows else None,
+        )
+        if bank_rows and active.source_rows:
+            first = bank_rows[0]
+            label = re.sub(r"\s*[（(]续[）)]$", "", first[0])
+            if [label, *first[1:]] == active.source_rows[-1]["cells"]:
+                bank_rows.pop(0)
+    if active.title == "合并资产负债表" and not bank_rows:
+        bank_rows = _recover_split_balance_rows(visual_lines, include_header=not active.rows)
+    recovered_rows = bank_rows or recovered_rows
     if ending is not None:
         clip.y1 = ending
     text = page.get_text(clip=clip, sort=True).strip()
@@ -931,13 +993,16 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     bank_report = any("银行" in line for _, line in lines)
     bank_statement_title = active.title in {
         "合并利润表", "利润表", "合并现金流量表",
-        "合并及银行资产负债表", "合并及银行现金流量表",
+        "合并及银行资产负债表", "合并及银行利润表", "合并及银行现金流量表",
     }
     if recovered_rows:
+        source_rows = bank_rows if bank_rows else recovered_rows[
+            3 if comparative_rows and statement != "balance_sheet" else 2:
+        ]
         active.rows.extend(recovered_rows)
         active.source_rows.extend(
             {"page_number": page_number, "bbox": None, "cells": cells}
-            for cells in recovered_rows[3 if comparative_rows and statement != "balance_sheet" else 2:]
+            for cells in source_rows if cells[0]
         )
     if bank_report and bank_statement_title and not region_table_data and not recovered_rows:
         active.rows.extend(_bank_statement_text_rows(lines, top, bottom))
@@ -970,6 +1035,84 @@ def _split_combined_row(line: str, amount_count: int = 4) -> list[str] | None:
     label, *amounts = fields
     note = re.search(r"\s+(\d+(?:[A-Za-z]|(?:[（(][\dA-Za-z]+[）)])+)?)$", label)
     return [label[:note.start()] if note else label, note[1] if note else "", *amounts]
+
+
+def _recover_split_balance_rows(lines: list[str], *, include_header: bool) -> list[list[str]]:
+    """Recover a two-period balance sheet whose year and note/date headers are split."""
+    for index, (year_line, date_line) in enumerate(zip(lines[:10], lines[1:10])):
+        years = SPLIT_BALANCE_YEARS.fullmatch(year_line)
+        dates = SPLIT_BALANCE_DATES.fullmatch(date_line)
+        if years and dates:
+            break
+    else:
+        return []
+    rows = []
+    for line in lines[index + 2:]:
+        if _is_statement_footer(line) or line.startswith(("刊载于", "此财务报表已于")):
+            break
+        fields = line.rsplit(maxsplit=2)
+        has_amounts = len(fields) == 3 and all(COMBINED_AMOUNT.fullmatch(value) for value in fields[1:])
+        label = fields[0] if has_amounts else line
+        note_match = CHINESE_NOTE_SUFFIX.search(label)
+        note = note_match[1] if note_match else ""
+        if note_match:
+            label = label[:note_match.start()]
+        if has_amounts:
+            rows.append([re.sub(r"^[-—–]\s+", "", label), note, *fields[1:]])
+            if STATEMENT_END_PATTERNS["balance_sheet"].search(label):
+                break
+        elif note or re.fullmatch(r"资产|负债|(?:股东|所有者)权益", label):
+            rows.append([label, note, "", ""])
+    if sum(bool(row[2]) for row in rows) < 5:
+        return []
+    if include_header:
+        periods = [f"{year}年{date}" for year, date in zip(years.groups(), dates.groups())]
+        rows.insert(0, ["项目", "附注", *periods])
+    return rows
+
+
+def _recover_group_and_bank_rows(
+    lines: list[str], *, include_scope_header: bool, include_note_column: bool | None = None,
+) -> list[list[str]]:
+    """Read aligned group and bank amounts without treating row numbers as amounts."""
+    header = next(((index, match[1]) for index, line in enumerate(lines[:10])
+                   if (match := GROUP_AND_BANK_SCOPE.fullmatch(line))), None)
+    if header is None:
+        return []
+    rows = []
+    header_index, bank_scope = header
+    if include_note_column is None:
+        include_note_column = any(re.match(r"附注(?:\s|$)", line) for line in lines[header_index + 1:10])
+    for line in lines[header_index + 1:]:
+        if (_is_statement_footer(line) or line.startswith(("刊载于", "此财务报表已于"))
+                or re.fullmatch(r"第\s*\d+\s*页", line)):
+            break
+        fields = line.rsplit(maxsplit=4)
+        if len(fields) == 5 and all(COMBINED_AMOUNT.fullmatch(value) for value in fields[1:]):
+            if rows and not any(rows[-1][-4:]) and fields[0] in {
+                "后净额", "净额", "终止确认产生的收益",
+            }:
+                fields[0] = rows.pop()[0] + fields[0]
+            if include_note_column:
+                note = CHINESE_NOTE_SUFFIX.search(fields[0])
+                if note:
+                    fields[0] = fields[0][:note.start()]
+                fields.insert(1, note[1] if note else "")
+            rows.append(fields)
+        elif re.match(r"(?:基本(?:\s*/\s*稀释)?|稀释)每股", line):
+            fields = line.rsplit(maxsplit=2)
+            if len(fields) == 3 and all(COMBINED_AMOUNT.fullmatch(value) for value in fields[1:]):
+                note_cells = [""] if include_note_column else []
+                rows.append([fields[0], *note_cells, *fields[1:], "", ""])
+        elif rows and re.search(r"[\u3400-\u9fff]", line):
+            note = CHINESE_NOTE_SUFFIX.search(line) if include_note_column else None
+            label = line[:note.start()] if note else line
+            note_cells = [note[1] if note else ""] if include_note_column else []
+            rows.append([label, *note_cells, "", "", "", ""])
+    if rows and include_scope_header:
+        label_columns = ["项目", "附注"] if include_note_column else [""]
+        rows.insert(0, [*label_columns, "本集团", "本集团", bank_scope, bank_scope])
+    return rows
 
 
 def _is_statement_footer(line: str) -> bool:
@@ -1287,6 +1430,12 @@ def _extract_report_impl(pdf_path: str | Path) -> ReportExtraction:
                      if (code := match_stock_code(line))),
                     "",
                 )
+                if not result.stock_code and any("代码" in text for _, text in lines):
+                    result.stock_code = next(
+                        (code for line in _merge_visual_lines(lines)
+                         if (code := match_stock_code(line))),
+                        "",
+                    )
             boundaries, next_page_lines = _find_page_boundaries(
                 document, page_number, lines, result)
             combined_balance_sheet_page = not boundaries or (
@@ -1492,7 +1641,7 @@ def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool
     if not path_value:
         raise ValueError(f"Report {pdf_hash} has no local PDF path")
     path = Path(path_value).resolve()
-    print(f"Extracting {path}({pdf_hash})")
+    print(f"Extracting {pdf_hash} {path}")
     result = extract_report(path)
     if result.pdf_hash != pdf_hash:
         raise ValueError(f"PDF hash mismatch: expected {pdf_hash}, got {result.pdf_hash}")
@@ -1500,7 +1649,7 @@ def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool
     for warning in result.warnings:
         print(f"Warning: {path}: {warning}", flush=True)
     if mismatches:
-        raise ValueError(f"PDF metadata mismatch: {'; '.join(mismatches)}")
+        raise ValueError(f"PDF metadata mismatch {pdf_hash}: {'; '.join(mismatches)}")
     payload = json.dumps(asdict(result), ensure_ascii=False, indent=2)
     markdown = {
         name: statement.markdown() if (statement := getattr(result, name)) is not None else None
@@ -1535,7 +1684,7 @@ def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool
     warm_statement_previews(result)
     missing = [name for name, text in markdown.items() if not text or not text.strip()]
     if missing:
-        raise ValueError(f"Empty extracted statements: {', '.join(missing)}")
+        raise ValueError(f"Empty extracted statements {pdf_hash}:  {', '.join(missing)}")
     _print_extraction_summary(result)
 
 
@@ -1570,6 +1719,29 @@ def main() -> int:
                 return 1
             stage = "ExtractErr" if args.retry else "FileOK"
             print(f"No reports at {stage} stage.")
+            if args.stock_code:
+                try:
+                    registered = storage.get_report_listing(args.stock_code)
+                except Exception as error:
+                    print(f"Unable to list reports: {error}", file=sys.stderr)
+                    return 1
+                print(f"Registered reports for {args.stock_code}: {len(registered)}")
+                if registered:
+                    print("Hash\tStage\tFile path")
+                use_color = sys.stdout.isatty()
+                for report in registered:
+                    path = report["local_path"]
+                    if path:
+                        full_path = Path(path).expanduser()
+                        if not full_path.is_absolute():
+                            full_path = PROJECT_DIR / full_path
+                        path_text = str(full_path.resolve())
+                    else:
+                        path_text = "-"
+                    line = f"{report['pdf_hash']}\t{report['digestion_stage']}\t{path_text}"
+                    if use_color and report["digestion_stage"].endswith("Err"):
+                        line = f"\033[31m{line}\033[0m"
+                    print(line)
             return 0
         for report in reports:
             pdf_hash = report["pdf_hash"]

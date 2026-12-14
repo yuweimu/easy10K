@@ -390,6 +390,17 @@ class LineItemStorage:
             )
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 
+    def get_report_listing(self, stock_code: str) -> list[dict]:
+        """Return every registered report for a stock, regardless of stage."""
+        fields = ("pdf_hash", "digestion_stage", "local_path")
+        with self._connect().cursor() as cursor:
+            cursor.execute(
+                "SELECT pdf_hash, digestion_stage, local_path FROM report_digestion "
+                "WHERE stock_code = %s ORDER BY reporting_date NULLS LAST, pdf_hash",
+                (stock_code,),
+            )
+            return [dict(zip(fields, row)) for row in cursor.fetchall()]
+
     def get_reports_at_FileOK(self, stock_code: str | None = None, *, retry: bool = False) -> list[dict]:
         """Read PDFs awaiting extraction, optionally retrying ExtractErr reports."""
         fields = ("pdf_hash", "local_path", "stock_code", "reporting_date")

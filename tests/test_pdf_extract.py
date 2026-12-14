@@ -10,6 +10,7 @@ from unittest.mock import call, patch
 import pymupdf
 
 from extract import (STATEMENTS, Statement, ReportExtraction, _find_statement_tables,
+                     _recover_group_and_bank_rows, _recover_split_balance_rows,
                      _recover_combined_flow_rows, _split_combined_row,
                      _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
                      detect_statement_title as statement_title, extract_report, main)
@@ -106,6 +107,152 @@ class PDFExtractTests(unittest.TestCase):
             f"截至{year} 年 6 月30 日止 6 个月期间" for year in (2021, 2020, 2021, 2020)
         ]])
         self.assertEqual(interim_rows[1:], rows[1:])
+
+    def test_consolidated_balance_sheet_comparative_header_corroborates_two_anchors(self):
+        rows = [
+            "2018年12月31日",
+            "（除特别注明外，金额单位均为人民币千元）",
+            "项目 附注五 期末余额 年初余额",
+            "流动资产：",
+            "货币资金 （一） 6,678,125 7,482,162",
+            "应收票据及应收账款 （二） 10,670,383 10,511,497",
+            "预付款项 （三） 322,239 222,389",
+            "其他应收款 （四） 1,909,306 1,508,722",
+            "存货 （五） 3,441,302 2,871,233",
+        ]
+        title = "合并资产负债表"
+        self.assertEqual(statement_title(title, rows), title)
+        rows[2] = "资产 附注五 期末余额 年初余额"
+        self.assertEqual(statement_title(title, rows), title)
+        self.assertIsNone(statement_title(title, rows[:2] + rows[3:]))
+
+    def test_generic_bank_titles_use_explicit_group_and_bank_columns(self):
+        cases = [
+            ("资产负债表", "2026年9月30日", [
+                "现金及存放中央银行款项 307 339 307 339",
+                "存放同业及其他金融机构款项 145 107 119 81",
+                "贵金属 2 1 2 1",
+                "拆出资金 177 184 184 192",
+                "衍生金融资产 5 5 5 5",
+            ]),
+            ("现金流量表", "截至2026年9月30日止九个月期间", [
+                "存放中央银行款项净减少额 - 10 - 10",
+                "买入返售金融资产净减少额 - 100 - 98",
+                "应收融资租赁款净减少额 8 13 - -",
+                "为交易目的而持有的金融资产净减少额 22 - 14 -",
+                "向中央银行借款净增加额 12 76 12 76",
+            ]),
+        ]
+        for title, caption, data in cases:
+            with self.subTest(title=title):
+                rows = [caption, "金额单位为人民币百万元", "本集团 本行", *data]
+                self.assertEqual(statement_title(f"未经审计{title}", rows), title)
+                self.assertIsNone(statement_title(f"未经审计{title}", rows[:2] + rows[3:]))
+
+    def test_balance_sheet_detail_rows_do_not_reset_heading_anchors(self):
+        rows = [
+            "2026年9月30日",
+            "单位：元 币种：人民币",
+            "项目 2026年9月30日 2025年12月31日",
+            "资产：",
+            "货币资金 100,111 93,132",
+            "其中：客户资金存款 82,980 80,578",
+            "结算备付金 5,205 12,782",
+            "其中：客户备付金 4,111 10,962",
+            "融出资金 54,144 55,625",
+            "衍生金融资产 1,763 1,088",
+            "应收款项 2,203 1,995",
+            "买入返售金融资产 361 6,715",
+        ]
+        self.assertEqual(statement_title("合并资产负债表", rows), "合并资产负债表")
+
+    def test_group_and_bank_balance_sheet_header_corroborates_two_anchors(self):
+        title = "合并及银行资产负债表"
+        rows = [
+            "2026年9月30日", "金额单位为人民币百万元", "本集团 本银行",
+            "现金及存放中央银行款项 351 391 350 390",
+            "存放同业及其他金融机构款项 283 201 269 187",
+            "贵金属 52 12 52 12",
+            "拆出资金 471 421 504 448",
+            "衍生金融资产 36 44 36 44",
+        ]
+        self.assertEqual(statement_title(title, rows), title)
+        self.assertIsNone(statement_title(title, rows[:2] + rows[3:]))
+
+    def test_group_and_bank_income_heading(self):
+        title = "合并及银行利润表"
+        rows = [
+            "截至2026年9月30日止9个月期间", "金额单位为人民币百万元", "本集团 本银行",
+            "营业收入 161 160 147 146",
+            "利息净收入 108 110 99 101",
+            "利息收入 220 235 208 223",
+            "利息支出 (111) (125) (109) (122)",
+            "手续费及佣金净收入 20 20 17 16",
+            "手续费及佣金收入 24 24 20 19",
+            "手续费及佣金支出 (4) (3) (2) (3)",
+            "投资收益 34 26 33 19",
+            "资产处置收益 63 20 61 19",
+            "其他收益 589 438 79 52",
+            "其他业务收入 545 373 76 137",
+            "营业支出 (90,091) (87,541) (81,808) (79,579)",
+            "税金及附加 (1,705) (1,749) (1,459) (1,479)",
+            "业务及管理费 (43,016) (43,268) (38,648) (38,718)",
+            "信用减值损失 (45,089) (42,227) (37,243) (36,358)",
+        ]
+        self.assertEqual(statement_title(title, rows), title)
+
+    def test_paired_bank_headings_accept_benhang_scope_and_aligned_rows(self):
+        for name, caption in (
+            ("资产负债表", "2026年9月30日"),
+            ("利润表", "截至2026年9月30日止9个月期间"),
+            ("现金流量表", "截至2026年9月30日止9个月期间"),
+        ):
+            with self.subTest(statement=name):
+                rows = [
+                    caption, "金额单位为人民币百万元", "本集团 本行",
+                    "金融明细甲 1 2 3 4", "金融明细乙 1 2 3 4",
+                    "金融明细丙 1 2 3 4", "金融明细丁 1 2 3 4",
+                    "金融明细戊 1 2 3 4",
+                ]
+                for conjunction in ("及", "和"):
+                    title = f"合并{name}{conjunction}{name}"
+                    self.assertEqual(statement_title(f"{title}(续)", rows), title)
+                    self.assertIsNone(statement_title(title, rows[:2] + rows[3:]))
+
+    def test_group_and_bank_recovery_keeps_notes_out_of_amounts(self):
+        rows = _recover_group_and_bank_rows([
+            "本集团 本行",
+            "2026 年 2025 年 2026 年 2025 年",
+            "附注 6 月30 日 12 月31 日 6 月30 日 12 月31 日",
+            "现金及存放中央银行款项 五、1 160,642 150,041 160,296 149,635",
+            "资产总计 3,418,811 3,308,751 3,375,163 3,237,070",
+        ], include_scope_header=True)
+        self.assertEqual(rows[0], ["项目", "附注", "本集团", "本集团", "本行", "本行"])
+        self.assertEqual(rows[1], ["现金及存放中央银行款项", "五、1", "160,642", "150,041", "160,296", "149,635"])
+        self.assertEqual(rows[2], ["资产总计", "", "3,418,811", "3,308,751", "3,375,163", "3,237,070"])
+
+    def test_split_balance_caption_preserves_notes_and_period_amounts(self):
+        lines = [
+            "2026 年6 月30 日", "金额均以人民币千元列示",
+            "2026 年 2025 年", "附注 6 月30 日 12 月31 日",
+            "资产",
+            "现金及存放中央银行款项 五、1 123,417,614 128,778,161",
+            "存放同业及其他金融机构款项 五、2 24,217,466 35,073,384",
+            "贵金属 8,755,405 2,611,322",
+            "拆出资金 五、3 53,442,042 35,967,066",
+            "衍生金融资产 五、4 6,983,805 7,067,061",
+            "金融投资： 五、7",
+            "- 交易性金融资产 362,101,274 344,054,750",
+            "资产总计 3,237,323,805 3,021,819,887",
+        ]
+        title = "合并资产负债表"
+        self.assertEqual(statement_title(title, lines), title)
+        self.assertIsNone(statement_title(title, lines[:2] + lines[4:]))
+        rows = _recover_split_balance_rows(lines, include_header=True)
+        self.assertEqual(rows[0], ["项目", "附注", "2026年6 月30 日", "2025年12 月31 日"])
+        self.assertEqual(rows[2], ["现金及存放中央银行款项", "五、1", "123,417,614", "128,778,161"])
+        self.assertEqual(rows[-2], ["交易性金融资产", "", "362,101,274", "344,054,750"])
+        self.assertEqual(rows[-1], ["资产总计", "", "3,237,323,805", "3,021,819,887"])
 
     def test_titleless_combined_balance_sheet_requires_matching_continuation(self):
         assets = [
@@ -270,6 +417,30 @@ class PDFExtractTests(unittest.TestCase):
             storage.store_extracted_report.assert_not_called()
             storage.update_report_digestion_stage.assert_not_called()
             output.assert_called_once_with("No reports at FileOK stage.")
+
+    def test_cli_empty_stock_queue_lists_registered_reports_without_extracting(self):
+        with patch("extract.extract_report") as extract, \
+                patch("extract.LineItemStorage") as factory, patch("builtins.print") as output, \
+                patch("sys.argv", ["extract.py", "--stock_code", "601390"]):
+            storage = factory.return_value.__enter__.return_value
+            storage.get_reports_at_FileOK.return_value = []
+            storage.get_report_listing.return_value = [
+                {"pdf_hash": "first", "digestion_stage": "ExtractErr",
+                 "local_path": "reports/中国中铁年度报告.pdf"},
+                {"pdf_hash": "second", "digestion_stage": "Deprecated", "local_path": None},
+            ]
+            self.assertEqual(main(), 0)
+            storage.get_reports_at_FileOK.assert_called_once_with(stock_code="601390")
+            storage.get_report_listing.assert_called_once_with("601390")
+            self.assertEqual(output.call_args_list, [
+                call("No reports at FileOK stage."),
+                call("Registered reports for 601390: 2"),
+                call("Hash\tStage\tFile path"),
+                call(f"first\tExtractErr\t{Path('reports/中国中铁年度报告.pdf').resolve()}"),
+                call("second\tDeprecated\t-"),
+            ])
+            extract.assert_not_called()
+            storage.update_report_digestion_stage.assert_not_called()
 
     def test_cli_requires_database_and_handles_query_failure(self):
         for configured in (False, True):
@@ -1141,6 +1312,18 @@ class PDFExtractTests(unittest.TestCase):
                         page.insert_text(('50', '50'), f"股票代码：{pdf_code}", fontname="china-s")
                     doc.save(path)
                 self.assertEqual(extract_report(path).stock_code, expected)
+
+    def test_stock_code_joins_issuer_metadata_cells_after_foreign_ticker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.pdf"
+            with pymupdf.open() as doc:
+                page = doc.new_page()
+                page.insert_text((50, 50), "股票代码005930.KS", fontname="china-s")
+                page = doc.new_page()
+                page.insert_text((50, 50), "股票代码", fontname="china-s")
+                page.insert_text((160, 50), "301308", fontname="china-s")
+                doc.save(path)
+            self.assertEqual(extract_report(path).stock_code, "301308")
 
     def test_sample_reports_when_available(self):
         reports = Path(__file__).resolve().parents[1] / "reports"

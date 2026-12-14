@@ -25,6 +25,11 @@ class StockCodeTests(unittest.TestCase):
     def test_skips_lines_with_more_than_28_nonempty_characters(self):
         self.assertIsNone(match_stock_code("公司股票代码：002304这是一个超过长度限制的长文本内容"))
 
+    def test_ignores_foreign_ticker_suffix_and_keeps_looking(self):
+        text = "韩国证券交易所上市公司，股票代码005930.KS，公"
+        self.assertIsNone(match_stock_code(text))
+        self.assertEqual(match_stock_code("股票代码005930.KS；股票代码301308"), "301308")
+
     def test_markdown_identifier_extraction(self):
         self.assertEqual(
             extract_report_identifiers("A 股代码 | 002304\n1、合并资产负债表\n2012年6月30日"),
