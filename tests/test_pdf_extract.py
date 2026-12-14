@@ -16,6 +16,29 @@ from extract import (STATEMENTS, Statement, ReportExtraction, _find_statement_ta
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_combined_income_keeps_comprehensive_income_after_diluted_eps(self):
+        lines = [
+            "2016 年度 2015 年度 2016 年度 2015 年度",
+            "项目 附注 合并 合并 公司 公司",
+            "营业收入 39 1,616,903 1,725,428 996,876 1,085,254",
+            "减：营业成本 39 (1,235,707) (1,300,419) (738,834) (787,730)",
+            "营业利润 48,874 56,430 (12,697) 14,556",
+            "净利润 29,414 42,364 (15,551) 21,029",
+            "稀释每股收益 /（亏损）（人民币元） 48 0.04 0.19 (0.08) 0.11",
+            "其他综合收益 /（损失） 9,589 (20,239) 255 68",
+            "归属于母公司股东的其他综合收益 /（损失）的",
+            "税后净额 7,957 (16,552) 255 68",
+            "综合收益 /（损失）总额 39,003 22,125 (15,296) 21,097",
+            "归属于：", "母公司股东 15,857 19,101 (15,296) 21,097",
+            "少数股东 23,146 3,024 - -",
+            "后附财务报表附注为财务报表的组成部分",
+        ]
+        rows = _recover_combined_flow_rows("income_statement", lines)
+        self.assertEqual(rows[0], ["", "", "2016 年度", "2015 年度", "2016 年度", "2015 年度"])
+        self.assertIn(["归属于母公司股东的其他综合收益 /（损失）的税后净额",
+                       "", "7,957", "(16,552)", "255", "68"], rows)
+        self.assertEqual(rows[-1], ["少数股东", "", "23,146", "3,024", "-", "-"])
+
     def test_combined_cash_flow_text_accepts_unparenthesized_note_letters(self):
         lines = [
             "2016 年度 2015 年度 2016 年度 2015 年度",
@@ -72,6 +95,17 @@ class PDFExtractTests(unittest.TestCase):
                        "", "729", "3,780", "831", "2,798"], rows)
         self.assertEqual(rows[-1], ["期末现金及现金等价物余额", "60(c)", "191,190", "136,789", "68,808", "31,955"])
         self.assertEqual(_recover_combined_flow_rows("cash_flow_statement", lines[:-2]), [])
+
+        interim_header = [
+            "截至2021 年 截至2020 年 截至2021 年 截至2020 年",
+            "6 月30 日止 6 月30 日止 6 月30 日止 6 月30 日止",
+            "6 个月期间 6 个月期间 6 个月期间 6 个月期间",
+        ]
+        interim_rows = _recover_combined_flow_rows("cash_flow_statement", interim_header + lines[1:])
+        self.assertEqual(interim_rows[0], ["", "", *[
+            f"截至{year} 年 6 月30 日止 6 个月期间" for year in (2021, 2020, 2021, 2020)
+        ]])
+        self.assertEqual(interim_rows[1:], rows[1:])
 
     def test_titleless_combined_balance_sheet_requires_matching_continuation(self):
         assets = [

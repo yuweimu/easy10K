@@ -865,6 +865,23 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                 [cells for _, cells in pairs],
             ))
     ending = _statement_ending(marker, lines, top, bottom, region_table_data)
+    visual_lines = []
+    if statement == "income_statement" or (statement == "cash_flow_statement" and not region_table_data):
+        visual_lines = _merge_visual_lines([
+            (bbox, line) for bbox, line in lines if top <= bbox[1] < bottom
+        ])
+    post_eps_income = statement == "income_statement" and _has_comprehensive_income_after_eps(visual_lines)
+    if post_eps_income:
+        # Some annual reports put comprehensive income after EPS. Keep its
+        # attribution rows too, stopping at the footer or region boundary.
+        eps_end = ending if ending is not None else top
+        ending = min((bbox[1] for bbox, line in lines
+                      if eps_end <= bbox[1] < bottom
+                      and _is_statement_footer(line)), default=bottom)
+    recovered_rows = (
+        _recover_combined_flow_rows(statement, visual_lines)
+        if visual_lines and (not region_table_data or post_eps_income) else []
+    )
     if ending is not None:
         clip.y1 = ending
     text = page.get_text(clip=clip, sort=True).strip()
@@ -879,7 +896,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             result.balance_sheet_reporting_date = dates[0]
     if statement == "balance_sheet" and not result.balance_sheet_table_reporting_date:
         result.balance_sheet_table_reporting_date = _balance_sheet_caption_date(region_table_data) or ""
-    for table, extracted in region_table_data:
+    for table, extracted in ([] if recovered_rows else region_table_data):
         retained = []
         for row, cells in zip(table.rows, extracted):
             if ending is not None and row.bbox[1] >= ending:
@@ -901,12 +918,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         "合并利润表", "利润表", "合并现金流量表",
         "合并及银行资产负债表", "合并及银行现金流量表",
     }
-    recovered_rows = []
-    if not region_table_data and statement in ("income_statement", "cash_flow_statement"):
-        visual_lines = _merge_visual_lines([
-            (bbox, line) for bbox, line in lines if top <= bbox[1] < bottom
-        ])
-        recovered_rows = _recover_combined_flow_rows(statement, visual_lines)
+    if recovered_rows:
         active.rows.extend(recovered_rows)
         active.source_rows.extend(
             {"page_number": page_number, "bbox": None, "cells": cells}
@@ -914,7 +926,10 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         )
     if bank_report and bank_statement_title and not region_table_data and not recovered_rows:
         active.rows.extend(_bank_statement_text_rows(lines, top, bottom))
-    active.rows = _combine_continuation_rows(active.rows, statement)
+    # The visual fallback already joined wrapped OCI labels; don't merge
+    # attribution headings such as 归属于 into the preceding numeric row.
+    if not (post_eps_income and recovered_rows):
+        active.rows = _combine_continuation_rows(active.rows, statement)
     return None if ending is not None else active
 
 
@@ -942,6 +957,50 @@ def _split_combined_row(line: str) -> list[str] | None:
     return [label[:note.start()] if note else label, note[1] if note else "", *amounts]
 
 
+def _is_statement_footer(line: str) -> bool:
+    compact = re.sub(r"\s+", "", line)
+    return (compact.startswith(("后附财务报表附注", "后附的财务报表附注"))
+            or re.fullmatch(r"[-—–－]?\d+[-—–－]", compact) is not None
+            or any(marker in compact for marker in SIGNOFF_MARKERS))
+
+
+def _has_comprehensive_income_after_eps(lines: list[str]) -> bool:
+    eps_seen = False
+    for line in lines:
+        if _is_statement_footer(line):
+            break
+        compact = re.sub(r"\s+", "", line)
+        if compact.startswith("稀释每股收益"):
+            eps_seen = True
+        elif eps_seen and compact.startswith(("其他综合收益", "综合收益")):
+            return True
+    return False
+
+
+def _combined_flow_periods(header_lines: list[str]) -> list[str]:
+    """Read four annual or three-line interim captions in column order."""
+    if not header_lines:
+        return []
+    annual = re.findall(r"20\d{2}\s*年度", header_lines[-1])
+    if annual:
+        return annual if len(annual) == 4 and annual[:2] == annual[2:] else []
+    if len(header_lines) < 3:
+        return []
+
+    fragments = []
+    for pattern, line in zip(
+        (r"截至\s*20\d{2}\s*年", r"\d{1,2}\s*月\s*\d{1,2}\s*日止",
+         r"(?:\d{1,2}|[一二三四五六七八九十两]{1,3})\s*个月期间"),
+        header_lines[-3:],
+    ):
+        cells = re.findall(pattern, line)
+        if len(cells) != 4 or re.sub(pattern, "", line).strip():
+            return []
+        fragments.append(cells)
+    periods = [" ".join(parts) for parts in zip(*fragments)]
+    return periods if periods[:2] == periods[2:] else []
+
+
 def _recover_combined_flow_rows(statement: str, lines: list[str]) -> list[list[str]]:
     """Recover an unruled combined income or cash-flow table from full-width text."""
     for index, line in enumerate(lines[1:], 1):
@@ -949,25 +1008,24 @@ def _recover_combined_flow_rows(statement: str, lines: list[str]) -> list[list[s
             break
     else:
         return []
-    periods = re.findall(r"20\d{2}\s*年度", lines[index - 1])
-    if len(periods) != 4 or periods[:2] != periods[2:]:
+    periods = _combined_flow_periods(lines[:index])
+    if not periods:
         return []
 
     rows = [["", "", *periods], lines[index].split()]
     known_labels = {normalize_statement_label(name) for name in _statement_item_names(statement)}
     recognized = set()
     is_cash_flow = statement == "cash_flow_statement"
+    post_eps_income = not is_cash_flow and _has_comprehensive_income_after_eps(lines[index + 1:])
     recovered_closing_cash = False
     for line in lines[index + 1:]:
         if not line.strip():
             continue
+        if _is_statement_footer(line):
+            break
         row = _split_combined_row(line)
         if row is None:
-            # Avoid accepting a partial row or drifting into page footers.
-            if re.fullmatch(r"[-—–－]?\s*\d+\s*[-—–－]", line) or any(
-                marker in line for marker in SIGNOFF_MARKERS
-            ):
-                break
+            # A partially read amount row may have shifted columns.
             if COMBINED_AMOUNT.fullmatch(line.split()[-1]):
                 return []
             rows.append([line, "", "", "", "", ""])
@@ -977,6 +1035,13 @@ def _recover_combined_flow_rows(statement: str, lines: list[str]) -> list[list[s
                 and row[0].startswith("长期资产")):
             # The amounts sit on the second line of a long asset caption.
             row[0] = rows.pop()[0] + row[0]
+        elif post_eps_income and len(rows) > 2 and not any(rows[-1][1:]):
+            joined = rows[-1][0] + row[0]
+            # Older captions sometimes insert "/（损失）" mid-label.
+            matching_label = re.sub(r"/\s*[（(]损失[）)]", "", joined)
+            if normalize_statement_label(matching_label) in known_labels:
+                row[0] = joined
+                rows.pop()
         rows.append(row)
         label = normalize_statement_label(row[0])
         if label in known_labels:
@@ -984,7 +1049,7 @@ def _recover_combined_flow_rows(statement: str, lines: list[str]) -> list[list[s
         if is_cash_flow and STATEMENT_END_PATTERNS[statement].fullmatch(re.sub(r"\s+", "", row[0])):
             recovered_closing_cash = True
             break
-        if not is_cash_flow and label == "稀释每股收益":
+        if not is_cash_flow and not post_eps_income and label == "稀释每股收益":
             break
     if len(recognized) < 5:
         return []
