@@ -373,12 +373,7 @@ SOURCE_CASH_FLOW_ROWS = {
         "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.SubsidiaryMinorityStakePurchase',
         "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
     },
-    "38c6f0bc56cd5f9193a4e3aee43c109e": {
-        "购买子公司部分少数股权支付的现金净额": 'cf.investing.Outflow.SubsidiaryMinorityStakePurchase',
-        "收购和处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
-        "客户存款和银行同业存放款项净减少额": 'cf.operating.Outflow.CustomerAndInterbankDeposits',
-        "保险业务卖出回购资金净减少额": 'cf.financing.Outflow.19',
-    },
+    
     "c68f6bb2df03fe97f755140de007d56a": {
         "收购子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',
         "处置子公司支付的现金净额": 'cf.investing.Outflow.SubsidiariesAcquisition',

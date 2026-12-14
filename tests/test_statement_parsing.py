@@ -55,7 +55,8 @@ class NormalizeStatementLabelTests(unittest.TestCase):
             ("其中:应付利息", "应付利息"),
             ("公允价值变动(损失)╱收益", "公允价值变动/收益"),
             ("汇兑(损失)╱ 收益 ", "汇兑/收益"),
-            ("支付其他与投资活动有关的现金", "支付其他与投资活动有关现金")
+            ("支付其他与投资活动有关的现金", "支付其他与投资活动有关现金"),
+            ("购买子公司部分少数股权支付的现金净额", "取得子公司部分少数股权支付现金"),
         )
         for source, expected in cases:
             with self.subTest(source=source):

@@ -1021,12 +1021,21 @@ def _recover_two_column_statement(statement: str, lines: list[str] | tuple[str, 
             else STATEMENT_END_PATTERNS[statement]
         )
     found_end = False
+    income_item_names = (
+        {normalize_statement_label(name) for name in _statement_item_names(statement)}
+        if statement == "income_statement" else set()
+    )
     body_lines = iter(enumerate(lines[header_size:], start=header_size))
     for index, line in body_lines:
         if re.match(r"注(?:释)?[：:]|\d+\s*/\s*\d+$|董事长\s", line) or re.fullmatch(r"[_\s]+", line) or _is_statement_footer(line):
             break
         fields = line.rsplit(maxsplit=2)
         if len(fields) == 3 and all(COMBINED_AMOUNT.fullmatch(cell) for cell in fields[1:]):
+            if income_item_names and len(rows) > header_size and not any(rows[-1][1:]):
+                joined_label = rows[-1][0] + fields[0]
+                if normalize_statement_label(joined_label) in income_item_names:
+                    rows.pop()
+                    fields[0] = joined_label
             if (statement == "cash_flow_statement" and len(rows) > 3 and not any(rows[-1][1:])
                     and re.fullmatch(r"(?:处置|购建).*(?:无形资产|其他长)|其中：子公司.*(?:投资收|股东的)", rows[-1][0])):
                 fields[0] = rows.pop()[0] + fields[0]
@@ -1399,7 +1408,8 @@ def compare_metadata(registered: dict, extracted: ReportExtraction) -> list[str]
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hash", dest="pdf_hash",
-                        help="Extract one registered PDF by its hash, regardless of current stage")
+                        help="Extract one registered PDF by its hash, regardless of current stage, "
+                             "and even when manually edited Markdown exists")
     parser.add_argument("--stock_code", help="Extract only reports for this stock code")
     parser.add_argument("--retry", action="store_true",
                         help="Retry reports currently at the ExtractErr stage")
@@ -1473,8 +1483,9 @@ def _skip_exported_extraction(storage: LineItemStorage, report: dict) -> bool:
     return True
 
 
-def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool = False) -> None:
-    if _skip_exported_extraction(storage, report):
+def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool = False,
+                        force_pdf: bool = False) -> None:
+    if not force_pdf and _skip_exported_extraction(storage, report):
         return
     pdf_hash = report["pdf_hash"]
     path_value = report["local_path"]
@@ -1565,7 +1576,9 @@ def main() -> int:
             path = report["local_path"]
             try:
                 print(f"Extract {pdf_hash} {report['stock_code']} {report['reporting_date']}: Markdown source: {markdown_source(report)}", flush=True)
-                _extract_one_report(storage, report, verbose=args.verbose)
+                _extract_one_report(
+                    storage, report, verbose=args.verbose,
+                    force_pdf=args.pdf_hash is not None)
                 succeeded += 1
             except Exception as error:
                 failures += 1
