@@ -313,13 +313,6 @@ SOURCE_CASH_FLOW_ROWS = {
         "为交易目的而持有的金融资产的净增加额": 'cf.operating.Outflow.TradingFinancialAssets',
         "处置子公司减少的现金净额": 'cf.investing.Outflow.SubsidiariesDisposal',
     },
-    # Ping An Bank 2017 Q3 splits dividend/bond-interest payments and reports
-    # repayment of previously issued other equity instruments separately.
-    "9431cab1e1cc5c35c4a36fd6fff2200f": {
-        "偿付债券利息支付的现金": 'cf.financing.Outflow.03',
-        "分配股利支付的现金": 'cf.financing.Outflow.03',
-        "为已发行其他权益工具支付的现金": 'cf.financing.Outflow.13',
-    },
     # Ping An 2019 presents the minority-interest acquisition payment as a
     # separate investing cash-flow component under its acquisition subtotal.
     "5ee42414804ed0fc723d71b8d7794678": {

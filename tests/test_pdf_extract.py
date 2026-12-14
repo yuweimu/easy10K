@@ -86,14 +86,15 @@ class PDFExtractTests(unittest.TestCase):
             storage.store_extracted_report.assert_not_called()
             storage.update_report_digestion_stage.assert_called_once_with("registered", "ExtractErr")
 
-    def test_cli_extracts_selected_hash_without_fileok_queue(self):
+    def test_cli_verbose_prints_markdown_for_selected_hash_without_fileok_queue(self):
         with patch("extract.extract_report", return_value=ReportExtraction(
                 "report.pdf", pdf_hash="registered", stock_code="600519", reporting_date="2025-12-31",
                 balance_sheet=Statement("合并资产负债表", text="Assets"),
                 income_statement=Statement("合并利润表", text="Profit"),
                 cash_flow_statement=Statement("合并现金流量表", text="Cash"))), \
-                patch("extract.LineItemStorage") as factory, patch("builtins.print"), \
-                patch("sys.argv", ["extract.py", "--hash", "registered"]):
+                patch("extract.has_exported_markdown", return_value=False), \
+                patch("extract.LineItemStorage") as factory, patch("builtins.print") as output, \
+                patch("sys.argv", ["extract.py", "--hash", "registered", "-v"]):
             storage = factory.return_value.__enter__.return_value
             storage.get_report_by_hash.return_value = {
                 "pdf_hash": "registered", "local_path": "report.pdf",
@@ -103,6 +104,8 @@ class PDFExtractTests(unittest.TestCase):
             storage.get_report_by_hash.assert_called_once_with("registered")
             storage.get_reports_at_FileOK.assert_not_called()
             storage.store_extracted_report.assert_called_once()
+            for markdown in storage.store_extracted_report.call_args.args[2:5]:
+                output.assert_any_call(markdown, flush=True)
 
     def test_cli_empty_downloaded_queue_does_not_extract_or_write(self):
         with patch("extract.extract_report") as extract, \

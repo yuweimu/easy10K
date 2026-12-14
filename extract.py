@@ -1,8 +1,8 @@
 """Extract identifiers and consolidated financial statements from text PDFs.
 
-Usage: python extract.py --output-dir extracted/pdf
+Usage: python extract.py
 Processes registered reports at the FileOK stage using their local_path.
-Without --output-dir, prints extraction progress and a statement summary per PDF.
+Stores extraction results in the database and prints a statement summary per PDF.
 Amounts remain strings so their original precision and units are preserved.
 """
 
@@ -12,7 +12,6 @@ from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -61,25 +60,6 @@ STATEMENTS = {
 STATEMENT_FIELDS = tuple(dict.fromkeys(STATEMENTS.values()))
 PROJECT_DIR = Path(__file__).resolve().parent
 _LINE_ITEM_CHART = LineItemChart()
-# This report's balance-sheet table date detector picks up the audit/sign-off
-# date (2017-03-16) instead of the reporting period (2016-12-31).
-REPORTING_DATE_OVERRIDES = {
-    "c65b86440a39365c0f991ab3632f1d4b": "2016-12-31",
-}
-STOCK_CODE_OVERRIDES = {
-    "4094d19f97de6eac9ad1558070f3a11f": "600030",  # CITIC Securities cover and company information verified visually.
-    "a7dbe0881d204c5d480add84c35dcdd5": "002179",
-}
-# Manual source rows are stored in export_edit. Keep the empty registries as
-# compatibility hooks for focused extraction fixtures; do not add report data here.
-MANUAL_BALANCE_SHEET_PAGE_ROW_COUNTS = {}
-MANUAL_STATEMENT_TITLES = {}
-MANUAL_STATEMENT_METADATA = {}
-MANUAL_BALANCE_SHEET_TRANSCRIPTIONS = {}
-MANUAL_INCOME_STATEMENT_TRANSCRIPTIONS = {}
-MANUAL_CASH_FLOW_STATEMENT_TRANSCRIPTIONS = {}
-
-
 class DuplicateDateError(ValueError):
     """Raised when another registered PDF has the same stock and report date."""
 STATEMENT_LOOKAHEAD_LINES = 64
@@ -986,82 +966,6 @@ def _extract_report_impl(pdf_path: str | Path) -> ReportExtraction:
                             result.balance_sheet_reporting_date = heading_dates[0]
                 top = bbox[3]
             active = _collect_statement_region(page, page_number, lines, active, result, top, page.rect.height)
-    for name, (reporting_date, amount_unit) in MANUAL_STATEMENT_METADATA.get(result.pdf_hash, {}).items():
-        transcriptions = {
-            "balance_sheet": MANUAL_BALANCE_SHEET_TRANSCRIPTIONS,
-            "income_statement": MANUAL_INCOME_STATEMENT_TRANSCRIPTIONS,
-            "cash_flow_statement": MANUAL_CASH_FLOW_STATEMENT_TRANSCRIPTIONS,
-        }[name]
-        if result.pdf_hash not in transcriptions:
-            continue
-        first_page = transcriptions[result.pdf_hash][0]
-        expected_title = {
-            "balance_sheet": "合并资产负债表", "income_statement": "合并利润表",
-            "cash_flow_statement": "合并现金流量表",
-        }[name]
-        expected_title = MANUAL_STATEMENT_TITLES.get(result.pdf_hash, {}).get(name, expected_title)
-        with pymupdf.open(path) as document:
-            source_text = document[first_page - 1].get_text(sort=True)
-        if expected_title not in re.sub(r"\s+", "", source_text):
-            raise ValueError(f"Manual {name} source page lacks its consolidated title")
-        statement = getattr(result, name)
-        if statement is None:
-            statement = Statement(expected_title)
-            setattr(result, name, statement)
-        if statement.title == expected_title:
-            statement.text = source_text
-            if not AMOUNT_UNIT_PATTERN.search(statement.text):
-                statement.text += f"\n金额单位：{amount_unit}"
-            if name == "balance_sheet":
-                result.balance_sheet_reporting_date = reporting_date
-                result.balance_sheet_table_reporting_date = reporting_date
-    manual_transcription = MANUAL_BALANCE_SHEET_TRANSCRIPTIONS.get(result.pdf_hash)
-    if manual_transcription:
-        first_page, last_page, rows = manual_transcription
-        statement = result.balance_sheet
-        expected_title = MANUAL_STATEMENT_TITLES.get(result.pdf_hash, {}).get(
-            "balance_sheet", "合并资产负债表")
-        if statement is not None and statement.title == expected_title:
-            statement.rows = [row[:] for row in rows]
-            statement.pages = list(range(first_page, last_page + 1))
-            counts = MANUAL_BALANCE_SHEET_PAGE_ROW_COUNTS[result.pdf_hash]
-            page_numbers = [page for page, count in zip(
-                range(first_page, last_page + 1), counts) for _ in range(count)]
-            if len(page_numbers) != len(rows):
-                raise ValueError("Manual balance-sheet page counts do not match its rows")
-            statement.source_rows = [
-                {"page_number": page, "bbox": None, "cells": row[:],
-                 "extraction_method": "manual_visual_transcription"}
-                for page, row in zip(page_numbers, rows)
-            ]
-    for name, transcriptions, default_title in (
-        ("income_statement", MANUAL_INCOME_STATEMENT_TRANSCRIPTIONS, "合并利润表"),
-        ("cash_flow_statement", MANUAL_CASH_FLOW_STATEMENT_TRANSCRIPTIONS, "合并现金流量表"),
-    ):
-        manual_rows = transcriptions.get(result.pdf_hash)
-        if not manual_rows:
-            continue
-        first_page, last_page, page_row_counts, rows = manual_rows
-        page_numbers = [page for page, count in zip(
-            range(first_page, last_page + 1), page_row_counts) for _ in range(count)]
-        statement = getattr(result, name)
-        expected_title = MANUAL_STATEMENT_TITLES.get(result.pdf_hash, {}).get(name, default_title)
-        if statement is not None and statement.title == expected_title:
-            if len(page_numbers) != len(rows):
-                raise ValueError(f"Manual {name} page counts do not match its rows")
-            statement.rows = [row[:] for row in rows]
-            statement.pages = list(range(first_page, last_page + 1))
-            statement.source_rows = [
-                {"page_number": page, "bbox": None, "cells": row[:],
-                 "extraction_method": "manual_visual_transcription"}
-                for page, row in zip(page_numbers, rows)
-            ]
-    if result.pdf_hash in {'9cd49b0ac1ced1e745b2f110c4599946', '6a28ef4148a44c3a4388cfe5618fc3e8', 'be8164bd29635d0870b42bf5a56dc4be', '62fe0d118a5796a5b29e3be9c8af91f0', '5734a4d7260aedd240d4752838a386ec', 'a6de30a0492a48e1c424517219308d54', '1986eee1c434c0ec1918020e8c18d3ac'}:
-        result.warnings.append(
-            "Manual source arithmetic reconciles for both periods. The line-item chart "
-            "has unsupported bank/combined-statement labels; preserve the source rows "
-            "and do not interpret extraction success as digestion approval."
-        )
     # Some reports omit the currency unit from the income statement or cash
     # flow statement even though it is stated on the balance sheet. Inherit
     # it only when that statement has no unit of its own.
@@ -1085,10 +989,6 @@ def _extract_report_impl(pdf_path: str | Path) -> ReportExtraction:
         statement.amount_unit = unit.group(0) if unit else None
         dates = match_reporting_dates(statement.text)
         statement.reporting_date = dates[0] if dates else None
-    for name, (reporting_date, amount_unit) in MANUAL_STATEMENT_METADATA.get(result.pdf_hash, {}).items():
-        statement = getattr(result, name)
-        statement.reporting_date = reporting_date
-        statement.amount_unit = amount_unit
     _reconcile_income_tax_benefit(result.income_statement)
     result.balance_sheet_reporting_date = (
         result.balance_sheet_table_reporting_date or result.balance_sheet_reporting_date
@@ -1096,28 +996,12 @@ def _extract_report_impl(pdf_path: str | Path) -> ReportExtraction:
     result.reporting_date = result.balance_sheet_reporting_date or result.title_reporting_date
     if result.balance_sheet_reporting_date and result.title_reporting_date:
         result.reporting_dates_match = result.balance_sheet_reporting_date == result.title_reporting_date
-    override = REPORTING_DATE_OVERRIDES.get(result.pdf_hash)
-    if override:
-        result.reporting_date = override
-        result.balance_sheet_reporting_date = override
-        result.reporting_dates_match = (
-            result.title_reporting_date == override if result.title_reporting_date else None
-        )
-        result.warnings.append(
-            f"reporting_date overridden to {override} for known incorrect PDF date"
-        )
     if not result.stock_code:
         for component in reversed(path.parts):
             code = re.search(r"(?<!\d)((?:00|60|30|68)\d{4})(?!\d)", component)
             if code:
                 result.stock_code = code.group(1)
                 break
-    stock_code_override = STOCK_CODE_OVERRIDES.get(result.pdf_hash)
-    if stock_code_override:
-        result.stock_code = stock_code_override
-        result.warnings.append(
-            f"stock_code overridden to {stock_code_override} for known incorrect PDF code"
-        )
     return result
 
 
@@ -1163,13 +1047,13 @@ def compare_metadata(registered: dict, extracted: ReportExtraction) -> list[str]
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", "-o", type=Path,
-                        help="Write JSON and Markdown; preserve relative folders for multiple PDFs")
     parser.add_argument("--hash", dest="pdf_hash",
                         help="Extract one registered PDF by its hash, regardless of current stage")
     parser.add_argument("--stock_code", help="Extract only reports for this stock code")
     parser.add_argument("--retry", action="store_true",
                         help="Retry reports currently at the ExtractErr stage")
+    parser.add_argument("--verbose", "-v", action="store_true",
+                        help="Print extracted statement Markdown to stdout")
     return parser.parse_args()
 
 
@@ -1219,22 +1103,6 @@ def _resolve_report_path(report: dict) -> dict:
     return {**report, "local_path": str(path)}
 
 
-def _reports_root(reports: list[dict]) -> Path:
-    paths = [Path(report["local_path"]).resolve() for report in reports if report["local_path"]]
-    return Path(os.path.commonpath([path.parent for path in paths])) if paths else Path.cwd()
-
-
-def _write_extraction_outputs(output_dir: Path, path: Path, root: Path,
-                              payload: str, markdown: dict[str, str | None]) -> Path:
-    destination = output_dir / path.relative_to(root).with_suffix("")
-    destination.mkdir(parents=True, exist_ok=True)
-    (destination / "extraction_report.json").write_text(payload + "\n", encoding="utf-8")
-    for name in STATEMENT_FIELDS:
-        if markdown[name] is not None:
-            (destination / f"{name}.md").write_text(markdown[name], encoding="utf-8")
-    return destination
-
-
 def _print_extraction_summary(result: ReportExtraction) -> None:
     for label, name in zip(("BS", "IS", "CF"), STATEMENT_FIELDS):
         statement = getattr(result, name)
@@ -1254,7 +1122,7 @@ def _skip_exported_extraction(storage: LineItemStorage, report: dict) -> bool:
     return True
 
 
-def _extract_one_report(storage: LineItemStorage, report: dict, output_dir: Path | None, root: Path) -> None:
+def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool = False) -> None:
     if _skip_exported_extraction(storage, report):
         return
     pdf_hash = report["pdf_hash"]
@@ -1276,7 +1144,10 @@ def _extract_one_report(storage: LineItemStorage, report: dict, output_dir: Path
         name: statement.markdown() if (statement := getattr(result, name)) is not None else None
         for name in STATEMENT_FIELDS
     }
-    destination = _write_extraction_outputs(output_dir, path, root, payload, markdown) if output_dir else None
+    if verbose:
+        for text in markdown.values():
+            if text:
+                print(text, flush=True)
     storage.store_extracted_report(
         pdf_hash, payload, markdown["balance_sheet"], markdown["income_statement"],
         markdown["cash_flow_statement"], local_path=result.pdf_file,
@@ -1302,8 +1173,6 @@ def _extract_one_report(storage: LineItemStorage, report: dict, output_dir: Path
     missing = [name for name, text in markdown.items() if not text or not text.strip()]
     if missing:
         raise ValueError(f"Empty extracted statements: {', '.join(missing)}")
-    if destination:
-        print(destination)
     _print_extraction_summary(result)
 
 
@@ -1340,7 +1209,6 @@ def main() -> int:
             stage = "ExtractErr" if args.retry else "FileOK"
             print(f"No reports at {stage} stage.")
             return 0
-        root = _reports_root(reports)
         for report in reports:
             pdf_hash = report["pdf_hash"]
             path = report["local_path"]
@@ -1349,7 +1217,7 @@ def main() -> int:
                 if _skip_exported_extraction(storage, report):
                     succeeded += 1
                     continue
-                _extract_one_report(storage, report, args.output_dir, root)
+                _extract_one_report(storage, report, verbose=args.verbose)
                 succeeded += 1
             except Exception as error:
                 failed = True
