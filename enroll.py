@@ -26,12 +26,10 @@ from dotenv import load_dotenv
 
 from line_item_storage import LineItemStorage
 from report_download_common import (
-    deprecate_non_statement_report,
     download_pdf as _download_pdf,
     extract_local_report_metadata as _extract_local_report_metadata,
     extract_pdf_creation_time as _extract_pdf_creation_time,
     is_deprecated_report as _is_deprecated_report,
-    is_non_statement_report as _is_non_statement_report,
     parse_delay as _parse_delay,
     pdf_hashes as _pdf_hashes,
     populate_local_report_metadata,
@@ -286,10 +284,6 @@ def extract_pdf_creation_time(local_path: Path) -> str | None:
     return _extract_pdf_creation_time(local_path)
 
 
-def is_non_statement_report(local_path: Path) -> bool:
-    return _is_non_statement_report(local_path)
-
-
 def remove_duplicate_pdfs(directory: Path, entries: list[dict]) -> int:
     return _remove_duplicate_pdfs(directory, entries)
 
@@ -319,13 +313,6 @@ def register_local_pdf(storage: LineItemStorage, entry: dict, destination: Path,
     if is_deprecated_report(storage, entry["pdf_hash"]):
         entry.update(status="DEPRECATED", skip_reason="Already Deprecated")
         return False
-    if deprecate_non_statement_report(
-        storage, entry, destination, download_url, local_stock_code,
-        reporting_date, entry["pdf_creation_time"],
-    ):
-        entry.update(status="DEPRECATED", skip_reason="No extractable financial statements")
-        return False
-
     storage.store_downloaded_report(
         entry["pdf_hash"], download_url, entry["local_path"],
         stock_code=local_stock_code, reporting_date=reporting_date,

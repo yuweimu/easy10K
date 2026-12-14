@@ -401,12 +401,14 @@ is.NetProfit.Continuity.DiscontinuedOperations|终止经营净利润
 is.NetProfit.Continuity.DiscontinuedOperations|终止经营净亏损
 is.NetProfit.Ownership|按所有权归属分类
 is.NetProfit.Ownership.ParentOwners|归属于母公司股东的净利润
+is.NetProfit.Ownership.ParentOwners|母公司股东
 is.NetProfit.Ownership.MinorityInterests|少数股东损益
 is.NetProfit.Ownership.MinorityInterests|-少数股东损益
 is.NetProfit.Ownership.MinorityInterests|少数股东净利润
 is.NetProfit.Ownership.MinorityInterests|少数股东损益(净亏损以“-”号填列)
 is.NetProfit.Ownership.MinorityInterests|归属于少数股东的净利润
 is.NetProfit.Ownership.MinorityInterests|净利润归属于：少数股东
+is.NetProfit.Ownership.MinorityInterests|少数股东
 
 is.OCI|其他综合收益的税后净额
 is.OCI.ParentOwners|归属母公司所有者的其他综合收益的税后净额
@@ -504,6 +506,7 @@ is.TCI.ParentOwners|归属母公司股东的综合收益总额
 is.TCI.ParentOwners|归属于银行股东的综合收益
 is.TCI.ParentOwners|-归属于母公司股东的综合收益总额
 is.TCI.ParentOwners|本期综合收益总额归属于：母公司股东
+is.TCI.ParentOwners|母公司股东
 
 is.TCI.MinorityInterests|归属于少数股东的综合收益总额
 is.TCI.MinorityInterests|归属少数股东
@@ -512,6 +515,7 @@ is.TCI.MinorityInterests|归属少数股东的综合收益总额
 is.TCI.MinorityInterests|-归属于少数股东的综合收益总额
 is.TCI.MinorityInterests|归属于少数股东的综合收益(损失)总额
 is.TCI.MinorityInterests|本期综合收益总额归属于：少数股东
+is.TCI.MinorityInterests|少数股东
 
 is.EPS|每股收益
 is.EPS|基本及稀释每股收益
@@ -686,6 +690,7 @@ cf.investing.Inflow.InvestmentReturns|取得投资收益所收到的现金
 cf.investing.Inflow.InvestmentReturns|取得投资收益和利息收入收到的现金
 
 cf.investing.Inflow.LongTermAssetsDisposal|处置固定资产、无形资产和其他长期资产收到的现金
+cf.investing.Inflow.OilLongTermAssetsDisposal|处置固定资产、油气资产、无形资产和其他长期资产收回的现金净额
 
 cf.investing.Inflow.SubsidiariesAcquisition|取得子公司及其他营业单位收到的现金净额
 
@@ -707,6 +712,7 @@ cf.investing.Inflow.OtherCashReceived|收到其他与投资活动有关的现金
 
 cf.investing.Outflow|投资活动现金流出小计
 cf.investing.Outflow.LongTermAssetsPurchase|购建固定资产、无形资产和其他长期资产支付的现金
+cf.investing.Outflow.OilLongTermAssetsPurchase|购建固定资产、油气资产、无形资产和其他长期资产支付的现金
 
 cf.investing.Outflow.DevelopmentExpenditure|购建开发支出支付的现金
 
@@ -826,6 +832,7 @@ cf.financing.Outflow.MinorityDividends|支付给少数股东的股利
 cf.financing.Outflow.MinorityDividends.SubsidiaryProfit|子公司支付给少数股东的股利、利润
 cf.financing.Outflow.MinorityDividends.SubsidiaryProfit|子公司支付给少数股东的利润
 cf.financing.Outflow.MinorityDividends.SubsidiaryProfit|子公司支付给少数股东股利
+cf.financing.Outflow.SubsidiariesCapitalReduction|子公司资本减少
 
 # 证券发行费用
 cf.financing.Outflow.DebtSecuritiesIssuanceFee|为发行债务证券支付的现金

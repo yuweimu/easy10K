@@ -143,7 +143,7 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     label = re.sub(r"(现金流[入出]小计).*$", r"\1", label)
     
     label = replace_synonyms(label)
-
+    label = label.replace("/", "")
     return label.rstrip(":")
 
 def replace_raw_aliases(label: str) -> str:
