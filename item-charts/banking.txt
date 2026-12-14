@@ -325,7 +325,6 @@ cf.investing.Inflow.LongTermDepositsDecrease|三个月以上到期的未做抵�
 cf.investing.Inflow.MaturedTimeDeposits|收到已到期于金融机构的定期存款
 cf.investing.Outflow|投资活动现金流出小计
 cf.investing.Outflow.InvestmentPayments|投资支付的现金
-cf.investing.Outflow.LongTermAssetsPurchase|购建固定资产、无形资产和其他长期资产支付的现金
 cf.investing.Outflow.LongTermAssetsPurchase|购建固定资产、无形资产和其他长期资产支付的现金净额
 cf.investing.Outflow.OtherCashPaid|支付其他与投资活动有关的现金
 cf.investing|投资活动使用的现金流量
