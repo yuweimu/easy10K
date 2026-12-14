@@ -901,7 +901,18 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         "合并利润表", "利润表", "合并现金流量表",
         "合并及银行资产负债表", "合并及银行现金流量表",
     }
-    if bank_report and bank_statement_title and not region_table_data:
+    recovered_rows = []
+    if not region_table_data and statement in ("income_statement", "cash_flow_statement"):
+        visual_lines = _merge_visual_lines([
+            (bbox, line) for bbox, line in lines if top <= bbox[1] < bottom
+        ])
+        recovered_rows = _recover_combined_flow_rows(statement, visual_lines)
+        active.rows.extend(recovered_rows)
+        active.source_rows.extend(
+            {"page_number": page_number, "bbox": None, "cells": cells}
+            for cells in recovered_rows[2:]
+        )
+    if bank_report and bank_statement_title and not region_table_data and not recovered_rows:
         active.rows.extend(_bank_statement_text_rows(lines, top, bottom))
     active.rows = _combine_continuation_rows(active.rows, statement)
     return None if ending is not None else active
@@ -918,7 +929,68 @@ def _statement_title_priority(title: str) -> int:
 
 COMBINED_ASSET_HEADER = re.compile(r"^资产\s+附注\s+合并\s+合并\s+公司\s+公司$")
 COMBINED_LIABILITY_HEADER = re.compile(r"^负债[和及].*权益\s+附注\s+合并\s+合并\s+公司\s+公司$")
-BALANCE_SHEET_AMOUNT = re.compile(r"(?:[-—–－]|\(?[+\-−]?\d[\d,]*(?:\.\d+)?\)?)")
+COMBINED_AMOUNT = re.compile(r"(?:[-—–－]|\(?[+\-−]?\d[\d,]*(?:\.\d+)?\)?)")
+
+
+def _split_combined_row(line: str) -> list[str] | None:
+    """Split a visually aligned label, optional note, and four amounts."""
+    fields = line.rsplit(maxsplit=4)
+    if len(fields) != 5 or not all(COMBINED_AMOUNT.fullmatch(cell) for cell in fields[1:]):
+        return None
+    label, *amounts = fields
+    note = re.search(r"\s+(\d+(?:[A-Za-z]|(?:[（(][\dA-Za-z]+[）)])+)?)$", label)
+    return [label[:note.start()] if note else label, note[1] if note else "", *amounts]
+
+
+def _recover_combined_flow_rows(statement: str, lines: list[str]) -> list[list[str]]:
+    """Recover an unruled combined income or cash-flow table from full-width text."""
+    for index, line in enumerate(lines[1:], 1):
+        if re.fullmatch(r"(?:项目|科目)\s+附注\s+合并\s+合并\s+公司\s+公司", line):
+            break
+    else:
+        return []
+    periods = re.findall(r"20\d{2}\s*年度", lines[index - 1])
+    if len(periods) != 4 or periods[:2] != periods[2:]:
+        return []
+
+    rows = [["", "", *periods], lines[index].split()]
+    known_labels = {normalize_statement_label(name) for name in _statement_item_names(statement)}
+    recognized = set()
+    is_cash_flow = statement == "cash_flow_statement"
+    recovered_closing_cash = False
+    for line in lines[index + 1:]:
+        if not line.strip():
+            continue
+        row = _split_combined_row(line)
+        if row is None:
+            # Avoid accepting a partial row or drifting into page footers.
+            if re.fullmatch(r"[-—–－]?\s*\d+\s*[-—–－]", line) or any(
+                marker in line for marker in SIGNOFF_MARKERS
+            ):
+                break
+            if COMBINED_AMOUNT.fullmatch(line.split()[-1]):
+                return []
+            rows.append([line, "", "", "", "", ""])
+            continue
+        if (is_cash_flow and len(rows) > 2 and not any(rows[-1][1:])
+                and re.fullmatch(r"(?:处置|购建).+(?:和|及)其他", rows[-1][0])
+                and row[0].startswith("长期资产")):
+            # The amounts sit on the second line of a long asset caption.
+            row[0] = rows.pop()[0] + row[0]
+        rows.append(row)
+        label = normalize_statement_label(row[0])
+        if label in known_labels:
+            recognized.add(label)
+        if is_cash_flow and STATEMENT_END_PATTERNS[statement].fullmatch(re.sub(r"\s+", "", row[0])):
+            recovered_closing_cash = True
+            break
+        if not is_cash_flow and label == "稀释每股收益":
+            break
+    if len(recognized) < 5:
+        return []
+    if is_cash_flow:
+        return rows if recovered_closing_cash else []
+    return rows if {"营业利润", "净利润"} <= recognized else []
 
 
 def _combined_balance_sheet_rows(lines, ending: re.Pattern[str]) -> list[list[str]]:
@@ -930,17 +1002,15 @@ def _combined_balance_sheet_rows(lines, ending: re.Pattern[str]) -> list[list[st
         if line in ("流动资产", "非流动资产", "流动负债", "非流动负债", "股东权益", "所有者权益"):
             rows.append([line, "", "", "", "", ""])
             continue
-        fields = line.rsplit(maxsplit=4)
-        if len(fields) != 5 or not all(BALANCE_SHEET_AMOUNT.fullmatch(cell) for cell in fields[1:]):
+        row = _split_combined_row(line)
+        if row is None:
             # A populated row with a missing amount cannot be reconstructed
             # safely by splitting text; do not silently shift its columns.
-            if BALANCE_SHEET_AMOUNT.fullmatch(line.split()[-1]):
+            if COMBINED_AMOUNT.fullmatch(line.split()[-1]):
                 return []
             continue
-        label, *amounts = fields
-        note = re.search(r"\s+(\d+(?:[（(]\d+[）)])*)$", label)
-        rows.append([label[:note.start()] if note else label, note[1] if note else "", *amounts])
-        if ending.fullmatch(re.sub(r"\s+", "", rows[-1][0])):
+        rows.append(row)
+        if ending.fullmatch(re.sub(r"\s+", "", row[0])):
             return rows
     return []
 

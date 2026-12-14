@@ -10,11 +10,69 @@ from unittest.mock import call, patch
 import pymupdf
 
 from extract import (STATEMENTS, Statement, ReportExtraction, _find_statement_tables,
+                     _recover_combined_flow_rows, _split_combined_row,
                      _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
                      detect_statement_title as statement_title, extract_report, main)
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_combined_cash_flow_text_accepts_unparenthesized_note_letters(self):
+        lines = [
+            "2016 年度 2015 年度 2016 年度 2015 年度",
+            "项目 附注 合并 合并 公司 公司",
+            "销售商品、提供劳务收到的现金 1,885,956 2,005,109 1,150,520 1,260,617",
+            "经营活动产生的现金流量净额 51a 265,179 261,312 187,250 130,947",
+            "投资活动产生的现金流量净额 (175,887) (215,879) (75,706) (121,692)",
+            "筹资活动产生的现金流量净额 (67,007) (45,439) (109,313) (34,792)",
+            "现金及现金等价物净增加 /（减少）额 51b 25,158 (1,005) 2,231 (25,537)",
+            "加：期初现金及现金等价物余额 72,773 73,778 12,970 38,507",
+            "期末现金及现金等价物余额 51c 97,931 72,773 15,201 12,970",
+        ]
+        rows = _recover_combined_flow_rows("cash_flow_statement", lines)
+        self.assertEqual(rows[3][0:2], ["经营活动产生的现金流量净额", "51a"])
+        self.assertEqual(rows[-3][1], "51b")
+        self.assertEqual(rows[-1], ["期末现金及现金等价物余额", "51c", "97,931", "72,773", "15,201", "12,970"])
+        self.assertEqual(_split_combined_row("营业外收入 55(a) 4 3 2 1")[1], "55(a)")
+
+    def test_combined_income_text_preserves_full_labels_notes_and_four_amounts(self):
+        lines = [
+            "2022 年度 2021 年度 2022 年度 2021 年度",
+            "项目 附注 合并 合并 公司 公司",
+            "营业收入 43 3,239,167 2,614,349 1,729,735 1,413,409",
+            "减：营业成本 43 (2,527,935) (2,071,504) (1,278,781) (1,036,399)",
+            "营业利润 242,564 182,180 166,657 125,867",
+            "加：营业外收入 55(a) 3,515 2,983 2,967 2,192",
+            "净利润 163,977 114,687 129,869 84,133",
+            "稀释每股收益(人民币元) 57 0.82 0.50 0.71 0.46",
+            "irrelevant footer",
+        ]
+        rows = _recover_combined_flow_rows("income_statement", lines)
+        self.assertEqual(rows[2], ["营业收入", "43", "3,239,167", "2,614,349", "1,729,735", "1,413,409"])
+        self.assertEqual(rows[5][1], "55(a)")
+        self.assertEqual(rows[-1], ["稀释每股收益(人民币元)", "57", "0.82", "0.50", "0.71", "0.46"])
+
+    def test_combined_cash_flow_text_joins_wrapped_labels_and_keeps_closing_row(self):
+        lines = [
+            "2022 年度 2021 年度 2022 年度 2021 年度",
+            "项目 附注 合并 合并 公司 公司",
+            "经营活动产生的现金流量",
+            "销售商品、提供劳务收到的现金 3,377,857 2,575,909 1,924,932 1,585,380",
+            "经营活动产生的现金流量净额 60(a) 393,768 341,469 256,657 240,770",
+            "投资活动产生的现金流量",
+            "处置固定资产、油气资产、无形资产和其他",
+            "长期资产收回的现金净额 729 3,780 831 2,798",
+            "投资活动使用的现金流量净额 (232,971) (213,032) (140,250) (153,627)",
+            "筹资活动使用的现金流量净额 (113,713) (107,971) (79,554) (95,975)",
+            "加：期初现金及现金等价物余额 136,789 118,631 31,955 40,787",
+            "期末现金及现金等价物余额 60(c) 191,190 136,789 68,808 31,955",
+            "后附财务报表附注为财务报表的组成部分",
+        ]
+        rows = _recover_combined_flow_rows("cash_flow_statement", lines)
+        self.assertIn(["处置固定资产、油气资产、无形资产和其他长期资产收回的现金净额",
+                       "", "729", "3,780", "831", "2,798"], rows)
+        self.assertEqual(rows[-1], ["期末现金及现金等价物余额", "60(c)", "191,190", "136,789", "68,808", "31,955"])
+        self.assertEqual(_recover_combined_flow_rows("cash_flow_statement", lines[:-2]), [])
+
     def test_titleless_combined_balance_sheet_requires_matching_continuation(self):
         assets = [
             "资产 附注 合并 合并 公司 公司", "流动资产",
