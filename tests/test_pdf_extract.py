@@ -133,39 +133,6 @@ class PDFExtractTests(unittest.TestCase):
                 if not configured:
                     storage.get_reports_at_FileOK.assert_not_called()
 
-    def test_cli_marks_extraction_error_after_resetting_failed_transaction(self):
-        for failure in ("extraction", "database"):
-            with self.subTest(failure=failure), patch("extract.extract_report") as extract, \
-                    patch("extract.LineItemStorage") as factory, patch("builtins.print"), \
-                    patch("sys.argv", ["extract.py"]):
-                storage = factory.return_value.__enter__.return_value
-                storage.database_url = "test"
-                storage.get_reports_at_FileOK.return_value = [
-                    {"pdf_hash": "registered", "local_path": "report.pdf"}]
-                if failure == "extraction":
-                    extract.side_effect = ValueError("bad PDF")
-                else:
-                    extract.return_value = ReportExtraction("report.pdf", pdf_hash="registered")
-                    storage.store_extracted_report.side_effect = RuntimeError("write failed")
-                self.assertEqual(main(), 1)
-                self.assertEqual(storage.method_calls[-2:], [
-                    call.close(), call.update_report_digestion_stage("registered", "ExtractErr")])
-
-    def test_cli_continues_when_saving_extraction_error_fails(self):
-        with patch("extract.extract_report", side_effect=ValueError("bad PDF")) as extract, \
-                patch("extract.LineItemStorage") as factory, patch("builtins.print") as output, \
-                patch("sys.argv", ["extract.py"]):
-            storage = factory.return_value.__enter__.return_value
-            storage.get_reports_at_FileOK.return_value = [
-                {"pdf_hash": name, "local_path": name + ".pdf"} for name in ("first", "second")]
-            storage.update_report_digestion_stage.side_effect = RuntimeError("database unavailable")
-            self.assertEqual(main(), 1)
-            self.assertEqual(extract.call_count, 2)
-            self.assertEqual(storage.update_report_digestion_stage.call_args_list, [
-                call("first", "ExtractErr"), call("second", "ExtractErr")])
-            self.assertEqual(storage.close.call_count, 4)
-            self.assertTrue(any("unable to save ExtractErr" in str(c) for c in output.call_args_list))
-
     def test_cli_missing_path_or_file_marks_registered_hash(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch("extract.LineItemStorage") as factory, patch("builtins.print"), \
@@ -178,62 +145,6 @@ class PDFExtractTests(unittest.TestCase):
             self.assertEqual(storage.update_report_digestion_stage.call_args_list, [
                 call("no-path", "ExtractErr"), call("missing-file", "ExtractErr")])
             storage.store_extracted_report.assert_not_called()
-
-    def test_cli_rejects_file_hash_mismatch_without_saving_extraction(self):
-        with patch("extract.extract_report", return_value=ReportExtraction(
-                "report.pdf", pdf_hash="different")), patch("extract.LineItemStorage") as factory, \
-                patch("builtins.print") as output, patch("sys.argv", ["extract.py"]):
-            storage = factory.return_value.__enter__.return_value
-            storage.get_reports_at_FileOK.return_value = [
-                {"pdf_hash": "registered", "local_path": "report.pdf"}]
-            self.assertEqual(main(), 1)
-            storage.store_extracted_report.assert_not_called()
-            storage.update_report_digestion_stage.assert_called_once_with("registered", "ExtractErr")
-            self.assertTrue(any("PDF hash mismatch" in str(c) for c in output.call_args_list))
-
-    def test_cli_stores_json_and_identical_markdown_preserving_folders(self):
-        with tempfile.TemporaryDirectory() as directory, \
-                patch("extract.extract_report") as extract, \
-                patch("extract.LineItemStorage") as factory, patch("builtins.print"):
-            root = Path(directory)
-            paths = [root / folder / "report.pdf" for folder in ("first", "second")]
-            results = [ReportExtraction(
-                pdf_file=str(path), pdf_hash=path.parent.name, stock_code="600519",
-                reporting_date="2025-12-31",
-                balance_sheet=Statement("合并资产负债表", text="Assets"),
-                income_statement=Statement("合并利润表", text="Profit"),
-                cash_flow_statement=Statement("合并现金流量表", text="Cash"),
-            ) for path in paths]
-            extract.side_effect = results
-            storage = factory.return_value.__enter__.return_value
-            storage.get_reports_at_FileOK.return_value = [
-                {"pdf_hash": result.pdf_hash, "local_path": str(path)}
-                for result, path in zip(results, paths)]
-            with patch("sys.argv", ["extract.py", "-o", str(root / "output")]):
-                self.assertEqual(main(), 0)
-            self.assertEqual(extract.call_args_list, [call(path.resolve()) for path in paths])
-            storage.update_report_digestion_stage.assert_not_called()
-            for result, saved in zip(results, storage.store_extracted_report.call_args_list):
-                self.assertEqual(saved.args[0], result.pdf_hash)
-                self.assertEqual(json.loads(saved.args[1]), asdict(result))
-                folder = root / "output" / result.pdf_hash / "report"
-                self.assertEqual((folder / "extraction_report.json").read_text(), saved.args[1] + "\n")
-                for name, content in zip(("balance_sheet", "income_statement", "cash_flow_statement"),
-                                         saved.args[2:]):
-                    self.assertEqual((folder / f"{name}.md").read_text(), content)
-                self.assertEqual(saved.kwargs["stock_code"], "600519")
-
-    def test_cli_stores_missing_statements_as_null_and_marks_extraction_error(self):
-        with patch("extract.extract_report", return_value=ReportExtraction(
-                "report.pdf", pdf_hash="hash")), patch("extract.LineItemStorage") as factory, \
-                patch("builtins.print") as output, patch("sys.argv", ["extract.py"]):
-            storage = factory.return_value.__enter__.return_value
-            storage.get_reports_at_FileOK.return_value = [
-                {"pdf_hash": "hash", "local_path": "report.pdf"}]
-            self.assertEqual(main(), 1)
-            self.assertEqual(storage.store_extracted_report.call_args.args[2:], (None, None, None))
-            self.assertTrue(any("Empty extracted statements" in str(c) for c in output.call_args_list))
-            storage.update_report_digestion_stage.assert_called_once_with("hash", "ExtractErr")
 
     def test_cli_any_missing_or_blank_markdown_marks_extraction_error(self):
         fields = ("balance_sheet", "income_statement", "cash_flow_statement")

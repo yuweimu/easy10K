@@ -760,11 +760,14 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                     for name in _statement_item_names(STATEMENTS[active.title]))
             for _, extracted in table_data for cells in extracted
         )
-        if blank_item_row:
+        if not table_data or blank_item_row:
             relaxed_tables = page.find_tables(clip=table_clip, strategy="lines")
             relaxed_data = [(table, table.extract()) for table in relaxed_tables.tables]
-            table_data = _recover_blank_table_rows(
-                STATEMENTS[active.title], table_data, relaxed_data)
+            if table_data:
+                table_data = _recover_blank_table_rows(
+                    STATEMENTS[active.title], table_data, relaxed_data)
+            else:
+                table_data = relaxed_data
         if (STATEMENTS[active.title] in ("income_statement", "cash_flow_statement")
                 and sum(len(rows) for _, rows in table_data) <= 4):
             # Unruled combined/company statements still have aligned text
