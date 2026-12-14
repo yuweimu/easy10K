@@ -68,7 +68,7 @@ STATEMENT_LOOKAHEAD_LINES = 64
 STATEMENT_END_PATTERNS = {
     "balance_sheet": re.compile(r"负债[和及].{0,12}权益.{0,12}总计"),
     "income_statement": re.compile(r"稀释每股收益"),
-    "cash_flow_statement": re.compile(r"[期年]末现金及现金等价物余额"),
+    "cash_flow_statement": re.compile(r"[期年].{0,3}末现金[及和]现金等价物余额"),
 }
 # Even a generic 每股收益 heading can be followed by a sign-off block.
 SIGNOFF_END_PATTERNS = {**STATEMENT_END_PATTERNS, "income_statement": re.compile(r"每股收益")}
@@ -916,6 +916,77 @@ def _statement_title_priority(title: str) -> int:
     return 0
 
 
+COMBINED_ASSET_HEADER = re.compile(r"^资产\s+附注\s+合并\s+合并\s+公司\s+公司$")
+COMBINED_LIABILITY_HEADER = re.compile(r"^负债[和及].*权益\s+附注\s+合并\s+合并\s+公司\s+公司$")
+BALANCE_SHEET_AMOUNT = re.compile(r"(?:[-—–－]|\(?[+\-−]?\d[\d,]*(?:\.\d+)?\)?)")
+
+
+def _combined_balance_sheet_rows(lines, ending: re.Pattern[str]) -> list[list[str]]:
+    """Read unruled rows with four aligned amounts and an optional note."""
+    rows = []
+    for line in lines:
+        if not line.strip():
+            continue
+        if line in ("流动资产", "非流动资产", "流动负债", "非流动负债", "股东权益", "所有者权益"):
+            rows.append([line, "", "", "", "", ""])
+            continue
+        fields = line.rsplit(maxsplit=4)
+        if len(fields) != 5 or not all(BALANCE_SHEET_AMOUNT.fullmatch(cell) for cell in fields[1:]):
+            # A populated row with a missing amount cannot be reconstructed
+            # safely by splitting text; do not silently shift its columns.
+            if BALANCE_SHEET_AMOUNT.fullmatch(line.split()[-1]):
+                return []
+            continue
+        label, *amounts = fields
+        note = re.search(r"\s+(\d+(?:[（(]\d+[）)])*)$", label)
+        rows.append([label[:note.start()] if note else label, note[1] if note else "", *amounts])
+        if ending.fullmatch(re.sub(r"\s+", "", rows[-1][0])):
+            return rows
+    return []
+
+
+def _recover_titleless_balance_sheet(asset_lines, continuation_lines, page_number: int) -> Statement | None:
+    """Use a verified continuation to recover a combined asset page without a text heading."""
+    asset_header = next((i for i, line in enumerate(asset_lines) if COMBINED_ASSET_HEADER.fullmatch(line)), None)
+    liability_header = next((i for i, line in enumerate(continuation_lines)
+                             if COMBINED_LIABILITY_HEADER.fullmatch(line)), None)
+    if asset_header is None or liability_header is None:
+        return None
+
+    heading = next(
+        (match for line in continuation_lines[:liability_header]
+         if re.search(r"[（(]续[）)]$", line)
+         and (match := HEADING.fullmatch(re.sub(r"\s+", "", line)))
+         and match[1] in ("合并及公司资产负债表", "合并及母公司资产负债表")),
+        None,
+    )
+    dates = match_reporting_dates(continuation_lines[liability_header - 1]) if liability_header else []
+    unit = AMOUNT_UNIT_PATTERN.search("".join(continuation_lines[:liability_header]))
+    if (heading is None or len(dates) != 4 or dates[:2] != dates[2:]
+            or dates[0] <= dates[1] or unit is None
+            or match_reporting_dates(heading[0]) != dates[:1]):
+        return None
+    if not _has_ordered_statement_rows(asset_lines[asset_header + 1:], heading[1]):
+        return None
+
+    assets = _combined_balance_sheet_rows(asset_lines[asset_header + 1:], re.compile(r"资产总计"))
+    liabilities = _combined_balance_sheet_rows(
+        continuation_lines[liability_header + 1:], STATEMENT_END_PATTERNS["balance_sheet"])
+    if not assets or not liabilities or assets[-1][2:] != liabilities[-1][2:]:
+        return None
+    rows = [["项目", "附注", *[f"{date}（{scope}）" for date, scope in
+                              zip(dates, ("合并", "合并", "公司", "公司"))]], *assets, *liabilities]
+    return Statement(
+        heading[1], pages=[page_number, page_number + 1], rows=rows,
+        text=f"{heading[0]}\n{unit[0]}\n" + "\n".join(asset_lines[asset_header:] + continuation_lines[liability_header:]),
+        source_rows=[
+            {"page_number": source_page, "bbox": None, "cells": cells}
+            for source_page, section in ((page_number, assets), (page_number + 1, liabilities))
+            for cells in section
+        ],
+    )
+
+
 def _start_statement(result: ReportExtraction, active: Statement | None, title: str | None) -> Statement | None:
     if title not in STATEMENTS:
         return None
@@ -963,6 +1034,15 @@ def _extract_report_impl(pdf_path: str | Path) -> ReportExtraction:
                 )
             boundaries, next_page_lines = _find_page_boundaries(
                 document, page_number, lines, result)
+            if result.balance_sheet is None and not boundaries and page_number < len(document):
+                asset_lines = _merge_visual_lines(lines)
+                if any(COMBINED_ASSET_HEADER.fullmatch(line) for line in asset_lines):
+                    next_page_lines = page_text_lines(document[page_number])
+                    recovered = _recover_titleless_balance_sheet(
+                        asset_lines, _merge_visual_lines(next_page_lines), page_number)
+                    if recovered is not None:
+                        result.balance_sheet = recovered
+                        result.balance_sheet_table_reporting_date = recovered.rows[0][2].split("（", 1)[0]
             top = 0.0
             for bbox, title in boundaries:
                 active = _collect_statement_region(page, page_number, lines, active, result, top, bbox[1])

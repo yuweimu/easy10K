@@ -10,11 +10,32 @@ from unittest.mock import call, patch
 import pymupdf
 
 from extract import (STATEMENTS, Statement, ReportExtraction, _find_statement_tables,
-                     _recover_blank_table_rows, clean_rows,
+                     _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
                      detect_statement_title as statement_title, extract_report, main)
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_titleless_combined_balance_sheet_requires_matching_continuation(self):
+        assets = [
+            "资产 附注 合并 合并 公司 公司", "流动资产",
+            "货币资金 7 25 20 15 10", "交易性金融资产 5 4 3 2",
+            "衍生金融资产 8 10 8 6 4", "应收账款 9 20 16 12 8",
+            "存货 13 40 32 24 16", "资产总计 100 80 60 40",
+        ]
+        continuation = [
+            "2022 年12 月31 日合并及公司资产负债表(续)",
+            "金额单位为人民币百万元",
+            "2022 年12 月31 日 2021 年12 月31 日 2022 年12 月31 日 2021 年12 月31 日",
+            "负债及股东权益 附注 合并 合并 公司 公司", "流动负债",
+            "短期借款 26 50 40 30 20", "负债及股东权益总计 100 80 60 40",
+        ]
+        statement = _recover_titleless_balance_sheet(assets, continuation, 111)
+        self.assertIsNotNone(statement)
+        self.assertEqual(statement.pages, [111, 112])
+        self.assertIn(["货币资金", "7", "25", "20", "15", "10"], statement.rows)
+        self.assertIsNone(_recover_titleless_balance_sheet(
+            assets, [*continuation[:-1], "负债及股东权益总计 100 80 60 41"], 111))
+
     def test_cli_selected_manual_export_uses_report_metadata_in_progress_log(self):
         pdf_hash = "34c30759e088dc5ddc506267213f7698"
         report = {"pdf_hash": pdf_hash, "stock_code": "000333",
