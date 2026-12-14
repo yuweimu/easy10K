@@ -76,8 +76,10 @@ class ReportSourceTests(unittest.TestCase):
 
     def test_page_and_excerpt_images_are_cached(self):
         full = render_page(self.path, self.pdf_hash, 1, self.cache)
+        high_resolution = render_page(self.path, self.pdf_hash, 1, self.cache, width=1600)
         crop = render_page(self.path, self.pdf_hash, 1, self.cache, top=0.2, bottom=0.4)
         self.assertEqual(pymupdf.Pixmap(full).width, 960)
+        self.assertEqual(pymupdf.Pixmap(high_resolution).width, 1600)
         self.assertLess(pymupdf.Pixmap(crop).height, pymupdf.Pixmap(full).height)
         with patch("report_sources.pymupdf.open", side_effect=AssertionError("Cached image should be reused")):
             self.assertEqual(render_page(self.path, self.pdf_hash, 1, self.cache), full)

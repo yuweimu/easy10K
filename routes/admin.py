@@ -153,7 +153,7 @@ def get_report_digestion(
 
 @router.post("/report-digestion/{pdf_hash}/export-md")
 def export_report_markdown(pdf_hash: str) -> dict:
-    """Write a report's statement Markdown strings to export_edit."""
+    """Write a report's statement Markdown strings to manual-edit."""
     with _storage_factory() as storage:
         if not storage.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
@@ -195,6 +195,36 @@ def export_report_markdown(pdf_hash: str) -> dict:
         "created": [str(path.relative_to(project_dir)) for path in created_paths],
         "skipped": [str(path.relative_to(project_dir)) for path in skipped_paths],
     }
+
+
+@router.delete("/report-digestion/{pdf_hash}/export-md")
+def remove_report_markdown(pdf_hash: str) -> dict:
+    """Remove a report's exported statement Markdown files from manual-edit."""
+    with _storage_factory() as storage:
+        if not storage.database_url:
+            raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+        try:
+            result = storage.get_report_digestion(
+                page=1, page_size=1, show_passed=True, report_group="Search", pdf_hash=pdf_hash)
+        except Exception as exc:
+            _logger().warning("Unable to fetch report for Markdown removal", exc_info=True)
+            raise HTTPException(status_code=503, detail="Unable to fetch report for Markdown removal") from exc
+    if not result["items"]:
+        raise HTTPException(status_code=404, detail="Report not found")
+    report = result["items"][0]
+    paths = _markdown_paths_provider(report.get("stock_code"), report.get("reporting_date"), pdf_hash)
+    if paths is None:
+        raise HTTPException(status_code=400, detail="Report needs a valid stock code and reporting date")
+    try:
+        removed = []
+        for path in paths.values():
+            if path.is_file():
+                path.unlink()
+                removed.append(path.name)
+    except OSError as exc:
+        _logger().warning("Unable to remove exported statement Markdown", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to remove statement Markdown files") from exc
+    return {"md_exported": False, "removed": removed}
 
 
 @router.get("/report-digestion/file")

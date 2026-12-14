@@ -201,7 +201,7 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
         if stage in {"FileOK", "ExtractErr"}:
             print(f"{pdf_hash}: extracting {path}", flush=True)
             try:
-                _extract_one_report(storage, report, None, PROJECT_DIR)
+                _extract_one_report(storage, report)
             except Exception as error:
                 print(f"{pdf_hash}: extraction failed: {error}", file=sys.stderr)
                 storage.close()
@@ -231,7 +231,7 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
         if stage == "AuditErr" and (reextract or has_exported_markdown(report)):
             print(f"{pdf_hash}: restarting extraction stage after AuditErr", flush=True)
             try:
-                _extract_one_report(storage, report, None, PROJECT_DIR)
+                _extract_one_report(storage, report)
             except Exception as error:
                 print(f"{pdf_hash}: extraction failed: {error}", file=sys.stderr)
                 storage.close()

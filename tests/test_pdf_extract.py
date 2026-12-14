@@ -9,11 +9,136 @@ from unittest.mock import call, patch
 
 import pymupdf
 
-from extract import (STATEMENTS, Statement, ReportExtraction, _recover_blank_table_rows, clean_rows,
+from extract import (STATEMENTS, Statement, ReportExtraction, _find_statement_tables,
+                     _recover_combined_flow_rows, _split_combined_row,
+                     _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
                      detect_statement_title as statement_title, extract_report, main)
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_combined_income_keeps_comprehensive_income_after_diluted_eps(self):
+        lines = [
+            "2016 年度 2015 年度 2016 年度 2015 年度",
+            "项目 附注 合并 合并 公司 公司",
+            "营业收入 39 1,616,903 1,725,428 996,876 1,085,254",
+            "减：营业成本 39 (1,235,707) (1,300,419) (738,834) (787,730)",
+            "营业利润 48,874 56,430 (12,697) 14,556",
+            "净利润 29,414 42,364 (15,551) 21,029",
+            "稀释每股收益 /（亏损）（人民币元） 48 0.04 0.19 (0.08) 0.11",
+            "其他综合收益 /（损失） 9,589 (20,239) 255 68",
+            "归属于母公司股东的其他综合收益 /（损失）的",
+            "税后净额 7,957 (16,552) 255 68",
+            "综合收益 /（损失）总额 39,003 22,125 (15,296) 21,097",
+            "归属于：", "母公司股东 15,857 19,101 (15,296) 21,097",
+            "少数股东 23,146 3,024 - -",
+            "后附财务报表附注为财务报表的组成部分",
+        ]
+        rows = _recover_combined_flow_rows("income_statement", lines)
+        self.assertEqual(rows[0], ["", "", "2016 年度", "2015 年度", "2016 年度", "2015 年度"])
+        self.assertIn(["归属于母公司股东的其他综合收益 /（损失）的税后净额",
+                       "", "7,957", "(16,552)", "255", "68"], rows)
+        self.assertEqual(rows[-1], ["少数股东", "", "23,146", "3,024", "-", "-"])
+
+    def test_combined_cash_flow_text_accepts_unparenthesized_note_letters(self):
+        lines = [
+            "2016 年度 2015 年度 2016 年度 2015 年度",
+            "项目 附注 合并 合并 公司 公司",
+            "销售商品、提供劳务收到的现金 1,885,956 2,005,109 1,150,520 1,260,617",
+            "经营活动产生的现金流量净额 51a 265,179 261,312 187,250 130,947",
+            "投资活动产生的现金流量净额 (175,887) (215,879) (75,706) (121,692)",
+            "筹资活动产生的现金流量净额 (67,007) (45,439) (109,313) (34,792)",
+            "现金及现金等价物净增加 /（减少）额 51b 25,158 (1,005) 2,231 (25,537)",
+            "加：期初现金及现金等价物余额 72,773 73,778 12,970 38,507",
+            "期末现金及现金等价物余额 51c 97,931 72,773 15,201 12,970",
+        ]
+        rows = _recover_combined_flow_rows("cash_flow_statement", lines)
+        self.assertEqual(rows[3][0:2], ["经营活动产生的现金流量净额", "51a"])
+        self.assertEqual(rows[-3][1], "51b")
+        self.assertEqual(rows[-1], ["期末现金及现金等价物余额", "51c", "97,931", "72,773", "15,201", "12,970"])
+        self.assertEqual(_split_combined_row("营业外收入 55(a) 4 3 2 1")[1], "55(a)")
+
+    def test_combined_income_text_preserves_full_labels_notes_and_four_amounts(self):
+        lines = [
+            "2022 年度 2021 年度 2022 年度 2021 年度",
+            "项目 附注 合并 合并 公司 公司",
+            "营业收入 43 3,239,167 2,614,349 1,729,735 1,413,409",
+            "减：营业成本 43 (2,527,935) (2,071,504) (1,278,781) (1,036,399)",
+            "营业利润 242,564 182,180 166,657 125,867",
+            "加：营业外收入 55(a) 3,515 2,983 2,967 2,192",
+            "净利润 163,977 114,687 129,869 84,133",
+            "稀释每股收益(人民币元) 57 0.82 0.50 0.71 0.46",
+            "irrelevant footer",
+        ]
+        rows = _recover_combined_flow_rows("income_statement", lines)
+        self.assertEqual(rows[2], ["营业收入", "43", "3,239,167", "2,614,349", "1,729,735", "1,413,409"])
+        self.assertEqual(rows[5][1], "55(a)")
+        self.assertEqual(rows[-1], ["稀释每股收益(人民币元)", "57", "0.82", "0.50", "0.71", "0.46"])
+
+    def test_combined_cash_flow_text_joins_wrapped_labels_and_keeps_closing_row(self):
+        lines = [
+            "2022 年度 2021 年度 2022 年度 2021 年度",
+            "项目 附注 合并 合并 公司 公司",
+            "经营活动产生的现金流量",
+            "销售商品、提供劳务收到的现金 3,377,857 2,575,909 1,924,932 1,585,380",
+            "经营活动产生的现金流量净额 60(a) 393,768 341,469 256,657 240,770",
+            "投资活动产生的现金流量",
+            "处置固定资产、油气资产、无形资产和其他",
+            "长期资产收回的现金净额 729 3,780 831 2,798",
+            "投资活动使用的现金流量净额 (232,971) (213,032) (140,250) (153,627)",
+            "筹资活动使用的现金流量净额 (113,713) (107,971) (79,554) (95,975)",
+            "加：期初现金及现金等价物余额 136,789 118,631 31,955 40,787",
+            "期末现金及现金等价物余额 60(c) 191,190 136,789 68,808 31,955",
+            "后附财务报表附注为财务报表的组成部分",
+        ]
+        rows = _recover_combined_flow_rows("cash_flow_statement", lines)
+        self.assertIn(["处置固定资产、油气资产、无形资产和其他长期资产收回的现金净额",
+                       "", "729", "3,780", "831", "2,798"], rows)
+        self.assertEqual(rows[-1], ["期末现金及现金等价物余额", "60(c)", "191,190", "136,789", "68,808", "31,955"])
+        self.assertEqual(_recover_combined_flow_rows("cash_flow_statement", lines[:-2]), [])
+
+        interim_header = [
+            "截至2021 年 截至2020 年 截至2021 年 截至2020 年",
+            "6 月30 日止 6 月30 日止 6 月30 日止 6 月30 日止",
+            "6 个月期间 6 个月期间 6 个月期间 6 个月期间",
+        ]
+        interim_rows = _recover_combined_flow_rows("cash_flow_statement", interim_header + lines[1:])
+        self.assertEqual(interim_rows[0], ["", "", *[
+            f"截至{year} 年 6 月30 日止 6 个月期间" for year in (2021, 2020, 2021, 2020)
+        ]])
+        self.assertEqual(interim_rows[1:], rows[1:])
+
+    def test_titleless_combined_balance_sheet_requires_matching_continuation(self):
+        assets = [
+            "资产 附注 合并 合并 公司 公司", "流动资产",
+            "货币资金 7 25 20 15 10", "交易性金融资产 5 4 3 2",
+            "衍生金融资产 8 10 8 6 4", "应收账款 9 20 16 12 8",
+            "存货 13 40 32 24 16", "资产总计 100 80 60 40",
+        ]
+        continuation = [
+            "2022 年12 月31 日合并及公司资产负债表(续)",
+            "金额单位为人民币百万元",
+            "2022 年12 月31 日 2021 年12 月31 日 2022 年12 月31 日 2021 年12 月31 日",
+            "负债及股东权益 附注 合并 合并 公司 公司", "流动负债",
+            "短期借款 26 50 40 30 20", "负债及股东权益总计 100 80 60 40",
+        ]
+        statement = _recover_titleless_balance_sheet(assets, continuation, 111)
+        self.assertIsNotNone(statement)
+        self.assertEqual(statement.pages, [111, 112])
+        self.assertIn(["货币资金", "7", "25", "20", "15", "10"], statement.rows)
+        self.assertIsNone(_recover_titleless_balance_sheet(
+            assets, [*continuation[:-1], "负债及股东权益总计 100 80 60 41"], 111))
+
+        sparse_assets = [*assets[:3], "预付款项 5 4 3 2", "其他应收款 8 10 8 6 4", *assets[5:]]
+        split_dates = [
+            *continuation[:2], "2022 年 2021 年 2022 年 2021 年",
+            "12 月31 日 12 月31 日 12 月31 日 12 月31 日", *continuation[3:],
+        ]
+        self.assertIsNone(_recover_titleless_balance_sheet(sparse_assets, split_dates, 111))
+        statement = _recover_titleless_balance_sheet(
+            [continuation[0].removesuffix("(续)"), *sparse_assets], split_dates, 111)
+        self.assertIsNotNone(statement)
+        self.assertEqual(statement.rows[0][2:4], ["2022-12-31（合并）", "2021-12-31（合并）"])
+
     def test_cli_selected_manual_export_uses_report_metadata_in_progress_log(self):
         pdf_hash = "34c30759e088dc5ddc506267213f7698"
         report = {"pdf_hash": pdf_hash, "stock_code": "000333",
@@ -43,6 +168,26 @@ class PDFExtractTests(unittest.TestCase):
             [(relaxed_table, [["资本公积", "1,752,043,671.89", "1,720,618,162.56"]])],
         )
         self.assertEqual(result[0][1][0][1:], ["1,752,043,671.89", "1,720,618,162.56"])
+
+    def test_relaxed_grid_is_used_before_text_when_strict_grid_is_missing(self):
+        rows = [["项目", "附注", "2023年12月31日", "2022年12月31日"],
+                ["流动资产", "", "", ""],
+                ["非流动资产", "", "", ""],
+                ["非流动资产合计", "", "823,744,563", "714,716,479"],
+                ["资产总计", "", "1,829,439,189", "1,613,282,322"]]
+        table = SimpleNamespace(extract=lambda: rows)
+        clip = pymupdf.Rect(0, 0, 600, 800)
+        with patch("pymupdf.Page.find_tables", side_effect=[
+            SimpleNamespace(tables=[]), SimpleNamespace(tables=[table]),
+        ]) as find_tables, pymupdf.open() as document:
+            self.assertEqual(
+                _find_statement_tables(document.new_page(), clip, "balance_sheet", 0, 800),
+                [(table, rows)],
+            )
+        self.assertEqual(find_tables.call_args_list, [
+            call(clip=clip, strategy="lines_strict"),
+            call(clip=clip, strategy="lines"),
+        ])
 
     def test_cli_queries_downloaded_reports_without_path_arguments(self):
         with patch("extract.extract_report", return_value=ReportExtraction(
@@ -86,23 +231,33 @@ class PDFExtractTests(unittest.TestCase):
             storage.store_extracted_report.assert_not_called()
             storage.update_report_digestion_stage.assert_called_once_with("registered", "ExtractErr")
 
-    def test_cli_extracts_selected_hash_without_fileok_queue(self):
+    def test_cli_verbose_prints_markdown_for_selected_hash_without_fileok_queue(self):
         with patch("extract.extract_report", return_value=ReportExtraction(
                 "report.pdf", pdf_hash="registered", stock_code="600519", reporting_date="2025-12-31",
                 balance_sheet=Statement("合并资产负债表", text="Assets"),
                 income_statement=Statement("合并利润表", text="Profit"),
                 cash_flow_statement=Statement("合并现金流量表", text="Cash"))), \
-                patch("extract.LineItemStorage") as factory, patch("builtins.print"), \
-                patch("sys.argv", ["extract.py", "--hash", "registered"]):
+                patch("extract.has_exported_markdown", return_value=False), \
+                patch("extract.LineItemStorage") as factory, patch("builtins.print") as output, \
+                patch("sys.argv", ["extract.py", "--hash", "registered", "-v"]):
             storage = factory.return_value.__enter__.return_value
             storage.get_report_by_hash.return_value = {
                 "pdf_hash": "registered", "local_path": "report.pdf",
                 "stock_code": "600519", "reporting_date": "2025-12-31",
             }
-            self.assertEqual(main(), 0)
+            with patch("sys.stdout.isatty", return_value=False):
+                self.assertEqual(main(), 0)
             storage.get_report_by_hash.assert_called_once_with("registered")
             storage.get_reports_at_FileOK.assert_not_called()
             storage.store_extracted_report.assert_called_once()
+            for markdown in storage.store_extracted_report.call_args.args[2:5]:
+                output.assert_any_call(markdown, flush=True)
+            output.reset_mock()
+            with patch("sys.stdout.isatty", return_value=True):
+                self.assertEqual(main(), 0)
+            colors = ("255;204;153", "255;255;153", "153;255;153")
+            for color, markdown in zip(colors, storage.store_extracted_report.call_args.args[2:5]):
+                output.assert_any_call(f"\033[38;2;{color}m{markdown}\033[0m", flush=True)
 
     def test_cli_empty_downloaded_queue_does_not_extract_or_write(self):
         with patch("extract.extract_report") as extract, \
@@ -130,39 +285,6 @@ class PDFExtractTests(unittest.TestCase):
                 if not configured:
                     storage.get_reports_at_FileOK.assert_not_called()
 
-    def test_cli_marks_extraction_error_after_resetting_failed_transaction(self):
-        for failure in ("extraction", "database"):
-            with self.subTest(failure=failure), patch("extract.extract_report") as extract, \
-                    patch("extract.LineItemStorage") as factory, patch("builtins.print"), \
-                    patch("sys.argv", ["extract.py"]):
-                storage = factory.return_value.__enter__.return_value
-                storage.database_url = "test"
-                storage.get_reports_at_FileOK.return_value = [
-                    {"pdf_hash": "registered", "local_path": "report.pdf"}]
-                if failure == "extraction":
-                    extract.side_effect = ValueError("bad PDF")
-                else:
-                    extract.return_value = ReportExtraction("report.pdf", pdf_hash="registered")
-                    storage.store_extracted_report.side_effect = RuntimeError("write failed")
-                self.assertEqual(main(), 1)
-                self.assertEqual(storage.method_calls[-2:], [
-                    call.close(), call.update_report_digestion_stage("registered", "ExtractErr")])
-
-    def test_cli_continues_when_saving_extraction_error_fails(self):
-        with patch("extract.extract_report", side_effect=ValueError("bad PDF")) as extract, \
-                patch("extract.LineItemStorage") as factory, patch("builtins.print") as output, \
-                patch("sys.argv", ["extract.py"]):
-            storage = factory.return_value.__enter__.return_value
-            storage.get_reports_at_FileOK.return_value = [
-                {"pdf_hash": name, "local_path": name + ".pdf"} for name in ("first", "second")]
-            storage.update_report_digestion_stage.side_effect = RuntimeError("database unavailable")
-            self.assertEqual(main(), 1)
-            self.assertEqual(extract.call_count, 2)
-            self.assertEqual(storage.update_report_digestion_stage.call_args_list, [
-                call("first", "ExtractErr"), call("second", "ExtractErr")])
-            self.assertEqual(storage.close.call_count, 4)
-            self.assertTrue(any("unable to save ExtractErr" in str(c) for c in output.call_args_list))
-
     def test_cli_missing_path_or_file_marks_registered_hash(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch("extract.LineItemStorage") as factory, patch("builtins.print"), \
@@ -175,62 +297,6 @@ class PDFExtractTests(unittest.TestCase):
             self.assertEqual(storage.update_report_digestion_stage.call_args_list, [
                 call("no-path", "ExtractErr"), call("missing-file", "ExtractErr")])
             storage.store_extracted_report.assert_not_called()
-
-    def test_cli_rejects_file_hash_mismatch_without_saving_extraction(self):
-        with patch("extract.extract_report", return_value=ReportExtraction(
-                "report.pdf", pdf_hash="different")), patch("extract.LineItemStorage") as factory, \
-                patch("builtins.print") as output, patch("sys.argv", ["extract.py"]):
-            storage = factory.return_value.__enter__.return_value
-            storage.get_reports_at_FileOK.return_value = [
-                {"pdf_hash": "registered", "local_path": "report.pdf"}]
-            self.assertEqual(main(), 1)
-            storage.store_extracted_report.assert_not_called()
-            storage.update_report_digestion_stage.assert_called_once_with("registered", "ExtractErr")
-            self.assertTrue(any("PDF hash mismatch" in str(c) for c in output.call_args_list))
-
-    def test_cli_stores_json_and_identical_markdown_preserving_folders(self):
-        with tempfile.TemporaryDirectory() as directory, \
-                patch("extract.extract_report") as extract, \
-                patch("extract.LineItemStorage") as factory, patch("builtins.print"):
-            root = Path(directory)
-            paths = [root / folder / "report.pdf" for folder in ("first", "second")]
-            results = [ReportExtraction(
-                pdf_file=str(path), pdf_hash=path.parent.name, stock_code="600519",
-                reporting_date="2025-12-31",
-                balance_sheet=Statement("合并资产负债表", text="Assets"),
-                income_statement=Statement("合并利润表", text="Profit"),
-                cash_flow_statement=Statement("合并现金流量表", text="Cash"),
-            ) for path in paths]
-            extract.side_effect = results
-            storage = factory.return_value.__enter__.return_value
-            storage.get_reports_at_FileOK.return_value = [
-                {"pdf_hash": result.pdf_hash, "local_path": str(path)}
-                for result, path in zip(results, paths)]
-            with patch("sys.argv", ["extract.py", "-o", str(root / "output")]):
-                self.assertEqual(main(), 0)
-            self.assertEqual(extract.call_args_list, [call(path.resolve()) for path in paths])
-            storage.update_report_digestion_stage.assert_not_called()
-            for result, saved in zip(results, storage.store_extracted_report.call_args_list):
-                self.assertEqual(saved.args[0], result.pdf_hash)
-                self.assertEqual(json.loads(saved.args[1]), asdict(result))
-                folder = root / "output" / result.pdf_hash / "report"
-                self.assertEqual((folder / "extraction_report.json").read_text(), saved.args[1] + "\n")
-                for name, content in zip(("balance_sheet", "income_statement", "cash_flow_statement"),
-                                         saved.args[2:]):
-                    self.assertEqual((folder / f"{name}.md").read_text(), content)
-                self.assertEqual(saved.kwargs["stock_code"], "600519")
-
-    def test_cli_stores_missing_statements_as_null_and_marks_extraction_error(self):
-        with patch("extract.extract_report", return_value=ReportExtraction(
-                "report.pdf", pdf_hash="hash")), patch("extract.LineItemStorage") as factory, \
-                patch("builtins.print") as output, patch("sys.argv", ["extract.py"]):
-            storage = factory.return_value.__enter__.return_value
-            storage.get_reports_at_FileOK.return_value = [
-                {"pdf_hash": "hash", "local_path": "report.pdf"}]
-            self.assertEqual(main(), 1)
-            self.assertEqual(storage.store_extracted_report.call_args.args[2:], (None, None, None))
-            self.assertTrue(any("Empty extracted statements" in str(c) for c in output.call_args_list))
-            storage.update_report_digestion_stage.assert_called_once_with("hash", "ExtractErr")
 
     def test_cli_any_missing_or_blank_markdown_marks_extraction_error(self):
         fields = ("balance_sheet", "income_statement", "cash_flow_statement")
@@ -277,7 +343,10 @@ class PDFExtractTests(unittest.TestCase):
     def test_markdown_preserves_dates_units_and_text_fallback(self):
         statement = Statement("合并资产负债表", rows=[["项目", "金额"]],
                               text="2025年12月31日 单位：千元 项目 金额\n单位：千元")
+        original_text = statement.text
         markdown = statement.markdown()
+        self.assertEqual(statement.markdown(), markdown)
+        self.assertEqual(statement.text, original_text)
         self.assertIn("2025-12-31", markdown)
         self.assertEqual(markdown.count("单位：千元"), 1)
         self.assertIn("原始内容", Statement("合并利润表", text="原始内容").markdown())

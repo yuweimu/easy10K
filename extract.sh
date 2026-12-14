@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 set -e
 
-hash=$1
-
-DRY_RUN="--dry-run"
-DRY_RUN=""
-
-python extract.py $DRY_RUN --hash "$hash"
-python audit_extraction.py $DRY_RUN --hash "$hash"
-
-
+if [[ "$1" =~ ^[0-9]{6}$ ]]; then
+    python extract.py -v --stock_code "$1"
+    python audit_extraction.py --stock_code "$1"
+else
+    python extract.py -v --hash "$1"
+    python audit_extraction.py --hash "$1"
+fi

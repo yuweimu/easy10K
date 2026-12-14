@@ -5,7 +5,7 @@ description: Manually transcribe difficult consolidated financial statements int
 
 # Manual consolidated statement extraction
 
-Use this skill when automatic table extraction cannot produce reliable consolidated balance-sheet, income-statement, or cash-flow rows. Save reviewed manual statements as three files under `export_edit/<last_two_digits>/<stock_code>/`; do not add report transcripts to `extract.py`'s `MANUAL_*_TRANSCRIPTIONS` maps.
+Use this skill when automatic table extraction cannot produce reliable consolidated balance-sheet, income-statement, or cash-flow rows. Save reviewed manual statements as three files under `manual-edit/<last_two_digits>/<stock_code>/`; do not add report transcripts to `extract.py`'s `MANUAL_*_TRANSCRIPTIONS` maps.
 
 ## 1. Identify and inspect the registered source
 
@@ -30,13 +30,13 @@ Use this skill when automatic table extraction cannot produce reliable consolida
 Use `exported_markdown.exported_markdown_paths(stock_code, reporting_date, pdf_hash)` to derive the canonical paths:
 
 ```text
-export_edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.bs.md
-export_edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.is.md
-export_edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.cf.md
+manual-edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.bs.md
+manual-edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.is.md
+manual-edit/<last_two_digits>/<stock_code>/<stock_code>.<reporting_date>.<pdf_hash>.cf.md
 ```
 
 - Save the complete reviewed balance sheet, income statement, and cash-flow statement Markdown to the corresponding files. Create the directory as needed. These files are the manual extraction record; do not add their rows to Python transcription maps.
-- Preserve existing files in `export_edit/`, including user edits. Inspect them before writing; do not overwrite or delete existing content. If a correction is needed, make a focused edit that retains the user's changes.
+- Preserve existing files in `manual-edit/`, including user edits. Inspect them before writing; do not overwrite or delete existing content. If a correction is needed, make a focused edit that retains the user's changes.
 - Before proceeding, confirm all three canonical files exist, are non-empty, have the expected statement title, and contain their own date and unit captions. A partial set does not activate the exported-Markdown path. Files using the prior extra-leading-zero convention remain readable for compatibility; create new manual results using the canonical names above.
 - Keep all manual result files even when validation or digestion checks fail. Record the failure and any needed correction in the report or review notes; never delete unvalidated drafts to reset a report.
 - When a corresponding request file exists at `reports/ai-extract/manual-extraction-requests/<pdf_hash>.md`, remove that request file after all three canonical manual result files have been saved and confirmed present, whether or not the checks pass. Keep the copied source PDF unless separately instructed. Do not remove the request file if the three result files are missing or incomplete.

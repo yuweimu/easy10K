@@ -2008,10 +2008,10 @@ def get_item_source(stock_code: str, reporting_date: str, item_id: str):
 
 @router.get("/report-source/{pdf_hash}/page/{page_number}.png")
 def get_source_image(pdf_hash: str, page_number: int,
-                     width: int = Query(default=960, ge=960, le='1600'),
+                     width: int = Query(default=960, ge=960, le=1600),
                      top: float = Query(default=0, ge=0, le=1),
                      bottom: float = Query(default=1, ge=0, le=1)):
-    if not re.fullmatch(r"[a-f0-9]{32}", pdf_hash) or page_number < 1 or top >= bottom or width not in (960, '1600'):
+    if not re.fullmatch(r"[a-f0-9]{32}", pdf_hash) or page_number < 1 or top >= bottom or width not in (960, 1600):
         raise HTTPException(status_code=422, detail="Invalid source image parameters")
     with _storage_factory() as storage:
         if not storage.database_url:

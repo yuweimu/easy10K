@@ -143,7 +143,7 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     label = re.sub(r"(现金流[入出]小计).*$", r"\1", label)
     
     label = replace_synonyms(label)
-
+    label = label.replace("/", "")
     return label.rstrip(":")
 
 def replace_raw_aliases(label: str) -> str:
@@ -179,7 +179,7 @@ def replace_synonyms(label: str) -> str:
         "和": ["以及", "及"],
         "其他": ["其它"],
         "支付": ["所支付", "而支付"],
-        "收到": ["而收回", "而收到", "而取得", "所收回", "所收到", "所取得", "收回", "取得"],
+        "收到": ["而收回", "而收到", "所收回", "所收到", "收回"],
         "归属" : ["归属于", "归属于:"],
         "净额" : ["净额合计", "净额小计", "净额总计"],
         "收益" : ["收益合计", "收益小计", "收益总计", "收益总额"],

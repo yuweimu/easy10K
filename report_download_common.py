@@ -158,29 +158,6 @@ def populate_local_report_metadata(entry: dict, local_path: Path):
     return stock_code, reporting_date, creation_time, warnings
 
 
-def is_non_statement_report(local_path: Path) -> bool:
-    """Recognize short report正文/摘要 PDFs containing only analysis tables."""
-    try:
-        with pymupdf.open(local_path) as document:
-            # This heuristic targets short summaries, not full annual reports.
-            # Avoid forcing MuPDF through hundreds of pages (and malformed xrefs)
-            # merely to establish that a long report is not a short summary.
-            if document.page_count > 30:
-                return False
-            text = "\n".join(page.get_text("text") for page in document)
-    except (OSError, RuntimeError, ValueError):
-        return False
-    compact_lines = [re.sub(r"\s+", "", line) for line in text.splitlines()]
-    if not any("报告正文" in line or "报告摘要" in line for line in compact_lines):
-        return False
-    statement_heading = re.compile(
-        r"^(?:\d+[、.]*)?(?:合并(?:及(?:母公司|公司))?|中期合并|"
-        r"合并年初(?:到|至)报告期末)?(?:资产负债表|利润表|现金流量表)"
-        r"(?:（未经审计）)?$"
-    )
-    return not any(statement_heading.fullmatch(line) for line in compact_lines)
-
-
 def metadata_warnings(stock_code, reporting_date, pdf_creation_time) -> list[str]:
     warnings = []
     if not stock_code:
@@ -197,24 +174,6 @@ def metadata_warnings(stock_code, reporting_date, pdf_creation_time) -> list[str
 
 def is_deprecated_report(storage, pdf_hash: str) -> bool:
     return storage.get_report_digestion_stage(pdf_hash) == "Deprecated"
-
-
-def deprecate_non_statement_report(storage, entry, destination, download_url,
-                                   stock_code, reporting_date, pdf_creation_time) -> bool:
-    """Persist and permanently exclude an analysis-only PDF from extraction."""
-    pdf_hash = entry["pdf_hash"]
-    if is_deprecated_report(storage, pdf_hash):
-        return True
-    if not is_non_statement_report(destination):
-        return False
-    storage.store_downloaded_report(
-        pdf_hash, download_url, entry["local_path"],
-        stock_code=stock_code, reporting_date=reporting_date,
-        pdf_creation_date=pdf_creation_time,
-        download_report=json.dumps(entry, ensure_ascii=False, sort_keys=True),
-    )
-    storage.update_report_digestion_stage(pdf_hash, "Deprecated")
-    return True
 
 
 def remove_duplicate_pdfs(directory: Path, entries) -> int:

@@ -1,7 +1,9 @@
 """Balance-sheet table layouts and section-heading handling."""
 
 import re
-from statement_parsing import clean_cell_text, normalize_statement_label, parse_cell_amount, split_cells
+from statement_parsing import (
+    clean_cell_text, normalize_statement_label, parse_cell_amount, select_amount_column, split_cells,
+)
 from statement_row_reader import StatementRow
 
 
@@ -98,6 +100,17 @@ def read_balance_sheet_rows(markdown, resolver, issues):
         if header_layout is not None:
             table_width, amount_column = header_layout
             continue
+
+        if raw_line_label in ("资产", "负债及股东权益"):
+            # These captions can carry a total or repeat the currency unit.
+            column = select_amount_column(cells, amount_column)
+            try:
+                amount = parse_cell_amount(cells[column]) if column < len(cells) else None
+            except ValueError:
+                amount = None
+            if amount is None:
+                resolver.update_sections(line_label)
+                continue
 
         if table_width is not None and len(cells) != table_width:
             issues.append(f"Line {line_number}: expected {table_width} table columns, got {len(cells)}")

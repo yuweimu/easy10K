@@ -153,14 +153,13 @@ To extract registered reports at the `FileOK` stage with
 
 ```bash
 python extract.py
-python extract.py -o extracted/pdf
 ```
 
 Inputs come from `report_digestion.local_path` for rows whose stage is exactly
 `FileOK`; no PDF path argument is required. Other stages are left unchanged.
 Each file's MD5 hash must match its registered `pdf_hash` before results are saved.
-Output folders preserve paths relative to the PDFs' common parent directory,
-keeping reports with identical names in different folders separate.
+Extraction results are saved to the database.
+Use `python extract.py --verbose` (or `-v`) to also print extracted statement Markdown to stdout.
 The extractor also reads report-title periods from the first three pages
 (`年年度`, `第一季度`, `第三季度`, and `半年度`). Extraction JSON keeps
 `title_reporting_date`, `balance_sheet_reporting_date`, and

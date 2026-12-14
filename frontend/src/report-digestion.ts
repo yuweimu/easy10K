@@ -409,6 +409,37 @@ function render(items: Report[]): void {
     const exportFeedback = document.createElement("span");
     exportFeedback.className = "md-export-feedback";
     exportFeedback.setAttribute("role", "status");
+    const removeExportButton = document.createElement("button");
+    removeExportButton.type = "button";
+    removeExportButton.className = "md-remove-button";
+    removeExportButton.title = `Remove exported Markdown for ${report.pdf_hash}`;
+    removeExportButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.5 4h11M6 4V2.5h4V4m2.5 0-.6 9.2a1 1 0 0 1-1 .8H5.1a1 1 0 0 1-1-.8L3.5 4m3 2.2v5m3-5v5"/></svg>';
+    removeExportButton.hidden = !alreadyExported;
+    removeExportButton.setAttribute("aria-label", `Remove exported Markdown for ${report.pdf_hash}`);
+    removeExportButton.addEventListener("click", async () => {
+      if (!window.confirm(`Remove this report's exported Markdown files?\n\n${report.pdf_hash}\n${report.stock_code || "—"} · ${report.reporting_date || "—"}`)) return;
+      removeExportButton.disabled = true;
+      exportFeedback.textContent = "Removing…";
+      try {
+        const response = await fetch(
+          `/api/report-digestion/${encodeURIComponent(report.pdf_hash)}/export-md`,
+          { method: "DELETE" },
+        );
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({})) as { detail?: string };
+          throw new Error(body.detail || `Unable to remove exported Markdown (HTTP ${response.status}).`);
+        }
+        report.md_exported = "false";
+        exportButton.textContent = "export md";
+        exportButton.disabled = false;
+        exportButton.classList.remove("md-exported");
+        removeExportButton.hidden = true;
+        exportFeedback.textContent = "";
+      } catch (reason) {
+        exportFeedback.textContent = reason instanceof Error ? reason.message : "Unable to remove exported Markdown.";
+        removeExportButton.disabled = false;
+      }
+    });
     exportButton.addEventListener("click", async () => {
       exportButton.disabled = true;
       exportFeedback.textContent = "Exporting…";
@@ -424,6 +455,8 @@ function render(items: Report[]): void {
         report.md_exported = "true";
         exportButton.textContent = "md exported";
         exportButton.classList.add("md-exported");
+        removeExportButton.hidden = false;
+        removeExportButton.disabled = false;
         exportFeedback.textContent = "";
       } catch (reason) {
         exportFeedback.textContent = reason instanceof Error ? reason.message : "Unable to export Markdown.";
@@ -432,7 +465,7 @@ function render(items: Report[]): void {
     });
     const exportControl = document.createElement("div");
     exportControl.className = "md-export-control";
-    exportControl.append(exportButton, exportFeedback);
+    exportControl.append(exportButton, removeExportButton, exportFeedback);
     digestionReports.append(exportControl);
     for (const [value, title] of [
       [report.bs_digestion_report, "Balance sheet"],

@@ -24,7 +24,7 @@ def _paths_for_stem(stock_code: str, reporting_date: str, pdf_hash: str,
 
 def _stock_export_dir(stock_code: str) -> Path:
     """Return the export directory, grouping six-digit codes by their suffix."""
-    export_root = PROJECT_DIR / "export_edit"
+    export_root = PROJECT_DIR / "manual-edit"
     if re.fullmatch(r"\d{6}", stock_code):
         return (export_root / stock_code[-2:] / stock_code).resolve()
     return (export_root / stock_code).resolve()
@@ -38,7 +38,7 @@ def exported_markdown_paths(stock_code: str | None, reporting_date: str | None,
             or not re.fullmatch(r"[A-Fa-f0-9]+", pdf_hash)):
         return None
     directory = _stock_export_dir(str(stock_code))
-    export_root = (PROJECT_DIR / "export_edit").resolve()
+    export_root = (PROJECT_DIR / "manual-edit").resolve()
     if not directory.is_relative_to(export_root):
         return None
     return _paths_for_stem(str(stock_code), str(reporting_date), pdf_hash,
