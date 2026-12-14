@@ -434,7 +434,9 @@ cf.financing.Inflow.IssueBond|发行债券收到的现金
 
 
 cf.financing.Inflow.08|收到卖出回购金融资产款现金净额
+
 cf.financing.Inflow.InsuranceSaleAndRepurchase|保险业务卖出回购资金净增加额
+cf.financing.Inflow.InsuranceSaleAndRepurchase|保险业务卖出回购业务资金净增加额
 cf.financing.Inflow.InsuranceSaleAndRepurchase|保险业务拆入资金净增加额
 cf.financing.Inflow.EquityContributions|吸收投资所收到的现金
 cf.financing.Inflow.EquityContributions|普通股股东投入的现金
