@@ -7,6 +7,7 @@
 0|其中：已结算未完工
 0|金融投资
 0|其中：非流动资产毁损报废损失
+0|附注
 
 bs.Asset|资产总计
 bs.Asset.Current|流动资产
@@ -24,6 +25,8 @@ bs.Asset.Current.MarginFinancing|融出资金
 bs.Asset.Current.MarginFinancing|融出资金账面余额
 bs.Asset.Current.DepositsPosted|存出保证金
 bs.Asset.Current.DepositsPosted|存出资本保证金
+bs.Asset.Current.MoneyMarginReceivable|应收货币保证金
+bs.Asset.Current.SettlementGuaranteesReceivable|应收结算担保金 
 
 bs.Asset.Current.TradingFinancialAssets|交易性金融资产
 bs.Asset.Current.FVTPL|以公允价值计量且其变动计入当期损益的金融资产
@@ -128,6 +131,7 @@ bs.Asset.NonCurrent|非流动资产合计
 bs.Liability|负债
 bs.Liability.Current|流动负债
 bs.Liability.Current.ShortTermBorrowings|短期借款
+bs.Liability.Current.MoneyMarginPayable|应付货币保证金
 bs.Liability.Current.CentralBankBorrowings|向中央银行借款
 bs.Liability.Current.CentralBankBorrowings|负债向中央银行借款
 bs.Liability.Current.InterbankBorrowings|拆入资金

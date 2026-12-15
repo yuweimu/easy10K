@@ -9,7 +9,8 @@ from unittest.mock import call, patch
 
 import pymupdf
 
-from extract import (STATEMENTS, Statement, ReportExtraction, _find_statement_tables,
+from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement_region,
+                     _find_statement_tables,
                      _recover_group_and_bank_rows, _recover_split_balance_rows,
                      _recover_combined_flow_rows, _split_combined_row,
                      _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
@@ -17,6 +18,77 @@ from extract import (STATEMENTS, Statement, ReportExtraction, _find_statement_ta
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_balance_sheet_heading_rejects_first_adoption_adjustment_caption(self):
+        rows = ["流动资产：", "货币资金 100 90", "结算备付金", "拆出资金",
+                "交易性金融资产 50 40", "衍生金融资产", "应收票据 20 20"]
+        for header, expected in (
+            ("项目 2020 年12 月31 日 2021 年1 月1 日 调整数", None),
+            ("项目 2021 年12 月31 日 2020 年12 月31 日", "合并资产负债表"),
+        ):
+            with self.subTest(header=header):
+                self.assertEqual(statement_title("合并资产负债表", ["单位:元", header, *rows]), expected)
+
+    def test_clean_balance_sheet_compacts_spurious_columns_and_separates_section_label(self):
+        rows = [
+            ["项目", "", "附注", "2021 年12 月31 日", "", "2020 年12 月31 日"],
+            ["货币资金", None, None, "15,986,052,894.48", None, "15,671,338,845.58"],
+            ["非流动资产：\n发放贷款和垫款", None, None, None, None, None],
+        ]
+        cleaned = clean_rows(rows, statement="balance_sheet")
+        self.assertEqual(cleaned[:2], [
+            ["项目", "附注", "2021 年12 月31 日", "2020 年12 月31 日"],
+            ["货币资金", "", "15,986,052,894.48", "15,671,338,845.58"],
+        ])
+        self.assertEqual([row[0].rstrip(":：") for row in cleaned[2:]], ["非流动资产", "发放贷款和垫款"])
+
+    def test_statement_table_selection_rejects_prose_columns_but_keeps_numeric_table(self):
+        commentary = "主要原因系根据新收入准则要求重新分类"
+        prose_table = SimpleNamespace(bbox=(0, 10, 500, 120))
+        numeric_table = SimpleNamespace(bbox=(0, 140, 500, 250))
+        prose_rows = [["项目", "本期金额", "上期金额", "说明", None]] + [
+            [f"项目{i}", "100", "90", commentary, ""] for i in range(4)
+        ]
+        numeric_rows = [["项目", "本期金额", "上期金额"]] + [
+            [f"项目{i}", "100", value] for i, value in enumerate(("90", "—", "(30)", commentary))
+        ]
+        rejected_boxes = []
+        with patch("extract._find_table_data", return_value=[(prose_table, prose_rows),
+                                                            (numeric_table, numeric_rows)]):
+            result = _find_statement_tables(None, None, "income_statement", 0, 800,
+                                            rejected_boxes=rejected_boxes)
+        self.assertEqual(result, [(numeric_table, numeric_rows)])
+        self.assertEqual(rejected_boxes, [prose_table.bbox])
+
+    def test_rejected_prose_table_cannot_return_via_text_recovery(self):
+        active = Statement("利润表")
+        report = ReportExtraction("report.pdf", "hash", income_statement=active)
+        box = (0, 20, 500, 70)
+        row_bbox = (10, 30, 490, 40)
+        table = SimpleNamespace(bbox=box, rows=[SimpleNamespace(bbox=row_bbox)])
+        rows = [["营业收入", "100", "90", "主要原因系本期公司正常经营活动所致"]]
+        lines = [(row_bbox, "营业收入 100 90 主要原因系本期公司正常经营活动所致")]
+        with (pymupdf.open() as document,
+              patch("extract._find_table_data", side_effect=[[(table, rows)], [], []]),
+              patch("extract._recover_combined_flow_rows", return_value=[]) as recover):
+            page = document.new_page()
+            self.assertIsNone(_collect_statement_region(page, 1, lines, active, report, 0, 100))
+        recover.assert_not_called()
+        self.assertIsNone(report.income_statement)
+
+    def test_income_heading_rejects_variance_analysis_columns(self):
+        rows = [
+            "销售费用 33,110,834.66 269,490,632.88",
+            "研发费用 178,852,750.23 261,641,199.63",
+            "财务费用 77,688,361.08 122,408,375.27",
+            "其他收益 3,847,263.74 2,553,900.00",
+            "公允价值变动损益 -7,744,843.61 -1,000.00",
+            "信用减值损失 1,180,985.48 22,531.75",
+        ]
+        caption = ["单位：元 币种：人民币", "年初至报告期期 上年年初至报告期"]
+        variance_header = [*caption, "报表项目 增减幅度% 原因", "末金额 期末金额"]
+        self.assertIsNone(statement_title("（2）利润表", [*variance_header, *rows]))
+        self.assertEqual(statement_title("利润表", [*caption, "项目 本期金额 上期金额", *rows]), "利润表")
+
     def test_combined_income_keeps_comprehensive_income_after_diluted_eps(self):
         lines = [
             "2016 年度 2015 年度 2016 年度 2015 年度",
