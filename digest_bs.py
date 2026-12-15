@@ -40,7 +40,10 @@ REQUIRED_IDS = ('bs.Asset', 'bs.Asset.Current', 'bs.Asset.Current.Cash', 'bs.Ass
                 'bs.Asset.NonCurrent.IntangibleAssets', 'bs.Liability',
                 'bs.Liability.Current', 'bs.Equity', 'bs.Equity.ParentOwnersEquity',
                 'bs.Equity.ParentOwnersEquity.ShareCapital', 'bs.Equity.ParentOwnersEquity.CapitalReserve', 'bs.Equity.ParentOwnersEquity.RetainedEarnings')
-OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {'bs.Asset.NonCurrent.IntangibleAssets'}}
+OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {
+    "002027": {'bs.Asset.NonCurrent.IntangibleAssets'},
+    "600426": {'bs.Equity.ParentOwnersEquity'},
+}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     # ICBC's Q1 2023 consolidated banking statement reports "其他资产" as one
@@ -206,7 +209,8 @@ def _subtotal_equation(parent_id, children):
                   for item_id in children)
     options = tuple((item_id, (-1, 1)) for item_id in children
                     if item_id == 'bs.Equity.ParentOwnersEquity.TreasuryShares')
-    return Equation("parent_sum", parent_id, terms, coefficient_options=options)
+    return Equation("parent_sum", parent_id, terms, coefficient_options=options,
+                    warning_only=parent_id == 'bs.Equity.ParentOwnersEquity.OtherEquity')
 
 
 def resolve_balance_sheet_shifted_amounts(

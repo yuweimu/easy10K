@@ -90,6 +90,12 @@ STATEMENT_END_PATTERNS = {
 # Even a generic 每股收益 heading can be followed by a sign-off block.
 SIGNOFF_END_PATTERNS = {**STATEMENT_END_PATTERNS, "income_statement": re.compile(r"每股收益")}
 SIGNOFF_MARKERS = ("法定代表人", "公司负责人", "会计工作负责人", "会计机构负责人")
+# The Hengli 2021 annual report's opening balance-sheet page lacks ToUnicode
+# maps. The other subsets of these same fonts in this PDF use the same glyph
+# IDs and provide the missing maps. Xrefs are valid only for this exact file.
+SOURCE_FONT_UNICODE_REPAIRS = {
+    "5fecc59511bb9c9996f3ef6055b501d1": {2648: 4806, 2649: 4815, 2650: 4811},
+}
 BALANCE_SHEET_TITLE_ANCHORS = {
     "货币资金", "结算备付金", "拆出资金", "交易性金融资产",
     "衍生金融资产", "应收票据", "应收账款", "存放同业款项",
@@ -218,13 +224,18 @@ def _combine_split_item_names(
 
 
 def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[list[str]]:
-    """Merge nonnumeric label fragments when they form a chart item."""
+    """Merge nonnumeric label fragments without replacing the source wording."""
     item_names = _statement_item_names(statement)
     compact_label = lambda value: re.sub(r"\s+", "", normalize_statement_label(value))
+    # Keep brackets and wording intact for the primary match. Normalization
+    # intentionally removes parenthetical qualifiers, which can hide that a
+    # page-break fragment completes a source caption such as
+    # ``所有者权益（或股东权益）合计``.
+    compact_raw_label = lambda value: re.sub(
+        r"\s+", "", value.replace("（", "(").replace("）", ")")
+    )
     names = {compact_label(name) for name in item_names}
-    canonical_names = {}
-    for name in item_names:
-        canonical_names.setdefault(compact_label(name), name)
+    raw_names = {compact_raw_label(name) for name in item_names}
     numeric_value = re.compile(
         r"(?<![\w.])[-+−]?\(?\d[\d,]*(?:\.\d+)?\)?(?![\w.])"
     )
@@ -236,6 +247,10 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[li
                 or statement == "balance_sheet"
                 and re.fullmatch(r"负债.{0,6}权益.{0,8}总计", normalized) is not None)
 
+    def can_be_raw_item_name(label: str) -> bool:
+        raw = compact_raw_label(label)
+        return raw in raw_names or any(name.startswith(raw) for name in raw_names)
+
     def is_nonnumeric_row(row: list[str]) -> bool:
         if not row or not row[0]:
             return False
@@ -246,10 +261,6 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[li
     while index < len(rows):
         current = list(rows[index])
         if current and current[0]:
-            label = current[0]
-            normalized = compact_label(label)
-            if normalized in canonical_names:
-                label = current[0] = canonical_names[normalized]
             end = index + 1
             # Wrapped labels can split into fragments longer than a few
             # characters (e.g. ``4.现金流量套期`` + ``损益的有效部分``).
@@ -258,13 +269,16 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[li
             # match is sufficient; partial joins still require both prefixes.
             while end < len(rows) and is_nonnumeric_row(rows[end]):
                 continuation = rows[end]
+                label = current[0]
                 merged_label = label + continuation[0]
+                raw_merged = compact_raw_label(merged_label)
                 normalized = compact_label(merged_label)
-                if normalized not in names and not (
-                        can_be_item_name(label) and can_be_item_name(merged_label)):
+                raw_match = raw_merged in raw_names
+                if not raw_match and normalized not in names and not (
+                        can_be_raw_item_name(label) and can_be_raw_item_name(merged_label)
+                        or can_be_item_name(label) and can_be_item_name(merged_label)):
                     break
-                label = canonical_names.get(normalized, merged_label)
-                current[0] = label
+                current[0] = merged_label
                 index = end
                 end += 1
         combined.append(current)
@@ -426,6 +440,17 @@ def detect_statement_title(text: str, following_lines: list[str] | tuple[str, ..
     if not any(marker in title for marker in ("资产负债表", "利润表", "现金流量表")):
         return None
     caption_lines = following_lines[:5]
+    caption = re.sub(r"\s+", "", "".join(caption_lines))
+    # Management discussion tables can reuse the statement heading, unit,
+    # and ordered account names, but include variance and explanation columns.
+    if ("项目" in caption and "原因" in caption
+            and re.search(r"(?:增减幅度|变动幅度)", caption)):
+        return None
+    # First-adoption notes can repeat the consolidated balance-sheet title
+    # above the prior year end, opening balance and adjustment columns.
+    if (STATEMENTS.get(title) == "balance_sheet"
+            and re.search(r"20\d{2}年12月31日20\d{2}年0?1月0?1日(?:调整数|调整金额)", caption)):
+        return None
     has_balance_sheet_columns = title == "合并资产负债表" and (
         any(re.fullmatch(r"(?:项目|资产)\s+(?:附注\S*\s+)?期末余额\s+年初余额", line.strip())
             for line in caption_lines)
@@ -507,6 +532,16 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
     """
     if not rows:
         return []
+    if statement == "balance_sheet":
+        separated_rows = []
+        for row in rows:
+            label, _, detail = (row[0] or "").partition("\n") if row else ("", "", "")
+            if (label.strip().rstrip(":：") in {"流动资产", "非流动资产", "流动负债", "非流动负债"}
+                    and detail.strip()):
+                separated_rows.append([label])
+                row = [detail, *row[1:]]
+            separated_rows.append(row)
+        rows = separated_rows
     width = max(map(len, rows))
     def clean_cell_text(cell: str | None) -> str:
         text = re.sub(r"\s+", " ", cell or "").strip()
@@ -524,15 +559,24 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
         + [""] * (width - len(row))
         for row in rows
     ]
+    populated_columns = [i for i in range(width) if any(row[i] for row in cleaned)]
     if table_width is None:
         caption = next((row for row in cleaned
                         if row and row[0] in ("项目", "科目")), None)
         if caption is not None:
             table_width = len(caption)
+            # Some ruled balance sheets have spurious grid columns. Compact
+            # only a fully identified label/notes/two-dates caption, so actual
+            # blank notes in continuation tables still retain their positions.
+            if (statement == "balance_sheet" and len(populated_columns) == 4
+                    and populated_columns[0] == 0
+                    and caption[populated_columns[1]] == "附注"
+                    and all(match_reporting_dates(caption[i]) for i in populated_columns[2:])):
+                table_width = len(populated_columns)
     if table_width is not None and width == table_width:
         columns = list(range(width))
     else:
-        columns = [i for i in range(width) if any(row[i] for row in cleaned)]
+        columns = populated_columns
     result = [[row[i] for i in columns] for row in cleaned if any(row)]
     if statement:
         result = _combine_continuation_rows(result, statement)
@@ -812,26 +856,128 @@ def _has_blank_item_cells(cells, item_names):
     )
 
 
-def _find_statement_tables(page, table_clip, statement: str, top: float, bottom: float):
+def _has_prose_in_trailing_columns(rows: list[list[str | None]]) -> bool:
+    """Identify commentary tables by a majority of long, digit-free cells."""
+    populated_columns: dict[int, list[str]] = {}
+    for row in rows:
+        if not row or re.sub(r"\s+", "", row[0] or "") in {"项目", "科目", "报表项目"}:
+            continue
+        for index, cell in enumerate(row[1:], start=1):
+            text = re.sub(r"\s+", "", cell or "")
+            if text:
+                populated_columns.setdefault(index, []).append(text)
+    for index in sorted(populated_columns, reverse=True)[:2]:
+        cells = populated_columns[index]
+        prose_count = sum(len(text) >= 12 and not any(char.isdigit() for char in text)
+                          and any(char.isalpha() for char in text) for text in cells)
+        if prose_count * 2 > len(cells):
+            return True
+    return False
+
+
+def _recover_leading_grid_rows(strict_data, relaxed_data, item_names):
+    """Prepend continuation rows when a relaxed grid extends the same strict grid."""
+    recovered = []
+    for table, rows in strict_data:
+        for relaxed_table, relaxed_rows in relaxed_data:
+            if (not rows or relaxed_table.bbox[1] >= table.bbox[1]
+                    or any(abs(relaxed_table.bbox[i] - table.bbox[i]) > 3 for i in (0, 2))):
+                continue
+            first_box = table.rows[0].bbox
+            first_label = re.sub(r"\s+", "", rows[0][0] or "")
+            anchor = next((index for index, (row, cells) in enumerate(zip(relaxed_table.rows, relaxed_rows))
+                           if cells and re.sub(r"\s+", "", cells[0] or "") == first_label
+                           and row.bbox[1] < first_box[3] and first_box[1] < row.bbox[3]), None)
+            if not anchor:
+                continue
+            leading_rows = relaxed_rows[:anchor]
+            if (not all(len(cells) == len(rows[0]) for cells in leading_rows)
+                    or not any(re.sub(r"\s+", "", cells[0] or "") in item_names
+                               and any(re.search(r"\d", cell or "") for cell in cells[1:])
+                               for cells in leading_rows)
+                    or any(other is not table and relaxed_table.bbox[1] < other.bbox[3]
+                           and other.bbox[1] < first_box[1] for other, _ in strict_data)):
+                continue
+            table = SimpleNamespace(rows=[*relaxed_table.rows[:anchor], *table.rows],
+                                    bbox=(*relaxed_table.bbox[:2], *table.bbox[2:]))
+            rows = [*leading_rows, *rows]
+            break
+        recovered.append((table, rows))
+    return recovered
+
+
+def _recover_truncated_grid_columns(strict_data, relaxed_data, expected_width):
+    """Replace narrow continuation fragments with a matching full-width grid."""
+    for relaxed, rows in relaxed_data:
+        if not rows or not all(len(cells) == expected_width for cells in rows):
+            continue
+        x0, y0, x1, y1 = relaxed.bbox
+        overlaps = [(table, cells) for table, cells in strict_data
+                    if x0 < table.bbox[2] and table.bbox[0] < x1
+                    and y0 < table.bbox[3] and table.bbox[1] < y1]
+        if not overlaps or not all(
+            cells and max(map(len, cells)) < expected_width
+            and x0 + 3 < table.bbox[0] and table.bbox[2] <= x1 + 3
+            and y0 - 3 <= table.bbox[1] and table.bbox[3] <= y1 + 3
+            for table, cells in overlaps
+        ):
+            continue
+        # Confirm both grids contain the same amounts at the same heights.
+        matching_rows = sum(
+            any(row.bbox[1] < other.bbox[3] and other.bbox[1] < row.bbox[3]
+                and any(cell and re.fullmatch(r"[+-]?\d[\d,]*(?:\.\d+)?", cell) and cell in full[1:]
+                        for cell in fragment)
+                for other, full in zip(relaxed.rows, rows))
+            for table, cells in overlaps for row, fragment in zip(table.rows, cells)
+        )
+        if matching_rows >= 2:
+            replaced = {id(table) for table, _ in overlaps}
+            strict_data = sorted(
+                [(table, cells) for table, cells in strict_data if id(table) not in replaced] + [(relaxed, rows)],
+                key=lambda entry: entry[0].bbox[1],
+            )
+    return strict_data
+
+
+def _find_statement_tables(page, table_clip, statement: str, top: float, bottom: float,
+                           *, rejected_boxes: list[tuple[float, float, float, float]] | None = None,
+                           recover_leading_rows: bool = False, continuation_width: int | None = None):
     """Try ruled tables first, then aligned text for sparse or unruled grids."""
+    def without_prose(table_data):
+        accepted = []
+        for table, rows in table_data:
+            if _has_prose_in_trailing_columns(rows):
+                if rejected_boxes is not None:
+                    rejected_boxes.append(table.bbox)
+            else:
+                accepted.append((table, rows))
+        return accepted
+
     # PyMuPDF can print table warnings. Keep extraction stdout for CLI output.
     with redirect_stdout(sys.stderr):
-        table_data = _find_table_data(page, table_clip, "lines_strict")
+        table_data = without_prose(_find_table_data(page, table_clip, "lines_strict"))
         item_names = _compact_statement_item_names(statement)
-        if not table_data or any(
+        has_narrow_grid = continuation_width is not None and any(
+            rows and max(map(len, rows)) < continuation_width for _, rows in table_data
+        )
+        if recover_leading_rows or has_narrow_grid or not table_data or any(
             _has_blank_item_cells(cells, item_names)
             for _, rows in table_data for cells in rows
         ):
-            relaxed_data = _find_table_data(page, table_clip, "lines")
-            table_data = (
-                _recover_blank_table_rows(statement, table_data, relaxed_data)
-                if table_data else relaxed_data
-            )
+            relaxed_data = without_prose(_find_table_data(page, table_clip, "lines"))
+            if table_data:
+                if has_narrow_grid and continuation_width is not None:
+                    table_data = _recover_truncated_grid_columns(table_data, relaxed_data, continuation_width)
+                table_data = _recover_blank_table_rows(statement, table_data, relaxed_data)
+                if recover_leading_rows:
+                    table_data = _recover_leading_grid_rows(table_data, relaxed_data, item_names)
+            else:
+                table_data = relaxed_data
 
         if sum(len(rows) for _, rows in table_data) > 4:
             return table_data
 
-        text_data = _find_table_data(page, table_clip, "text")
+        text_data = without_prose(_find_table_data(page, table_clip, "text"))
         if statement == "balance_sheet":
             return _recover_balance_sheet_text_tables(
                 text_data, table_data, item_names, top, bottom
@@ -909,12 +1055,28 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     # make PyMuPDF return blank cells for rows near the top of that grid.
     table_clip = pymupdf.Rect(0, max(0, top - 2), page.rect.width, page.rect.height)
     statement = STATEMENTS[active.title]
-    table_data = _find_statement_tables(page, table_clip, statement, top, bottom)
+    rejected_boxes = []
+    continuation_width = len(active.rows[0]) if active.rows and top == 0 else None
+    table_data = _find_statement_tables(page, table_clip, statement, top, bottom,
+                                        rejected_boxes=rejected_boxes,
+                                        recover_leading_rows=(statement == "balance_sheet"
+                                                              and continuation_width is not None),
+                                        continuation_width=continuation_width)
+
+    def outside_rejected_table(bbox):
+        x = (bbox[0] + bbox[2]) / 2
+        y = (bbox[1] + bbox[3]) / 2
+        return not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in rejected_boxes)
+
+    if rejected_boxes:
+        # An alternate detection strategy must not recover the rejected
+        # table's numeric columns without its accompanying prose.
+        lines = [(bbox, line) for bbox, line in lines if outside_rejected_table(bbox)]
     marker = STATEMENT_END_PATTERNS[statement]
     region_table_data = []
     for table, extracted in table_data:
         pairs = [(row, cells) for row, cells in zip(table.rows, extracted)
-                 if top <= row.bbox[1] < bottom]
+                 if top <= row.bbox[1] < bottom and outside_rejected_table(row.bbox)]
         if pairs:
             region_table_data.append((
                 SimpleNamespace(rows=[row for row, _ in pairs], bbox=table.bbox),
@@ -955,6 +1117,13 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     if active.title == "合并资产负债表" and not bank_rows:
         bank_rows = _recover_split_balance_rows(visual_lines, include_header=not active.rows)
     recovered_rows = bank_rows or recovered_rows
+    if (not region_table_data and not recovered_rows
+            and any(top < box[3] and box[1] < bottom for box in rejected_boxes)):
+        if not active.rows:
+            # Allow a later heading of the same type to start the real table.
+            setattr(result, statement, None)
+            return None
+        return active
     if ending is not None:
         clip.y1 = ending
     text = page.get_text(clip=clip, sort=True).strip()
@@ -1415,6 +1584,8 @@ def _extract_report_impl(pdf_path: str | Path) -> ReportExtraction:
     result = ReportExtraction(pdf_file=str(path), pdf_hash=_read_pdf_hash(path))
     active: Statement | None = None
     with pymupdf.open(path) as document:
+        for font_xref, cmap_xref in SOURCE_FONT_UNICODE_REPAIRS.get(result.pdf_hash, {}).items():
+            document.xref_set_key(font_xref, "ToUnicode", f"{cmap_xref} 0 R")
         next_page_lines = None
         for page_number, page in enumerate(document, 1):
             lines = next_page_lines if next_page_lines is not None else page_text_lines(page)
@@ -1560,6 +1731,8 @@ def _parse_args() -> argparse.Namespace:
                         help="Extract one registered PDF by its hash, regardless of current stage, "
                              "and even when manually edited Markdown exists")
     parser.add_argument("--stock_code", help="Extract only reports for this stock code")
+    parser.add_argument("--ignore-stock-code", action="store_true",
+                        help="Continue extraction when the PDF stock code differs from the registered code")
     parser.add_argument("--retry", action="store_true",
                         help="Retry reports currently at the ExtractErr stage")
     parser.add_argument("--verbose", "-v", action="store_true",
@@ -1633,7 +1806,7 @@ def _skip_exported_extraction(storage: LineItemStorage, report: dict) -> bool:
 
 
 def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool = False,
-                        force_pdf: bool = False) -> None:
+                        force_pdf: bool = False, ignore_stock_code: bool = False) -> None:
     if not force_pdf and _skip_exported_extraction(storage, report):
         return
     pdf_hash = report["pdf_hash"]
@@ -1646,6 +1819,13 @@ def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool
     if result.pdf_hash != pdf_hash:
         raise ValueError(f"PDF hash mismatch: expected {pdf_hash}, got {result.pdf_hash}")
     mismatches = compare_metadata(report, result)
+    if ignore_stock_code:
+        ignored_mismatches = [mismatch for mismatch in mismatches
+                              if mismatch.startswith("stock_code:")]
+        mismatches = [mismatch for mismatch in mismatches
+                      if not mismatch.startswith("stock_code:")]
+        for mismatch in ignored_mismatches:
+            print(f"Warning: ignoring PDF metadata mismatch {pdf_hash}: {mismatch}", flush=True)
     for warning in result.warnings:
         print(f"Warning: {path}: {warning}", flush=True)
     if mismatches:
@@ -1663,7 +1843,8 @@ def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool
     storage.store_extracted_report(
         pdf_hash, payload, markdown["balance_sheet"], markdown["income_statement"],
         markdown["cash_flow_statement"], local_path=result.pdf_file,
-        stock_code=result.stock_code, reporting_date=result.reporting_date,
+        stock_code=(report.get("stock_code") if ignore_stock_code else result.stock_code),
+        reporting_date=result.reporting_date,
     )
     duplicate_groups = (
         storage.find_duplicate_date_reports(result.stock_code)
@@ -1750,7 +1931,8 @@ def main() -> int:
                 print(f"Extract {pdf_hash} {report['stock_code']} {report['reporting_date']}: Markdown source: {markdown_source(report)}", flush=True)
                 _extract_one_report(
                     storage, report, verbose=args.verbose,
-                    force_pdf=args.pdf_hash is not None)
+                    force_pdf=args.pdf_hash is not None,
+                    ignore_stock_code=args.ignore_stock_code)
                 succeeded += 1
             except Exception as error:
                 failures += 1

@@ -8,8 +8,14 @@ DRY_RUN=""
 EQUATION=""
 EQUATION="--equation"
 
-python digest_bs.py $DRY_RUN $EQUATION --hash "$hash"
-python digest_is.py $DRY_RUN $EQUATION --hash "$hash"
-python digest_cf.py $DRY_RUN $EQUATION --hash "$hash"
+if [[ "$hash" =~ ^[0-9]{6}$ ]]; then
+    python digest_bs.py $DRY_RUN $EQUATION --stock_code "$hash"
+    # python digest_is.py $DRY_RUN $EQUATION --stock_code "$hash"
+    # python digest_cf.py $DRY_RUN $EQUATION --stock_code "$hash"
+else
+    python digest_bs.py $DRY_RUN $EQUATION --hash "$hash"
+    python digest_is.py $DRY_RUN $EQUATION --hash "$hash"
+    python digest_cf.py $DRY_RUN $EQUATION --hash "$hash"
+fi
 
 

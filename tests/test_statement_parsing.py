@@ -43,6 +43,15 @@ class NormalizeStatementLabelTests(unittest.TestCase):
                     "label": normalize_statement_label(original, balance_sheet=statement == "balance_sheet"),
                 }])
 
+    def test_myw(self):
+        cases = (
+            ("汇兑收益（损失以“－”号填列）", "汇兑损益"),
+            ("汇兑（损失）／收益", "汇兑损益"),
+        )
+        for source, expected in cases:
+            with self.subTest(source=source):
+                self.assertEqual(normalize_statement_label(source), expected)
+
     def test_basic(self):
         cases = (
             ("筹资活动产生的现金流量净额", "筹资活动产生现金流量"),
@@ -57,6 +66,7 @@ class NormalizeStatementLabelTests(unittest.TestCase):
             ("汇兑(损失)╱ 收益 ", "汇兑/收益"),
             ("支付其他与投资活动有关的现金", "支付其他与投资活动有关现金"),
             ("购买子公司部分少数股权支付的现金净额", "取得子公司部分少数股权支付现金"),
+            ("卖出回购金融资产款*", "卖出回购金融资产款"),
         )
         for source, expected in cases:
             with self.subTest(source=source):
