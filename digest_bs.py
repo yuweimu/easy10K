@@ -209,7 +209,8 @@ def _subtotal_equation(parent_id, children):
                   for item_id in children)
     options = tuple((item_id, (-1, 1)) for item_id in children
                     if item_id == 'bs.Equity.ParentOwnersEquity.TreasuryShares')
-    return Equation("parent_sum", parent_id, terms, coefficient_options=options)
+    return Equation("parent_sum", parent_id, terms, coefficient_options=options,
+                    warning_only=parent_id == 'bs.Equity.ParentOwnersEquity.OtherEquity')
 
 
 def resolve_balance_sheet_shifted_amounts(

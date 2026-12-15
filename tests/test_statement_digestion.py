@@ -372,6 +372,14 @@ class StatementDigestionTests(unittest.TestCase):
         state = parse_statement(markdown, self.chart, "income_statement")
         self.assertTrue(any("expected 3 table columns, got 2" in issue
                             for issue in state.issues))
+        with redirect_stdout(io.StringIO()) as output:
+            _print_failed_statement_markdown(
+                "income_statement", {"income_statement": markdown},
+                {"passed": False, "issues": state.issues}, self.chart,
+            )
+        highlighted = [line.removeprefix("\033[91m").removesuffix("\033[0m").strip()
+                       for line in output.getvalue().splitlines() if line.startswith("\033[91m")]
+        self.assertEqual(highlighted, ["| 营业收入 | 100 |"])
 
     def test_comprehensive_income_ownership_mismatches_warn_for_any_report(self):
         values = {

@@ -158,8 +158,8 @@ def _process_report(storage: LineItemStorage, report: dict, stock_code: str, *,
         path = report.get("local_path")
         if stage in TERMINAL_STAGES:
             if stage == "FileErr":
-                filename = Path(path).name if path else "<unknown file>"
-                print(f"{pdf_hash}: {stage} ({filename})")
+                file_path = str(Path(path).expanduser().resolve()) if path else "<unknown file>"
+                print(f"{pdf_hash}: {stage} ({file_path})")
             else:
                 print(f"{pdf_hash}: {stage}")
             return

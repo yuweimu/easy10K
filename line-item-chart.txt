@@ -112,6 +112,8 @@ bs.Asset.NonCurrent.InvestmentProperty|投资性房地产
 bs.Asset.NonCurrent.FixedAssets|固定资产
 bs.Asset.NonCurrent.ConstructionInProgress|在建工程
 bs.Asset.NonCurrent.ConstructionMaterials|工程物资
+bs.Asset.NonCurrent.ConstructionAndMaterialsAdvances|工程及工程物资预付款
+
 bs.Asset.NonCurrent.FixedAssetsDisposal|固定资产清理
 bs.Asset.NonCurrent.ProductiveBiologicalAssets|生产性生物资产
 bs.Asset.NonCurrent.OilAndGasAssets|油气资产
@@ -119,6 +121,8 @@ bs.Asset.NonCurrent.RightOfUseAssets|使用权资产
 bs.Asset.NonCurrent.RightOfUseAssets|租赁使用权资产
 bs.Asset.NonCurrent.IntangibleAssets|无形资产
 bs.Asset.NonCurrent.DevelopmentExpenditure|开发支出
+bs.Asset.NonCurrent.ExplorationCosts|勘探成本
+bs.Asset.NonCurrent.ExplorationCosts|勘探支出
 bs.Asset.NonCurrent.Goodwill|商誉
 bs.Asset.NonCurrent.Goodwill|商誉(注1)
 bs.Asset.NonCurrent.LongTermPrepayments|长期待摊费用
@@ -227,6 +231,7 @@ bs.Equity.ParentOwnersEquity|归属于上市公司股东权益合计
 bs.Equity.ParentOwnersEquity|归属于银行股东权益合计
 bs.Equity.ParentOwnersEquity|归属于母公司股东的权益
 bs.Equity.ParentOwnersEquity|归属于母公司所有者权益合计
+bs.Equity.ParentOwnersEquity|归属于公司股东权益合计
 bs.Equity.ParentOwnersEquity|归属于母公司所有者权益(或股东权益)合计
 
 bs.Equity.ParentOwnersEquity.ShareCapital|股本

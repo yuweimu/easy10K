@@ -109,7 +109,7 @@ def _print_result(statement_family: str, row: dict, result: dict, storage=None) 
 
 
 def _print_failed_statement_markdown(statement: str, row: dict, result: dict, chart=None) -> None:
-    """Show failed source Markdown with unmapped and failed-check rows highlighted."""
+    """Show failed source Markdown with rows implicated in validation highlighted."""
     if result.get("passed", True):
         return
     markdown = row.get(statement)
@@ -118,11 +118,17 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict, ch
 
     from statement_parsing import clean_cell_text, parse_cell_amount, split_cells
 
-    unmapped_lines = {entry["line"] for entry in result.get("unmapped_rows", [])}
+    issue_lines = {entry["line"] for entry in result.get("unmapped_rows", [])}
     failed_item_ids = set()
+    for issue in result.get("issues", []):
+        if match := re.match(r"Line ([0-9]+):", issue):
+            issue_lines.add(int(match[1]))
+        elif match := re.match(r"(?:Item|Conflicting amounts for item) ([\w.]+)(?=[:(])", issue):
+            failed_item_ids.add(match[1])
     for check in result.get("checks", []):
         if check.get("passed") is not False or check.get("warning"):
             continue
+        failed_item_ids.update(check.get("failed_item_ids", ()))
         if "terms" in check:
             failed_item_ids.add(check["item_id"])
             failed_item_ids.update(term["item_id"] for term in check["terms"])
@@ -160,9 +166,7 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict, ch
         if item_id is not None:
             level = max(0, str(item_id).count(".") - 1)
             line = "        " * level + line
-        if line_number in unmapped_lines:
-            line = f"\033[38;2;160;80;220m{line}\033[0m"
-        elif item_id in failed_item_ids:
+        if line_number in issue_lines or item_id in failed_item_ids:
             line = f"\033[91m{line}\033[0m"
         print(line, flush=True)
 

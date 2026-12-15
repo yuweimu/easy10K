@@ -867,8 +867,73 @@ def _has_prose_in_trailing_columns(rows: list[list[str | None]]) -> bool:
     return False
 
 
+def _recover_leading_grid_rows(strict_data, relaxed_data, item_names):
+    """Prepend continuation rows when a relaxed grid extends the same strict grid."""
+    recovered = []
+    for table, rows in strict_data:
+        for relaxed_table, relaxed_rows in relaxed_data:
+            if (not rows or relaxed_table.bbox[1] >= table.bbox[1]
+                    or any(abs(relaxed_table.bbox[i] - table.bbox[i]) > 3 for i in (0, 2))):
+                continue
+            first_box = table.rows[0].bbox
+            first_label = re.sub(r"\s+", "", rows[0][0] or "")
+            anchor = next((index for index, (row, cells) in enumerate(zip(relaxed_table.rows, relaxed_rows))
+                           if cells and re.sub(r"\s+", "", cells[0] or "") == first_label
+                           and row.bbox[1] < first_box[3] and first_box[1] < row.bbox[3]), None)
+            if not anchor:
+                continue
+            leading_rows = relaxed_rows[:anchor]
+            if (not all(len(cells) == len(rows[0]) for cells in leading_rows)
+                    or not any(re.sub(r"\s+", "", cells[0] or "") in item_names
+                               and any(re.search(r"\d", cell or "") for cell in cells[1:])
+                               for cells in leading_rows)
+                    or any(other is not table and relaxed_table.bbox[1] < other.bbox[3]
+                           and other.bbox[1] < first_box[1] for other, _ in strict_data)):
+                continue
+            table = SimpleNamespace(rows=[*relaxed_table.rows[:anchor], *table.rows],
+                                    bbox=(*relaxed_table.bbox[:2], *table.bbox[2:]))
+            rows = [*leading_rows, *rows]
+            break
+        recovered.append((table, rows))
+    return recovered
+
+
+def _recover_truncated_grid_columns(strict_data, relaxed_data, expected_width):
+    """Replace narrow continuation fragments with a matching full-width grid."""
+    for relaxed, rows in relaxed_data:
+        if not rows or not all(len(cells) == expected_width for cells in rows):
+            continue
+        x0, y0, x1, y1 = relaxed.bbox
+        overlaps = [(table, cells) for table, cells in strict_data
+                    if x0 < table.bbox[2] and table.bbox[0] < x1
+                    and y0 < table.bbox[3] and table.bbox[1] < y1]
+        if not overlaps or not all(
+            cells and max(map(len, cells)) < expected_width
+            and x0 + 3 < table.bbox[0] and table.bbox[2] <= x1 + 3
+            and y0 - 3 <= table.bbox[1] and table.bbox[3] <= y1 + 3
+            for table, cells in overlaps
+        ):
+            continue
+        # Confirm both grids contain the same amounts at the same heights.
+        matching_rows = sum(
+            any(row.bbox[1] < other.bbox[3] and other.bbox[1] < row.bbox[3]
+                and any(cell and re.fullmatch(r"[+-]?\d[\d,]*(?:\.\d+)?", cell) and cell in full[1:]
+                        for cell in fragment)
+                for other, full in zip(relaxed.rows, rows))
+            for table, cells in overlaps for row, fragment in zip(table.rows, cells)
+        )
+        if matching_rows >= 2:
+            replaced = {id(table) for table, _ in overlaps}
+            strict_data = sorted(
+                [(table, cells) for table, cells in strict_data if id(table) not in replaced] + [(relaxed, rows)],
+                key=lambda entry: entry[0].bbox[1],
+            )
+    return strict_data
+
+
 def _find_statement_tables(page, table_clip, statement: str, top: float, bottom: float,
-                           *, rejected_boxes: list[tuple[float, float, float, float]] | None = None):
+                           *, rejected_boxes: list[tuple[float, float, float, float]] | None = None,
+                           recover_leading_rows: bool = False, continuation_width: int | None = None):
     """Try ruled tables first, then aligned text for sparse or unruled grids."""
     def without_prose(table_data):
         accepted = []
@@ -884,15 +949,22 @@ def _find_statement_tables(page, table_clip, statement: str, top: float, bottom:
     with redirect_stdout(sys.stderr):
         table_data = without_prose(_find_table_data(page, table_clip, "lines_strict"))
         item_names = _compact_statement_item_names(statement)
-        if not table_data or any(
+        has_narrow_grid = continuation_width is not None and any(
+            rows and max(map(len, rows)) < continuation_width for _, rows in table_data
+        )
+        if recover_leading_rows or has_narrow_grid or not table_data or any(
             _has_blank_item_cells(cells, item_names)
             for _, rows in table_data for cells in rows
         ):
             relaxed_data = without_prose(_find_table_data(page, table_clip, "lines"))
-            table_data = (
-                _recover_blank_table_rows(statement, table_data, relaxed_data)
-                if table_data else relaxed_data
-            )
+            if table_data:
+                if has_narrow_grid and continuation_width is not None:
+                    table_data = _recover_truncated_grid_columns(table_data, relaxed_data, continuation_width)
+                table_data = _recover_blank_table_rows(statement, table_data, relaxed_data)
+                if recover_leading_rows:
+                    table_data = _recover_leading_grid_rows(table_data, relaxed_data, item_names)
+            else:
+                table_data = relaxed_data
 
         if sum(len(rows) for _, rows in table_data) > 4:
             return table_data
@@ -976,8 +1048,12 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     table_clip = pymupdf.Rect(0, max(0, top - 2), page.rect.width, page.rect.height)
     statement = STATEMENTS[active.title]
     rejected_boxes = []
+    continuation_width = len(active.rows[0]) if active.rows and top == 0 else None
     table_data = _find_statement_tables(page, table_clip, statement, top, bottom,
-                                        rejected_boxes=rejected_boxes)
+                                        rejected_boxes=rejected_boxes,
+                                        recover_leading_rows=(statement == "balance_sheet"
+                                                              and continuation_width is not None),
+                                        continuation_width=continuation_width)
 
     def outside_rejected_table(bbox):
         x = (bbox[0] + bbox[2]) / 2
@@ -1647,6 +1723,8 @@ def _parse_args() -> argparse.Namespace:
                         help="Extract one registered PDF by its hash, regardless of current stage, "
                              "and even when manually edited Markdown exists")
     parser.add_argument("--stock_code", help="Extract only reports for this stock code")
+    parser.add_argument("--ignore-stock-code", action="store_true",
+                        help="Continue extraction when the PDF stock code differs from the registered code")
     parser.add_argument("--retry", action="store_true",
                         help="Retry reports currently at the ExtractErr stage")
     parser.add_argument("--verbose", "-v", action="store_true",
@@ -1720,7 +1798,7 @@ def _skip_exported_extraction(storage: LineItemStorage, report: dict) -> bool:
 
 
 def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool = False,
-                        force_pdf: bool = False) -> None:
+                        force_pdf: bool = False, ignore_stock_code: bool = False) -> None:
     if not force_pdf and _skip_exported_extraction(storage, report):
         return
     pdf_hash = report["pdf_hash"]
@@ -1733,6 +1811,13 @@ def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool
     if result.pdf_hash != pdf_hash:
         raise ValueError(f"PDF hash mismatch: expected {pdf_hash}, got {result.pdf_hash}")
     mismatches = compare_metadata(report, result)
+    if ignore_stock_code:
+        ignored_mismatches = [mismatch for mismatch in mismatches
+                              if mismatch.startswith("stock_code:")]
+        mismatches = [mismatch for mismatch in mismatches
+                      if not mismatch.startswith("stock_code:")]
+        for mismatch in ignored_mismatches:
+            print(f"Warning: ignoring PDF metadata mismatch {pdf_hash}: {mismatch}", flush=True)
     for warning in result.warnings:
         print(f"Warning: {path}: {warning}", flush=True)
     if mismatches:
@@ -1750,7 +1835,8 @@ def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool
     storage.store_extracted_report(
         pdf_hash, payload, markdown["balance_sheet"], markdown["income_statement"],
         markdown["cash_flow_statement"], local_path=result.pdf_file,
-        stock_code=result.stock_code, reporting_date=result.reporting_date,
+        stock_code=(report.get("stock_code") if ignore_stock_code else result.stock_code),
+        reporting_date=result.reporting_date,
     )
     duplicate_groups = (
         storage.find_duplicate_date_reports(result.stock_code)
@@ -1837,7 +1923,8 @@ def main() -> int:
                 print(f"Extract {pdf_hash} {report['stock_code']} {report['reporting_date']}: Markdown source: {markdown_source(report)}", flush=True)
                 _extract_one_report(
                     storage, report, verbose=args.verbose,
-                    force_pdf=args.pdf_hash is not None)
+                    force_pdf=args.pdf_hash is not None,
+                    ignore_stock_code=args.ignore_stock_code)
                 succeeded += 1
             except Exception as error:
                 failures += 1

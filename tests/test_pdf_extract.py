@@ -18,6 +18,45 @@ from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_continuation_restores_missing_outer_columns_and_merges_strict_fragments(self):
+        rows = [
+            ["外币财务报表折算差额", "七、77", "-18,223,704.00", "8,405,590.28"],
+            ["归属于少数股东的其他综合收益的税后净额", "七、77", "-956,619.84", "527,258.92"],
+            ["综合收益总额", "", "8,131,199,333.24", "7,640,983,517.82"],
+            ["基本每股收益", "", "0.95", "0.90"],
+            ["稀释每股收益", "", "0.95", "0.90"],
+        ]
+        def grid(x0, x1, start, end):
+            return SimpleNamespace(
+                bbox=(x0, start * 20, x1, end * 20),
+                rows=[SimpleNamespace(bbox=(x0, i * 20, x1, (i + 1) * 20))
+                      for i in range(start, end)],
+            )
+
+        strict = [(grid(230, 415, start, end), [row[1:3] for row in rows[start:end]])
+                  for start, end in ((0, 3), (3, 5))]
+        relaxed = [(grid(84, 537, 0, 5), rows)]
+        with patch("extract._find_table_data", side_effect=[strict, relaxed]):
+            self.assertEqual(_find_statement_tables(None, None, "income_statement", 0, 800,
+                                                     continuation_width=4), relaxed)
+
+    def test_balance_sheet_continuation_recovers_leading_rows_from_relaxed_grid(self):
+        rows = [
+            ["非流动负债合计", "881,484,165.56", "781,585,033.60"],
+            ["负债合计", "36,067,664,365.30", "42,126,213,104.12"],
+            ["所有者权益（或股东权益）：", "", ""],
+            ["实收资本（或股本）", "100", "100"],
+            ["资本公积", "90", "90"],
+        ]
+        grid_rows = [SimpleNamespace(bbox=(10, y, 500, y + 20)) for y in range(80, 180, 20)]
+        strict = SimpleNamespace(bbox=(10, 140, 500, 180), rows=grid_rows[3:])
+        relaxed = SimpleNamespace(bbox=(10, 80, 500, 180), rows=grid_rows)
+        with patch("extract._find_table_data", side_effect=[[(strict, rows[3:])], [(relaxed, rows)]]):
+            [(table, recovered)] = _find_statement_tables(None, None, "balance_sheet", 0, 800,
+                                                          recover_leading_rows=True)
+        self.assertEqual(recovered, rows)
+        self.assertEqual(table.rows, grid_rows)
+
     def test_balance_sheet_heading_rejects_first_adoption_adjustment_caption(self):
         rows = ["流动资产：", "货币资金 100 90", "结算备付金", "拆出资金",
                 "交易性金融资产 50 40", "衍生金融资产", "应收票据 20 20"]
