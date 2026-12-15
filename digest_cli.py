@@ -153,7 +153,7 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict, ch
                     return item
         return None
 
-    print(f"Extracted {statement} Markdown:", flush=True)
+    print(f"++++++++++++++++++++++++++++++   Extracted {statement} Markdown:", flush=True)
     for line_number, line in enumerate(markdown.splitlines(), start=1):
         cells = split_cells(line) if line.strip().startswith("|") else []
         item = matching_item(cells) if cells else None

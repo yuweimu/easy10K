@@ -56,8 +56,10 @@ class AuditPDFExtractionTests(unittest.TestCase):
             storage.get_extracted_reports.return_value = [
                 {"pdf_hash": "bad", "local_path": None, "extraction_report": None},
                 {"pdf_hash": "good", "local_path": "missing/2025.pdf",
+                 "stock_code": "002304", "reporting_date": "2025-12-31",
                  "extraction_report": json.dumps(asdict(sample_report()))},
                 {"pdf_hash": "fallback", "local_path": None,
+                 "stock_code": "002304", "reporting_date": "2025-12-31",
                  "extraction_report": json.dumps(asdict(sample_report()))},
             ]
             results = audit_extracted_reports(Path(directory))
@@ -87,6 +89,50 @@ class AuditPDFExtractionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "write failed"):
                 audit_extracted_reports(Path(directory))
             self.assertEqual(len(json.loads((Path(directory) / "audit.json").read_text())), 1)
+
+    def test_database_audit_prints_only_flagged_statements_and_highlights_evidence(self):
+        report = sample_report()
+        report.balance_sheet.rows[1:4] = [
+            ["货币资金", "1.00", "2.00"], ["应收账款", "3.00"], ["存货", "4.00", ""],
+        ]
+        report.balance_sheet.text = (
+            "合并资产负债表\n"
+            "1.00 2.00 3.00\n存货 4.00 5.00\n  固定资产  六、 4  6.00 7.00\n"
+            "应收保费*\n流动负债  300  400\n\n公司负责人：\n"
+        )
+        report.balance_sheet.source_rows = [
+            {"page_number": 1, "cells": ["存货", "4.00", "5.00"]},
+            {"page_number": 1, "cells": ["固定资产", "6.00", "7.00"]},
+        ]
+        for color in (True, False):
+            with self.subTest(color=color), tempfile.TemporaryDirectory() as directory, \
+                    patch("audit_extraction.LineItemStorage") as storage_class, \
+                    redirect_stdout(io.StringIO()) as output, \
+                    patch("sys.stdout.isatty", return_value=color):
+                storage = storage_class.return_value.__enter__.return_value
+                storage.get_extracted_reports.return_value = [
+                    {"pdf_hash": "hash", "local_path": "sample.pdf", "stock_code": "002304",
+                     "reporting_date": "2025-12-31", "extraction_report": json.dumps(asdict(report))},
+                ]
+                self.assertEqual(main(["--hash", "hash", "--output-dir", directory]), 0)
+                console = output.getvalue()
+                self.assertIn("Extracted balance_sheet Markdown:", console)
+                self.assertNotIn("Extracted income_statement Markdown:", console)
+                self.assertNotIn("Extracted cash_flow_statement Markdown:", console)
+                self.assertIn("Saved PDF text (balance_sheet.text):\n合并资产负债表\n", console)
+                self.assertNotIn("Saved PDF text (income_statement.text)", console)
+                for line in ("| 应收账款 | 3.00 |  |", "| 存货 | 4.00 |  |",
+                             "  固定资产  六、 4  6.00 7.00", "应收保费*", "流动负债  300  400",
+                             "Page 1: | 固定资产 | 6.00 | 7.00 |"):
+                    expected = f"\033[96m{line}\033[0m" if color else line
+                    self.assertIn(expected + "\n", console)
+                self.assertIn("\n| 货币资金 | 1.00 | 2.00 |\n", console)
+                self.assertIn("\n存货 4.00 5.00\n", console)
+                self.assertIn("\n\n公司负责人：\n", console)
+                audit_json = (Path(directory) / "audit.json").read_text()
+                self.assertNotIn("\\u001b", audit_json)
+                if not color:
+                    self.assertNotIn("\033[", console)
 
     def test_cli_defaults_to_database_and_supports_fail_on_issues(self):
         with patch("audit_extraction.audit_extracted_reports",
@@ -136,7 +182,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
 
     def test_structure_and_repeated_decimal_counts(self):
         report = sample_report()
-        report.balance_sheet = Statement("合并资产负债表", pages=list(range(1, 10)),
+        report.balance_sheet = Statement("合并资产负债表", pages=list(range(1, 12)),
                                          rows=[["项目", "1.00"]], text="1.00 1.00 1.00 1.00")
         result = audit_report(report, Path("2025.pdf"))
         self.assertEqual(result["statements"]["balance_sheet"]["missing_decimal_sum"], 3)
