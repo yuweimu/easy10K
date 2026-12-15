@@ -7,7 +7,7 @@
 0|其中：已结算未完工
 0|金融投资
 
-bs.Asset|资产
+bs.Asset|资产总计
 bs.Asset.CashCentralBankBalances|现金及存放中央银行款项
 bs.Asset.DueFromBanks|存放同业款项
 bs.Asset.PreciousMetals|贵金属
@@ -17,7 +17,6 @@ bs.Asset.ReverseRepoAssets|买入返售金融资产
 bs.Asset.InterestReceivable|应收利息
 bs.Asset.LoansAndAdvances|发放贷款及垫款
 bs.Asset.LoansAndAdvances|发放贷款和垫款
-
 
 bs.Asset.TradingFinancialAssets|交易性金融资产
 bs.Asset.DebtInvestments|债权投资
@@ -39,7 +38,7 @@ bs.Asset.DeferredTaxAssets|递延所得税资产
 bs.Asset.IntangibleAssets|无形资产
 bs.Asset.Goodwill|商誉
 bs.Asset.OtherAssets|其他资产
-bs.Asset|资产总计
+
 
 bs.Liability|负债
 bs.Liability.CentralBankBorrowings|向中央银行借款
@@ -147,7 +146,6 @@ is.EPS.Diluted|稀释每股收益
 
 cf.operating|经营活动产生的现金流量净额
 cf.operating.Inflow|经营活动现金流入小计
-cf.operating.Inflow.CustomerAndInterbankDeposits|客户存款和同业存放款项净增加额
 cf.operating.Inflow.CustomerDeposits|客户存款净增加额
 cf.operating.Inflow.CentralBankBorrowings|向中央银行借款净增加额
 
@@ -174,12 +172,8 @@ cf.operating.Inflow.ReverseRepos|买入返售金融资产净减少额
 cf.operating.Inflow.RepossessedAssetDisposalProceeds|处置抵债资产收到的现金
 cf.operating.Inflow.DebtInvestmentsNetDecrease|债权投资净减少额
 cf.operating.Inflow.CustomerAndInterbankDeposits|吸收存款及同业存款净增加额
-cf.operating.Inflow.CustomerAndInterbankDeposits|吸收存款及同业存放净增加额
-cf.operating.Inflow.CustomerAndInterbankDeposits|吸收存款和同业款项净增加额
-cf.operating.Inflow.CustomerAndInterbankDeposits|客户存款和同业及其他金融机构款项净增加额
-cf.operating.Inflow.CustomerAndInterbankDeposits|客户存款和银行同业存放款项净增加额
-cf.operating.Inflow.CustomerAndInterbankDeposits|吸收存款和同业存放款项净增加额
-cf.operating.Inflow.CustomerAndInterbankDeposits|吸收存款和同业及其他金融机构存放款项净增加额
+
+cf.operating.Inflow.CustomerInterbankOtherDeposits|吸收存款和同业及其他金融机构存放款项净增加额
 cf.operating.Inflow.MarginFinancingDecrease|融出资金净减少额
 cf.operating.Inflow.MarginFinancingDecrease|融出资金减少额
 cf.operating.Inflow.ReverseRepos|买入返售款项净额
@@ -193,7 +187,7 @@ cf.operating.Inflow.OtherEquityInstruments|其他权益工具净减少额
 cf.operating.Inflow.FinanceLeaseReceivables|融资租赁业务长期应收款净减少额
 cf.operating.Inflow.BankingReceivablesDecrease|银行业务应收款项净减少额
 cf.operating.Inflow.BankingReceivablesDecrease|银行业务应收账款净减少额
-cf.operating.Inflow.FinancialInstitutionBorrowings|银行业务及证券业务拆借资金净增加额
+cf.operating.Inflow.BSBorrowings|银行业务及证券业务拆借资金净增加额
 cf.operating.Inflow.InsurancePremiumsReceived|收到原保险合同保费取得的现金
 cf.operating.Inflow.InsurancePremiumsReceived|收到签发保险合同保费取得的现金
 cf.operating.Inflow.AssumedReinsuranceReceipts|收到再保业务现金净额
@@ -207,7 +201,6 @@ cf.operating.Inflow.LeaseDepositsAndPrepayments|租赁保证金、预付租金�
 cf.operating.Inflow.Repos|银行业务及证券业务卖出回购资金净增加额
 cf.operating.Inflow.SecuritiesBrokerageReceipts|代理买卖证券收到的现金净额
 cf.operating.Inflow.TaxRefunds|收到的税费返还
-cf.operating.Inflow.AvailableForSaleDisposals|处置可供出售金融资产净减少额
 cf.operating.Inflow.AvailableForSaleDisposals|处置可供出售金融资产净增加额
 cf.operating.Inflow.LoansAndAdvances|客户贷款及垫款净减少额
 cf.operating.Inflow.LoansAndAdvances|发放贷款及垫款净减少额
@@ -217,10 +210,10 @@ cf.operating.Inflow.CentralBankInterbankDeposits|存放中央银行款项净减�
 cf.operating.Inflow.CentralBankInterbankDeposits|存放中央银行和同业款项减少额
 cf.operating.Inflow.CentralBankInterbankDeposits|存放中央银行和同业及其他金融机构款项净减少额
 cf.operating.Inflow.CentralBankInterbankDeposits|存放中央银行和银行同业款项净减少额
-cf.operating.Inflow.InterbankLending|银行业务及证券业务拆借资金净减少额
+cf.operating.Inflow.BSLending|银行业务及证券业务拆借资金净减少额
 cf.operating.Inflow.TradingFinancialAssets|为交易目的而持有的金融工具净减少额
 cf.operating.Inflow.TradingFinancialAssets|银行业务及证券业务为交易目的持有的金融资产净减少额
-cf.operating.Inflow.LoansAndAdvances|保单质押贷款净减少额
+cf.operating.Inflow.PolicyLoans|保单质押贷款净减少额
 cf.operating.Inflow.FVTPLAssetDisposals|处置以公允价值计量且其变动计入当期损益的金融资产净增加额
 cf.operating.Inflow.GovernmentGrants|收到的政府补助
 cf.operating.Inflow.PPPProjectReceipts|PPP项目收到的现金 
@@ -250,7 +243,7 @@ cf.operating.Outflow.OtherCashPaid|支付其他与经营活动有关的现金
 cf.operating.Outflow.PurchasesAndServices|购买商品、接受劳务支付的现金
 cf.operating.Outflow.PurchasesAndServices|购买商品、接受服务支付的现金
 cf.operating.Outflow.LoansAndAdvances|客户贷款净增加额
-cf.operating.Outflow.LoansAndAdvances|保单质押贷款净增加额
+cf.operating.Outflow.PolicyLoans|保单质押贷款净增加额
 cf.operating.Outflow.LoansAndAdvances|发放贷款和垫款净增加额
 cf.operating.Outflow.CededReinsurancePayments|支付分出再保险合同的现金净额
 cf.operating.Outflow.CededReinsurancePayments|再保业务产生的现金净额
@@ -266,11 +259,7 @@ cf.operating.Outflow.ReverseRepos|银行业务及证券业务买入返售资金�
 cf.operating.Outflow.InterestFeesCommissionsPaid|支付手续费及佣金的现金
 cf.operating.Outflow.PolicyholderDividends|支付保单红利的现金
 cf.operating.Outflow.CustomerAndInterbankDeposits|客户存款和同业存放款项净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|吸收存款和同业存放款项净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|客户存款和同业及其他金融机构存放款项净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|吸收存款和同业款项净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|吸收存款和同业存放净减少额
-cf.operating.Outflow.CustomerAndInterbankDeposits|吸收存款和同业存款净减少额
+cf.operating.Outflow.CustomerInterbankOtherDeposits|客户存款和同业及其他金融机构存放款项净减少额
 cf.operating.Outflow.ReverseRepos|返售业务净增加额
 cf.operating.Outflow.Repos|卖出回购金融资产净减少额
 cf.operating.Outflow.Repos|银行业务及证券业务卖出回购资金净减少额
@@ -279,7 +268,7 @@ cf.operating.Outflow.TradingFinancialAssets|为交易目的而持有的金融资
 cf.operating.Outflow.TradingFinancialAssets|为交易目的而持有的金融工具净增加额
 cf.operating.Outflow.TradingFinancialAssets|以公允价值计量且其变动计入当期损益的金融资产净增加额
 cf.operating.Outflow.TradingFinancialAssets|银行业务及证券业务为交易目的持有的金融资产净增加额
-cf.operating.Outflow.BorrowedFunds|银行业务及证券业务拆借资金净减少额
+cf.operating.Outflow.BSBorrowing|银行业务及证券业务拆借资金净减少额
 cf.operating.Outflow.FinanceLeaseReceivables|客户租赁款净增加额
 cf.operating.Outflow.FinanceLeaseReceivables|融资租赁业务长期应收款净增加额
 cf.operating.Outflow.FinanceLeaseBorrowings|融资租赁业务借款净减少额
