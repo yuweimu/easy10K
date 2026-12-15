@@ -50,7 +50,7 @@ _EQUATION_ITEMS = {
     'is.TotalRevenue.OperatingRevenue': ("营业收入", "Revenue"),
     'is.TotalCosts.CostOfRevenue': ("营业成本", "Cost of revenue"),
     'cf.investing.Outflow.LongTermAssetsPurchase': ("购建长期资产支付的现金", "Cash paid for long-term assets"),
-    'bs.Equity.ParentOwnersEquity': ("归属于母公司股东权益", "bs.Equity attributable to owners"),
+    'bs.Equity.ParentOwnersEquity': ("归属于母公司股东权益合计", "bs.Equity attributable to owners"),
     'bs.Asset': ("资产总额", "Total assets"),
     'is.NetProfit.Ownership.ParentOwners': ("归属于母公司股东的净利润", "Profit attributable to owners"),
     'is.TotalProfit': ("利润总额", "Profit before tax"),

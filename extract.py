@@ -224,13 +224,18 @@ def _combine_split_item_names(
 
 
 def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[list[str]]:
-    """Merge nonnumeric label fragments when they form a chart item."""
+    """Merge nonnumeric label fragments without replacing the source wording."""
     item_names = _statement_item_names(statement)
     compact_label = lambda value: re.sub(r"\s+", "", normalize_statement_label(value))
+    # Keep brackets and wording intact for the primary match. Normalization
+    # intentionally removes parenthetical qualifiers, which can hide that a
+    # page-break fragment completes a source caption such as
+    # ``所有者权益（或股东权益）合计``.
+    compact_raw_label = lambda value: re.sub(
+        r"\s+", "", value.replace("（", "(").replace("）", ")")
+    )
     names = {compact_label(name) for name in item_names}
-    canonical_names = {}
-    for name in item_names:
-        canonical_names.setdefault(compact_label(name), name)
+    raw_names = {compact_raw_label(name) for name in item_names}
     numeric_value = re.compile(
         r"(?<![\w.])[-+−]?\(?\d[\d,]*(?:\.\d+)?\)?(?![\w.])"
     )
@@ -242,6 +247,10 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[li
                 or statement == "balance_sheet"
                 and re.fullmatch(r"负债.{0,6}权益.{0,8}总计", normalized) is not None)
 
+    def can_be_raw_item_name(label: str) -> bool:
+        raw = compact_raw_label(label)
+        return raw in raw_names or any(name.startswith(raw) for name in raw_names)
+
     def is_nonnumeric_row(row: list[str]) -> bool:
         if not row or not row[0]:
             return False
@@ -252,10 +261,6 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[li
     while index < len(rows):
         current = list(rows[index])
         if current and current[0]:
-            label = current[0]
-            normalized = compact_label(label)
-            if normalized in canonical_names:
-                label = current[0] = canonical_names[normalized]
             end = index + 1
             # Wrapped labels can split into fragments longer than a few
             # characters (e.g. ``4.现金流量套期`` + ``损益的有效部分``).
@@ -264,13 +269,16 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str) -> list[li
             # match is sufficient; partial joins still require both prefixes.
             while end < len(rows) and is_nonnumeric_row(rows[end]):
                 continuation = rows[end]
+                label = current[0]
                 merged_label = label + continuation[0]
+                raw_merged = compact_raw_label(merged_label)
                 normalized = compact_label(merged_label)
-                if normalized not in names and not (
-                        can_be_item_name(label) and can_be_item_name(merged_label)):
+                raw_match = raw_merged in raw_names
+                if not raw_match and normalized not in names and not (
+                        can_be_raw_item_name(label) and can_be_raw_item_name(merged_label)
+                        or can_be_item_name(label) and can_be_item_name(merged_label)):
                     break
-                label = canonical_names.get(normalized, merged_label)
-                current[0] = label
+                current[0] = merged_label
                 index = end
                 end += 1
         combined.append(current)
