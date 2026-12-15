@@ -628,10 +628,8 @@ cf.operating.Outflow.Repos|银行业务及证券业务卖出回购资金净减�
 cf.operating.Outflow.Repos|回购业务净减少额
 cf.operating.Outflow.Repos|回购业务资金净减少额
 cf.operating.Outflow.TradingFinancialAssets|为交易目的而持有的金融资产净增加额
-cf.operating.Outflow.TradingFinancialAssets|为交易目的而持有的金融资产净变动额
-cf.operating.Outflow.TradingFinancialAssets|为交易目的而持有的金融工具净增加额
-cf.operating.Outflow.TradingFinancialAssets|以公允价值计量且其变动计入当期损益的金融资产净增加额
-cf.operating.Outflow.TradingFinancialAssets|银行业务及证券业务为交易目的持有的金融资产净增加额
+cf.operating.Outflow.FVTradingFinancialAssets|以公允价值计量且其变动计入当期损益的金融资产净增加额
+cf.operating.Outflow.BSTradingFinancialAssets|银行业务及证券业务为交易目的持有的金融资产净增加额
 cf.operating.Outflow.CentralBankBorrowings|向中央银行借款净减少额
 cf.operating.Outflow.BorrowedFunds|向其他金融机构拆入资金净减少额
 cf.operating.Outflow.BorrowedFunds|拆入资金净减少额
@@ -651,8 +649,8 @@ cf.operating.Outflow.SecuritiesBrokeragePayments|代理买卖证券支出的现�
 cf.operating.Outflow.SecuritiesBrokeragePayments|代理买卖证券减少的现金净额
 cf.operating.Outflow.AvailableForSaleAssets|处置可供出售金融资产净减少额
 cf.operating.Outflow.AvailableForSaleAssets|购置可供出售金融资产净增加额
-cf.operating.Outflow.TradingFinancialAssets|购置以公允价值计量且其变动计入当期损益的金融资产净减少额
-cf.operating.Outflow.TradingFinancialAssets|处置以公允价值计量且其变动计入当期损益的金融资产净减少额
+cf.operating.Outflow.FVTradingFinancialAssets|购置以公允价值计量且其变动计入当期损益的金融资产净减少额
+cf.operating.Outflow.FVTradingFinancialAssets|处置以公允价值计量且其变动计入当期损益的金融资产净减少额
 cf.operating.Outflow.BankingReceivablesIncrease|银行业务应收账款净增加额
 cf.operating.Outflow.BankingPayablesDecrease|银行业务应付账款净减少额
 cf.operating.Outflow.CertificatesOfDepositDecrease|存款证净减少额

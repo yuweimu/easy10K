@@ -7,7 +7,8 @@ from pathlib import Path
 
 
 LABEL_ALIASES = json.loads(
-    Path(__file__).with_name("label_aliases.json").read_text(encoding="utf-8")
+    Path(__file__).with_name("item-charts").joinpath("label_aliases.json")
+    .read_text(encoding="utf-8")
 )
 
 

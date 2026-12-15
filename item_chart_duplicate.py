@@ -45,7 +45,7 @@ def report_duplicates(
     print(f"{label}: {len(duplicates)} repeated values; {len(conflicts)} map to different counterparts")
     if not conflicts:
         print("  None")
-    for key, rows in sorted(conflicts, key=lambda entry: entry[0]):
+    for key, rows in sorted(conflicts, key=lambda entry: (len(entry[1]), entry[0])):
         opposite_values = {item[1 - key_index] for item in rows}
         source_files = {item[2] for item in rows}
         note = (f" ({len(rows)} entries from {len(source_files)} files, "
@@ -53,7 +53,7 @@ def report_duplicates(
         line = f"  {key}{note}"
         if (len(rows) > len(source_files)
                 or len(opposite_values) > len(source_files)):
-            line = f"\033[31m{line}\033[0m"
+            line = f"\033[91m{line}\033[0m"
         print(line)
         if verbose:
             for item_id, name, path, line_number in rows:
