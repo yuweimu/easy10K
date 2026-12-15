@@ -184,6 +184,18 @@ class SharedStatementPipelineTests(unittest.TestCase):
                 self.assertEqual(summary["failed_item_ids"], [] if alternate_cash else ['bs.Asset.Current.Cash'])
                 self.assertEqual(summary["passed"], bool(alternate_cash))
 
+    def test_parent_owners_equity_is_optional_for_600426_only(self):
+        parent_equity = 'bs.Equity.ParentOwnersEquity'
+        state = ParsedStatement(amounts={item_id: Decimal(1) for item_id in digest_bs.REQUIRED_IDS
+                                         if item_id != parent_equity})
+        policy = digest_bs.BalanceSheetDigestionPolicy()
+        for stock_code, expected in (("600426", []), ("600519", [parent_equity])):
+            with self.subTest(stock_code=stock_code):
+                row = {"stock_code": stock_code, "pdf_hash": "04d12ff69078be00e30f7f6f86986afb"}
+                result = {"pdf_hash": row["pdf_hash"], "checks": [], "issues": []}
+                policy.check_required(state, row, self.chart, result)
+                self.assertEqual(result["checks"][0]["failed_item_ids"], expected)
+
     def test_shared_equations_deduct_treasury_stock_without_changing_stored_sign(self):
         for amount in (Decimal("10"), Decimal("-10")):
             with self.subTest(amount=amount), redirect_stdout(io.StringIO()):

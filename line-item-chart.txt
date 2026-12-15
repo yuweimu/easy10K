@@ -213,6 +213,7 @@ bs.Equity|所有者权益(或股东权益)
 bs.Equity|股东权益合计
 bs.Equity|所有者权益(或股东权益)合计
 bs.Equity|所有者权益合计
+
 bs.Equity.ParentOwnersEquity|归属于母公司股东权益合计
 bs.Equity.ParentOwnersEquity|归属于母公司的股东权益合计
 bs.Equity.ParentOwnersEquity|归属于母公司股东的股东权益合计

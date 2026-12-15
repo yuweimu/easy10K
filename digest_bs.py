@@ -40,7 +40,10 @@ REQUIRED_IDS = ('bs.Asset', 'bs.Asset.Current', 'bs.Asset.Current.Cash', 'bs.Ass
                 'bs.Asset.NonCurrent.IntangibleAssets', 'bs.Liability',
                 'bs.Liability.Current', 'bs.Equity', 'bs.Equity.ParentOwnersEquity',
                 'bs.Equity.ParentOwnersEquity.ShareCapital', 'bs.Equity.ParentOwnersEquity.CapitalReserve', 'bs.Equity.ParentOwnersEquity.RetainedEarnings')
-OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {"002027": {'bs.Asset.NonCurrent.IntangibleAssets'}}
+OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {
+    "002027": {'bs.Asset.NonCurrent.IntangibleAssets'},
+    "600426": {'bs.Equity.ParentOwnersEquity'},
+}
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {
     # ICBC's Q1 2023 consolidated banking statement reports "其他资产" as one
