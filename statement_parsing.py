@@ -1,7 +1,15 @@
 """Shared Markdown table preparation for statement digesters."""
 
+import json
 import re
 from decimal import Decimal
+from pathlib import Path
+
+
+LABEL_ALIASES = json.loads(
+    Path(__file__).with_name("item-charts").joinpath("label_aliases.json")
+    .read_text(encoding="utf-8")
+)
 
 
 AMOUNT_UNIT_PATTERN = re.compile(
@@ -147,26 +155,7 @@ def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     return label.rstrip(":")
 
 def replace_raw_aliases(label: str) -> str:
-    label_aliases = {
-        "一般风险准备" : [
-            "一般风险准备金",
-            "一般准备",
-            "一般风险储备",
-        ],
-        "手续费及佣金支出" : [
-            "手续费及佣金成本",
-        ],
-        "归属于母公司股东的净利润" : [
-            "母公司股东的净利润/(亏损)",
-            "归属母公司所有者净利润",
-        ],
-
-        "处置子公司支付的现金" : [
-            "处置子公司减少的现金",
-        ],
-    }
-
-    for canonical, aliases in label_aliases.items():
+    for canonical, aliases in LABEL_ALIASES.items():
         for alias in aliases:
             if label == alias:
                 return canonical
