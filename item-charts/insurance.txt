@@ -226,7 +226,7 @@ cf.operating.Inflow.CentralBankBorrowings|向中央银行借款净增加额
 cf.operating.Inflow.CentralBankInterbankDeposits|存放中央银行和银行同业款项净减少额
 cf.operating.Inflow.InterestFeesCommissionsReceived|收取利息、手续费及佣金取得的现金
 cf.operating.Inflow.BSBorrowings|银行业务及证券业务拆借资金净增加额
-cf.operating.Inflow.ReverseRepos|银行业务及证券业务买入返售资金净减少额
+cf.operating.Inflow.BSReverseRepos|银行业务及证券业务买入返售资金净减少额
 cf.operating.Inflow.Repos|银行业务及证券业务卖出回购资金净增加额
 cf.operating.Inflow.FinanceLeaseReceivables|融资租赁业务长期应收款净减少额
 cf.operating.Inflow.BorrowedFunds|融资租赁业务借款净增加额
@@ -240,11 +240,7 @@ cf.operating.Inflow.CustomerAndInterbankDeposits|客户存款和银行同业存�
 cf.operating.Inflow.CustomerInterbankOtherDeposits|客户存款和同业及其他金融机构款项净增加额
 cf.operating.Inflow.MarginFinancingDecrease|融出资金净减少额
 cf.operating.Inflow.MarginFinancingDecrease|融出资金减少额
-cf.operating.Inflow.ReverseRepos|买入返售款项净额
-cf.operating.Inflow.ReverseRepos|买入返售金融资产净减少额
 cf.operating.Inflow.ReverseRepos|买入返售金融资产款净减少额
-cf.operating.Inflow.ReverseRepos|返售业务净减少额
-cf.operating.Inflow.ReverseRepos|返售业务资金净减少额
 cf.operating.Inflow.NetCertificatesOfDeposit|存款证净额
 cf.operating.Inflow.OtherBondInvestments|其他债券投资净减少额
 cf.operating.Inflow.OtherDebtInvestments|其他债权投资净减少额
@@ -292,7 +288,7 @@ cf.operating.Outflow.EmployeePayments|支付给职工及为职工支付的现金
 cf.operating.Outflow.TaxesPaid|支付的各项税费
 cf.operating.Outflow.BSBorrowing|银行业务及证券业务拆借资金净减少额
 cf.operating.Outflow.Repos|银行业务及证券业务卖出回购资金净减少额
-cf.operating.Outflow.ReverseRepos|银行业务及证券业务买入返售资金净增加额
+cf.operating.Outflow.BSReverseRepos|银行业务及证券业务买入返售资金净增加额
 cf.operating.Outflow.FinanceLeaseReceivables|融资租赁业务长期应收款净增加额
 cf.operating.Outflow.FinanceLeaseBorrowings|融资租赁业务借款净减少额
 cf.operating.Outflow.BSTradingFinancialAssets|银行业务及证券业务为交易目的持有的金融资产净增加额
@@ -320,14 +316,11 @@ cf.operating.Outflow.InsuranceClaimsPaid|支付原保险合同赔付款项的现
 cf.operating.Outflow.InterbankLending|拆出资金净增加额
 cf.operating.Outflow.InterbankLending|向其他金融机构拆出资金净增加额
 cf.operating.Outflow.InterbankLending|拆放其他金融机构净增加额
-cf.operating.Outflow.ReverseRepos|买入返售金融资产净增加额
-cf.operating.Outflow.ReverseRepos|买入返售金融资产款净增加额
 cf.operating.Outflow.PolicyholderDividends|支付保单红利的现金
 
 cf.operating.Outflow.CustomerAndInterbankDeposits|客户存款和银行同业存放款项净减少额
 cf.operating.Outflow.CustomerInterbankOtherDeposits|客户存款和同业及其他金融机构存放款项净减少额
-cf.operating.Outflow.ReverseRepos|返售业务资金净增加额
-cf.operating.Outflow.ReverseRepos|返售业务净增加额
+cf.operating.Outflow.ReverseRepos|买入返售金融资产净增加额
 cf.operating.Outflow.Repos|卖出回购金融资产款净减少额
 cf.operating.Outflow.Repos|卖出回购金融资产净减少额
 cf.operating.Outflow.Repos|回购业务净减少额

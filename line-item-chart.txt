@@ -530,12 +530,8 @@ cf.operating.Inflow.CustomerInterbankOtherDeposits|客户存款和同业及其�
 
 cf.operating.Inflow.MarginFinancingDecrease|融出资金净减少额
 cf.operating.Inflow.MarginFinancingDecrease|融出资金减少额
-cf.operating.Inflow.ReverseRepos|买入返售款项净额
 cf.operating.Inflow.ReverseRepos|买入返售金融资产净减少额
-cf.operating.Inflow.ReverseRepos|买入返售金融资产款净减少额
-cf.operating.Inflow.ReverseRepos|银行业务及证券业务买入返售资金净减少额
-cf.operating.Inflow.ReverseRepos|返售业务净减少额
-cf.operating.Inflow.ReverseRepos|返售业务资金净减少额
+cf.operating.Inflow.BSReverseRepos|银行业务及证券业务买入返售资金净减少额
 cf.operating.Inflow.FVTPL|以公允价值计量且其变动计入当期损益的金融负债净额
 cf.operating.Inflow.NetCertificatesOfDeposit|存款证净额
 cf.operating.Inflow.RepossessedAssetDisposalProceeds|处置抵债资产收到的现金
@@ -603,9 +599,7 @@ cf.operating.Outflow.InsuranceClaimsPaid|支付签发保险合同赔款的现金
 cf.operating.Outflow.InterbankLending|拆出资金净增加额
 cf.operating.Outflow.InterbankLending|向其他金融机构拆出资金净增加额
 cf.operating.Outflow.InterbankLending|拆放其他金融机构净增加额
-cf.operating.Outflow.ReverseRepos|买入返售金融资产净增加额
-cf.operating.Outflow.ReverseRepos|买入返售金融资产款净增加额
-cf.operating.Outflow.ReverseRepos|银行业务及证券业务买入返售资金净增加额
+cf.operating.Outflow.BSReverseRepos|银行业务及证券业务买入返售资金净增加额
 cf.operating.Outflow.InterestFeesCommissionsPaid|支付利息、手续费及佣金的现金
 cf.operating.Outflow.InterestFeesCommissionsPaid|支付手续费及佣金的现金
 cf.operating.Outflow.PolicyholderDividends|支付保单红利的现金
@@ -620,8 +614,8 @@ cf.operating.Outflow.CustomerDeposits|客户存款净减少额
 cf.operating.Outflow.CustomerAndInterbankDeposits|客户存款和同业存放款项净减少额
 cf.operating.Outflow.CustomerInterbankOtherDeposits|客户存款和同业及其他金融机构存放款项净减少额
 
-cf.operating.Outflow.ReverseRepos|返售业务资金净增加额
-cf.operating.Outflow.ReverseRepos|返售业务净增加额
+cf.operating.Outflow.ReverseRepos|买入返售金融资产净增加额
+
 cf.operating.Outflow.Repos|卖出回购金融资产款净减少额
 cf.operating.Outflow.Repos|卖出回购金融资产净减少额
 cf.operating.Outflow.Repos|银行业务及证券业务卖出回购资金净减少额
