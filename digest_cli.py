@@ -94,12 +94,22 @@ def _print_result(statement_family: str, row: dict, result: dict, storage=None) 
                 file=sys.stderr,
                 flush=True,
             )
-        print(json.dumps({key: value for key, value in result.items()
-                          if key != "items"}, ensure_ascii=False), flush=True)
+        report = {key: value for key, value in result.items() if key != "items"}
+        if sys.stdout.isatty() and "issues" in report:
+            fields = []
+            for key, value in report.items():
+                field = f"{json.dumps(key, ensure_ascii=False)}: {json.dumps(value, ensure_ascii=False)}"
+                if key == "issues":
+                    field = f"\033[91m{field}\033[0m"
+                fields.append(field)
+            output = "{" + ", ".join(fields) + "}"
+        else:
+            output = json.dumps(report, ensure_ascii=False)
+        print(output, flush=True)
 
 
 def _print_failed_statement_markdown(statement: str, row: dict, result: dict, chart=None) -> None:
-    """Show failed source Markdown with unmapped and failed-equation rows highlighted."""
+    """Show failed source Markdown with unmapped and failed-check rows highlighted."""
     if result.get("passed", True):
         return
     markdown = row.get(statement)
@@ -111,9 +121,13 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict, ch
     unmapped_lines = {entry["line"] for entry in result.get("unmapped_rows", [])}
     failed_item_ids = set()
     for check in result.get("checks", []):
-        if check.get("passed") is False and "terms" in check:
+        if check.get("passed") is not False or check.get("warning"):
+            continue
+        if "terms" in check:
             failed_item_ids.add(check["item_id"])
             failed_item_ids.update(term["item_id"] for term in check["terms"])
+        elif check.get("check") == "included_detail":
+            failed_item_ids.update((check["item_id"], check["parent_id"]))
     items = result.get("items", [])
 
     def matching_item(cells):
@@ -148,8 +162,8 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict, ch
             line = "        " * level + line
         if line_number in unmapped_lines:
             line = f"\033[38;2;160;80;220m{line}\033[0m"
-        elif item is not None and item["item_id"] in failed_item_ids:
-            line = f"\033[95m{line}\033[0m"
+        elif item_id in failed_item_ids:
+            line = f"\033[91m{line}\033[0m"
         print(line, flush=True)
 
 
@@ -179,12 +193,12 @@ def select_item_chart(stock_code):
 
 def print_equation(pdf_hash: str, item_id: str, item_name: str,
                    amount, terms: list[dict], total, difference, tolerance,
-                   passed: bool, *, show_passed: bool = False) -> None:
+                   passed: bool, *, show_passed: bool = False, warning: bool = False) -> None:
     if passed and not show_passed:
         return None
     """Print one consistently formatted accounting equation."""
-    status = "PASS" if passed else "FAIL"
-    color = "32" if passed else "31"
+    status = "PASS" if passed else "WARNING" if warning else "FAIL"
+    color = {"PASS": "32", "WARNING": "33", "FAIL": "31"}[status]
     operator = "≈" if passed else "≠"
 
     def format_amount(value) -> str:

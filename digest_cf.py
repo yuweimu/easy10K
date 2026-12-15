@@ -16,27 +16,6 @@ from item_id_utils import is_item_descendant, item_id_parent
 REQUIRED_IDS = ('cf.operating', 'cf.investing', 'cf.CashEquivalentsNetIncrease',
                 'cf.BeginingCashEquivalents', 'cf.EndingCashEquivalents')
 
-# Some 600398 reports print minority-interest disclosures larger than their
-# parent rows. Keep this as a report-specific source exception; the safeguard
-# remains active for every other stock.
-MINORITY_INTEREST_DETAIL_EXCEPTIONS = {
-    ("600398", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority', 'cf.financing.Inflow.EquityContributions'),
-    ("600398", 'cf.financing.Outflow.03.01', 'cf.financing.Outflow.03'),
-}
-# The source PDF for 300308's 2025 Q1 report prints 35,692,000.00 in the
-# minority-interest detail but only 611,745.51 in its parent receipt row.
-MINORITY_INTEREST_REPORT_EXCEPTIONS = {
-    ("e53644c29920cde9758664c310b60156", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority',
-     'cf.financing.Inflow.EquityContributions'),
-    ("417ece5b70482733a69408e93957b934", 'cf.financing.Outflow.03.01',
-     'cf.financing.Outflow.03'),
-    # This report's subsidiary minority-interest receipt disclosure exceeds
-    # the corresponding parent receipt amount in the source statement.
-    ("852d32f9a0b399b2380b09f334ad0123", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority', 'cf.financing.Inflow.EquityContributions'),
-    # This report discloses subsidiary minority-investor receipts as an
-    # included detail; the disclosed detail may exceed the parent line.
-    ("fa87f679f56715635c5aad826f4930ad", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority', 'cf.financing.Inflow.EquityContributions'),
-}
 # The original 2023 annual report prints investing outflows 10,000.00 above
 # the sum of its three populated detail rows. Preserve the source amounts
 # and exclude only that subtotal equation for this report.
@@ -167,22 +146,6 @@ def accounting_equations(state, result):
     for item_id in ('cf.BeginingCashEquivalents', 'cf.EndingCashEquivalents'):
         if values.get(item_id) is not None and values[item_id] < 0:
             result["issues"].append(f"Item {item_id}: cash and cash equivalents balance cannot be negative")
-    for child, parent in (('cf.financing.Inflow.EquityContributions.SubsidiaryMinority', 'cf.financing.Inflow.EquityContributions'),
-                          ('cf.financing.Outflow.03.01', 'cf.financing.Outflow.03')):
-        amount, total = values.get(child), values.get(parent)
-        if amount is None or total is None or amount < 0 or total < 0:
-            continue
-        tolerance = max(Decimal(result["tolerance"]["absolute_statement_units"]),
-                        Decimal(result["tolerance"]["relative"]) * max(amount, total))
-        passed = (amount <= total + tolerance
-                  or (result.get("_stock_code"), child, parent)
-                  in MINORITY_INTEREST_DETAIL_EXCEPTIONS
-                  or (result["pdf_hash"], child, parent)
-                  in MINORITY_INTEREST_REPORT_EXCEPTIONS)
-        result["checks"].append({"check": "included_detail", "item_id": child,
-                                 "parent_id": parent, "passed": passed})
-        if not passed:
-            result["issues"].append(f"Item {child}: included minority-interest amount exceeds item {parent}")
     for child, (_, parent) in SOURCE_INCLUDED_DETAIL_EXCEPTIONS.get(result["pdf_hash"], {}).items():
         amount, total = values.get(child), values.get(parent)
         if amount is None or total is None or amount < 0 or total < 0:

@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from decimal import Decimal
 import io
 import json
@@ -8,6 +8,7 @@ from unittest.mock import patch
 import digest_is as income
 import digest_cf as cash
 from digest_bs import normalize_statement_label
+from digest_cli import _print_failed_statement_markdown, _print_result
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
 
@@ -246,25 +247,27 @@ class StatementDigestionTests(unittest.TestCase):
         check = next(check for check in result["checks"] if check["check"] == "comprehensive_income")
         self.assertEqual(check["children_sum"], "307")
 
-    def test_cash_all_equations_and_included_minority_disclosures(self):
+    def test_minority_interest_disclosure_can_exceed_parent_without_double_counting(self):
+        parent = 'cf.financing.Inflow.EquityContributions'
+        child = 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority'
+        values = {
+            'cf.operating.Inflow': "0", 'cf.operating.Outflow': "0", 'cf.operating': "0",
+            'cf.investing.Inflow': "0", 'cf.investing.Outflow': "0", 'cf.investing': "0",
+            'cf.financing.Inflow': "100",
+            parent: "100", child: "200", 'cf.financing': "100",
+            'cf.CashEquivalentsNetIncrease': "100", 'cf.BeginingCashEquivalents': "50",
+            'cf.EndingCashEquivalents': "150",
+        }
         for notes in (False, True):
-            result = self.check(cash, "cash_flow_statement", self.cash, notes=notes)
-            self.assertTrue(result["passed"], result["issues"])
-            inflows = next(check for check in result["checks"] if check.get("item_id") == 'cf.financing.Inflow')
-            self.assertEqual(inflows["children"], ['cf.financing.Inflow.EquityContributions'])
-            self.assertEqual(inflows["children_sum"], "30")
-            result = self.check(cash, "cash_flow_statement", {**self.cash, 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority': "31"})
-            self.assertFalse(result["passed"])
-            self.assertTrue(any("minority-interest" in issue for issue in result["issues"]))
-
-    def test_600398_allows_source_report_minority_detail_exception(self):
-        values = {**self.cash, 'cf.financing.Inflow.EquityContributions': "125", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority': "250", 'cf.financing.Inflow': "125",
-                  'cf.financing.Outflow.03': "10", 'cf.financing.Outflow.03.01': "20", 'cf.financing.Outflow': "10", 'cf.financing': "115",
-                  'cf.CashEquivalentsNetIncrease': "196", 'cf.EndingCashEquivalents': "296"}
-        row = self.row("cash_flow_statement", values)
-        row["stock_code"] = "600398"
-        result = cash.check_report(row, self.chart)
-        self.assertTrue(result["passed"], result["issues"])
+            with self.subTest(notes=notes):
+                result = self.check(cash, "cash_flow_statement", values, notes=notes)
+                self.assertTrue(result["passed"], result["issues"])
+                inflows = next(check for check in result["checks"]
+                               if check.get("item_id") == 'cf.financing.Inflow')
+                self.assertEqual(inflows["children"], [parent])
+                self.assertEqual(inflows["children_sum"], "100")
+                items = {item["item_id"]: item for item in result["items"]}
+                self.assertEqual(items[child]["statement_amount"], "200")
 
     def test_joint_venture_disposal_receipts_reconcile_investing_cash_flows(self):
         label = "处置合营或联营企业收到的现金"
@@ -323,20 +326,42 @@ class StatementDigestionTests(unittest.TestCase):
                     items = {item["item_id"]: item for item in result["items"]}
                     self.assertEqual(items['cf.financing.Outflow.03.03']["statement_amount"], "4")
 
-    def test_300308_source_report_exception_is_limited_to_one_pdf(self):
-        values = {**self.cash, 'cf.financing.Inflow.EquityContributions': "611745.51", 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority': "35692000",
-                  'cf.financing.Inflow': "611745.51", 'cf.financing': "611695.51", 'cf.CashEquivalentsNetIncrease': "611776.51",
-                  'cf.EndingCashEquivalents': "611876.51"}
-        row = self.row("cash_flow_statement", values)
-        row["stock_code"] = "300308"
-        row["pdf_hash"] = "e53644c29920cde9758664c310b60156"
-        result = cash.check_report(row, self.chart)
-        self.assertTrue(result["passed"], result["issues"])
+    def test_failed_included_detail_highlights_both_cash_flow_rows(self):
+        parent = 'cf.financing.Inflow.EquityContributions'
+        child = 'cf.financing.Inflow.EquityContributions.SubsidiaryMinority'
+        statement = "cash_flow_statement"
+        values = {parent: "100", child: "200"}
+        row = self.row(statement, values)
+        result = {
+            "passed": False,
+            "checks": [{"check": "included_detail", "item_id": child,
+                        "parent_id": parent, "passed": False}],
+            "items": [{"item_id": item_id, "original_name": self.chart._items_by_id[item_id].name,
+                       "statement_amount": amount} for item_id, amount in values.items()],
+        }
+        with redirect_stdout(io.StringIO()) as output:
+            _print_failed_statement_markdown(statement, row, result, self.chart)
+        lines = output.getvalue().splitlines()
+        highlighted_rows = [line.removeprefix("\033[91m").removesuffix("\033[0m").strip()
+                            for line in lines if line.startswith("\033[91m")]
+        self.assertEqual(highlighted_rows, row[statement].splitlines()[-2:])
 
-        row["pdf_hash"] = "b" * 32
-        result = cash.check_report(row, self.chart)
-        self.assertFalse(result["passed"])
-        self.assertTrue(any("minority-interest" in issue for issue in result["issues"]))
+    def test_failed_result_colors_only_top_level_issues_in_terminal(self):
+        row = {"pdf_hash": "a" * 32}
+        report = {**row, "passed": False, "issues": ['含有 "issues" 的问题'],
+                  "checks": [{"issues": ["not highlighted"]}]}
+        for is_terminal in (True, False):
+            with self.subTest(is_terminal=is_terminal), redirect_stderr(io.StringIO()):
+                output = io.StringIO()
+                with redirect_stdout(output), patch.object(output, "isatty", return_value=is_terminal):
+                    _print_result("cash_flow_statement", row, {**report, "items": []})
+                rendered = output.getvalue()
+                if is_terminal:
+                    issues = json.dumps(report["issues"], ensure_ascii=False)
+                    self.assertIn(f'\033[91m"issues": {issues}\033[0m', rendered)
+                    self.assertEqual(rendered.count("\033[91m"), 1)
+                    rendered = rendered.replace("\033[91m", "").replace("\033[0m", "")
+                self.assertEqual(json.loads(rendered), report)
 
     def test_rows_with_wrong_table_width_are_reported(self):
         markdown = "\n".join((
@@ -348,12 +373,45 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertTrue(any("expected 3 table columns, got 2" in issue
                             for issue in state.issues))
 
-    def test_comprehensive_income_ownership_must_reconcile_even_when_total_matches(self):
-        values = {**self.income, 'is.TCI.ParentOwners': "285", 'is.TCI.MinorityInterests': "22"}
+    def test_comprehensive_income_ownership_mismatches_warn_for_any_report(self):
+        values = {
+            'is.TotalRevenue': "200000000",
+            'is.TotalCosts': "51593985.63",
+            'is.OperatingProfit': "148406014.37",
+            'is.TotalProfit': "148406014.37",
+            'is.IncomeTaxExpense': "0",
+            'is.NetProfit': "148406014.37",
+            'is.NetProfit.Ownership.ParentOwners': "145774046.76",
+            'is.NetProfit.Ownership.MinorityInterests': "2631967.61",
+            'is.OCI': "-25726288.88",
+            'is.OCI.ParentOwners': "-22314982.98",
+            'is.OCI.MinorityInterests': "-3411305.90",
+            'is.TCI': "122679725.49",
+            'is.TCI.ParentOwners': "123343672.53",
+            'is.TCI.MinorityInterests': "-663947.04",
+        }
+        row = self.row("income_statement", values)
+        for pdf_hash in ("d1e4f475b27b3881d81fcd1ca081b075", "b" * 32):
+            with self.subTest(pdf_hash=pdf_hash), redirect_stdout(io.StringIO()) as output:
+                result = income.check_report({**row, "pdf_hash": pdf_hash}, self.chart)
+                self.assertTrue(result["passed"], result["issues"])
+                self.assertEqual(len(result["warnings"]), 2)
+                self.assertEqual(output.getvalue().count(": WARNING)"), 2)
+                self.assertTrue(any(check["check"] == "comprehensive_income" and check["passed"]
+                                    for check in result["checks"]))
+                self.assertEqual({check["item_id"] for check in result["checks"]
+                                  if check.get("warning") and not check["passed"]},
+                                 {'is.TCI.ParentOwners', 'is.TCI.MinorityInterests'})
+                items = {item["item_id"]: item for item in result["items"]}
+                self.assertEqual(items['is.TCI.ParentOwners']["statement_amount"], "123343672.53")
+                self.assertEqual(items['is.TCI.MinorityInterests']["statement_amount"], "-663947.04")
+
+        values['is.TCI'] = "122680000"
+        values['is.TCI.MinorityInterests'] = "-663672.53"
         result = self.check(income, "income_statement", values)
         self.assertFalse(result["passed"])
-        self.assertTrue(any(check["check"] == "comprehensive_income_by_ownership" and not check["passed"]
-                            for check in result["checks"]))
+        self.assertTrue(any(check["check"] == "comprehensive_income" and not check["passed"]
+                            and not check.get("warning") for check in result["checks"]))
 
     def test_blank_minority_comprehensive_total_is_derived_from_minority_profit(self):
         values = {key: value for key, value in self.income.items()

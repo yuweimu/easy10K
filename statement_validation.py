@@ -136,12 +136,16 @@ class EquationCheckingPolicy:
                 preserve_zero_scale=self.preserve_zero_scale,
             )
             issue = self.format_equation_check(equation, check, values, chart)
+            if issue is not None:
+                if equation.warning_only:
+                    check["warning"] = True
+                    result.setdefault("warnings", []).append(issue)
+                else:
+                    result["issues"].append(issue)
             result["checks"].append(check)
             if check["children_sum"] is not None:
                 print_equation_check(row["pdf_hash"], check, state, chart=chart,
                                       emit_equations=emit_equations)
-            if issue is not None:
-                result["issues"].append(issue)
 
 
 def print_equation_check(pdf_hash, check, state, *, chart=None, emit_equations=False):
@@ -162,4 +166,5 @@ def print_equation_check(pdf_hash, check, state, *, chart=None, emit_equations=F
         pdf_hash, check["item_id"], item_name(check["item_id"]),
         check["amount"], terms, check["children_sum"], check["difference"],
         check["tolerance"], check["passed"], show_passed=emit_equations,
+        warning=check.get("warning", False),
     )

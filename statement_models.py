@@ -27,3 +27,4 @@ class Equation:
     required_terms: tuple[str, ...] = ()
     coefficient_options: tuple[tuple[str, tuple[int, ...]], ...] = ()
     coefficient_groups: tuple[tuple[str, ...], ...] = ()
+    warning_only: bool = False

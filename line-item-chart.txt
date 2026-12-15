@@ -6,6 +6,7 @@
 0|其中：已完工未结算
 0|其中：已结算未完工
 0|金融投资
+0|其中：非流动资产毁损报废损失
 
 bs.Asset|资产总计
 bs.Asset.Current|流动资产
@@ -256,6 +257,7 @@ is.TotalRevenue.NetInterestIncome|利息净收入
 
 is.TotalRevenue.FeeIncome|手续费及佣金收入
 is.TotalRevenue.NetFeeIncome|手续费及佣金净收入
+
 #is.TotalRevenue.FeeIncome|银行手续费及佣金净收入
 #is.TotalRevenue.FeeIncome|非保险业务手续费及佣金净收入
 #is.TotalRevenue.FeeIncome.Gross|银行手续费及佣金收入
