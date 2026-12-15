@@ -13,9 +13,9 @@ import sys
 from extract import (CHINESE_NOTE_SUFFIX, COMBINED_AMOUNT, STATEMENTS, ReportExtraction,
                      Statement, _statement_item_names, extract_report)
 from line_item_storage import LineItemStorage
-from exported_markdown import has_exported_markdown, markdown_source
+from exported_markdown import load_exported_markdown, markdown_source
 from report_metadata import match_filename_reporting_date
-from statement_parsing import normalize_statement_label, table_width_issues
+from statement_parsing import normalize_statement_label, split_cells, table_width_issues
 
 PROJECT_DIR = Path(__file__).resolve().parent
 NUMBER = re.compile(r"(?<![\d.])[-−]?\d[\d,]*\.\d{2,}(?!\d)")
@@ -131,29 +131,46 @@ def _missing_decimal_rows(statement: Statement, missing: Counter[str]) -> tuple[
     return implicated, source_lines
 
 
-def _missing_source_label_lines(statement: Statement, family: str, lines: list[str]) -> set[int]:
+def _missing_source_label_lines(statement: Statement, family: str, lines: list[str], *,
+                                include_label_only: bool = False) -> set[int]:
     """Locate source-text labels absent from the extracted table's label column."""
-    markdown_labels = {normalize_statement_label(row[0]) for row in statement.rows if row}
-    known_labels = {normalize_statement_label(name) for name in _statement_item_names(family)}
+    def normalized_label(value: str) -> str:
+        return normalize_statement_label(value.replace("＊", "*"))
+
+    markdown_labels = {normalized_label(row[0]) for row in statement.rows if row}
+    known_labels = {normalized_label(name) for name in _statement_item_names(family)}
+    # A saved PDF source row can itself be a fragment. Only chart labels and
+    # Markdown labels are candidates for a complete cross-line match.
+    complete_labels = known_labels | markdown_labels
     wrapped_labels: dict[str, set[str]] = {}
     for source in statement.source_rows:
         if cells := source.get("cells"):
-            label = normalize_statement_label(cells[0])
+            label = normalized_label(cells[0])
             known_labels.add(label)
             fragments = cells[0].splitlines()
             if len(fragments) > 1:
                 for fragment in fragments:
-                    wrapped_labels.setdefault(normalize_statement_label(fragment), set()).add(label)
+                    wrapped_labels.setdefault(normalized_label(fragment), set()).add(label)
 
+    page_furniture = re.compile(r"(?:\d+\s*[/／]\s*\d+|20\d{2}\s*年.*报告(?:全文)?)")
+    continuation_lines = set()
     missing_lines = set()
     for index, line in enumerate(lines):
+        if index in continuation_lines:
+            continue
         label_text = line.strip()
-        label = normalize_statement_label(label_text)
+        label = normalized_label(label_text)
         if not label or label in markdown_labels:
             continue
-        # Some reports leave blank-value rows as label-only lines. For other
-        # lines, strip trailing values and note references before matching.
-        if label not in known_labels and label not in wrapped_labels:
+        # A line that normalizes to a known item by itself has no additional
+        # table fields, so it is not an audit issue. It can still be highlighted
+        # as a warning when printing source text for review.
+        if label in known_labels:
+            if include_label_only:
+                missing_lines.add(index)
+            continue
+        # For populated lines, strip trailing values and note references before matching.
+        if label not in wrapped_labels:
             fields = label_text.split()
             end = len(fields)
             while end and COMBINED_AMOUNT.fullmatch(fields[end - 1]):
@@ -170,10 +187,49 @@ def _missing_source_label_lines(statement: Statement, family: str, lines: list[s
                     or label_text.startswith(("编制单位", "金额单位", "单位", "币种"))
                     or re.match(r"\d{4}\s*年", label_text)):
                 continue
-            label = normalize_statement_label(label_text)
+            label = normalized_label(label_text)
+            # A page break can put the amounts on the first line and the
+            # rest of the label after the footer and repeated report heading.
+            if label and label not in complete_labels and any(
+                    name.startswith(label) for name in complete_labels):
+                for next_index in range(index + 1, len(lines)):
+                    fragment = lines[next_index].strip()
+                    if not fragment or page_furniture.fullmatch(fragment):
+                        continue
+                    joined = normalized_label(label_text + fragment)
+                    if joined in complete_labels:
+                        label = joined
+                        continuation_lines.add(next_index)
+                    break
         if label and label not in markdown_labels and not (wrapped_labels.get(label, set()) & markdown_labels):
             missing_lines.add(index)
     return missing_lines
+
+
+def _source_line_as_markdown_row(line: str) -> str:
+    """Render aligned source-text columns as a compact Markdown-style row."""
+    fields = [field.strip() for field in re.split(r"\s{2,}", line.strip()) if field.strip()]
+    trailing_amount = re.compile(
+        r"\s+(?P<amount>(?:[-—–－]|\(?[+\-−]?\d[\d,]*(?:\.\d+)?\)?))$"
+    )
+    amounts = []
+    while fields:
+        if CHINESE_NOTE_SUFFIX.fullmatch(" " + fields[-1]):
+            break
+        if COMBINED_AMOUNT.fullmatch(fields[-1]):
+            amounts.insert(0, fields.pop())
+            continue
+        match = trailing_amount.search(fields[-1])
+        if not match:
+            break
+        amounts.insert(0, match["amount"])
+        remainder = fields[-1][:match.start()].strip()
+        if remainder:
+            fields[-1] = remainder
+        else:
+            fields.pop()
+    fields.extend(amounts)
+    return "|" + "  |  ".join(fields) + "|"
 
 
 def _print_flagged_markdown(report: ReportExtraction,
@@ -184,8 +240,9 @@ def _print_flagged_markdown(report: ReportExtraction,
     def highlight(line: str) -> str:
         return f"\033[96m{line}\033[0m" if use_color else line
 
-    def highlight_missing_label(line: str) -> str:
-        return f"\033[91m{line}\033[0m" if use_color else line
+    def highlight_missing_label(line: str, *, blocking: bool) -> str:
+        color = "91" if blocking else "93"
+        return f"\033[{color}m{line}\033[0m" if use_color else line
 
     statement_keys = dict.fromkeys(STATEMENTS.values()) if verbose else flagged
     for key in statement_keys:
@@ -208,10 +265,17 @@ def _print_flagged_markdown(report: ReportExtraction,
             markdown = statement.markdown().rstrip("\n")
         print(f"--------------------   Extracted {key} Markdown:\n{markdown}", flush=True)
         lines = statement.text.splitlines(keepends=True)
-        missing_labels = _missing_source_label_lines(statement, key, lines) if use_color else set()
-        for index in missing_labels:
+        blocking_missing_labels = _missing_source_label_lines(statement, key, lines)
+        missing_labels = _missing_source_label_lines(
+            statement, key, lines, include_label_only=True,
+        )
+        for index in sorted(missing_labels, reverse=True):
             line = lines[index].rstrip("\r\n")
-            lines[index] = highlight_missing_label(line) + lines[index][len(line):]
+            line_ending = lines[index][len(line):] or "\n"
+            blocking = index in blocking_missing_labels
+            lines[index] = highlight_missing_label(line, blocking=blocking) + line_ending
+            markdown_row = _source_line_as_markdown_row(line)
+            lines.insert(index + 1, highlight_missing_label(markdown_row, blocking=blocking) + "\n")
         source_text = "".join(lines)
         print(f"Saved PDF text ({key}.text):\n{source_text}",
               end="" if source_text.endswith("\n") else "\n", flush=True)
@@ -240,8 +304,65 @@ def load_report_json(payload: str) -> ReportExtraction:
     return ReportExtraction(**data)
 
 
+def _markdown_table_rows(markdown: str) -> list[list[str]]:
+    """Parse Markdown table rows while ignoring header separators."""
+    rows = []
+    for line in markdown.splitlines():
+        if not line.strip().startswith("|"):
+            continue
+        cells = split_cells(line)
+        if cells and all(re.fullmatch(r":?-{3,}:?", cell.replace(" ", "")) for cell in cells):
+            continue
+        rows.append(cells)
+    return rows
+
+
+def _report_with_exported_markdown(report: ReportExtraction,
+                                   markdowns: dict[str, str]) -> ReportExtraction:
+    """Audit exported table rows against the original extracted PDF text."""
+    for key, markdown in markdowns.items():
+        original = getattr(report, key)
+        rows = _markdown_table_rows(markdown)
+        heading = next((line[2:].strip() for line in markdown.splitlines()
+                        if line.startswith("# ")), None)
+        title = heading or (original.title if original else key)
+        source_text = original.text if original else "\n".join(" ".join(row) for row in rows)
+        setattr(report, key, Statement(
+            title=title,
+            pages=original.pages if original else [],
+            rows=rows,
+            text=source_text,
+            source_rows=original.source_rows if original else [],
+            amount_unit=original.amount_unit if original else None,
+            reporting_date=original.reporting_date if original else None,
+        ))
+    return report
+
+
 def write_json(path: Path, data: object) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _print_stock_report_status(storage: LineItemStorage, stock_code: str) -> None:
+    """List every registered report and its current processing stage."""
+    try:
+        reports = storage.get_report_listing(stock_code)
+    except Exception as error:
+        print(f"Unable to list reports for {stock_code}: {error}", file=sys.stderr)
+        return
+    print(f"Registered reports for {stock_code}: {len(reports)}", flush=True)
+    if reports:
+        print("Hash\tStage\tFile path", flush=True)
+    for report in reports:
+        path = report["local_path"]
+        if path:
+            full_path = Path(path).expanduser()
+            if not full_path.is_absolute():
+                full_path = PROJECT_DIR / full_path
+            path_text = str(full_path.resolve())
+        else:
+            path_text = "-"
+        print(f"{report['pdf_hash']}\t{report['digestion_stage']}\t{path_text}", flush=True)
 
 
 def audit_extracted_reports(output_dir: Path, pdf_hash: str | None = None,
@@ -292,19 +413,10 @@ def audit_extracted_reports(output_dir: Path, pdf_hash: str | None = None,
             try:
                 print(f"Audit {row['pdf_hash']} {row['stock_code']} {row['reporting_date']}: Markdown source: "
                       f"{markdown_source(row)}", flush=True)
-                if has_exported_markdown(row):
-                    if verbose:
-                        report = load_report_json(row["extraction_report"])
-                        _print_flagged_markdown(report, {}, verbose=True)
-                    storage.update_report_digestion_stage(row["pdf_hash"], "AuditOK")
-                    entry["skipped"] = "complete exported Markdown set"
-                    results.append(entry)
-                    write_json(output_dir / "audit.json", results)
-                    print(f"{index}/{len(rows)} {row['pdf_hash']} {row['local_path']}: "
-                          "exported Markdown found; skipping audit and setting AuditOK", flush=True)
-                    continue
                 report = load_report_json(row["extraction_report"])
                 path = Path(row["local_path"] or report.pdf_file)
+                if markdowns := load_exported_markdown(row):
+                    report = _report_with_exported_markdown(report, markdowns)
                 entry.update(audit_report(report, path, flagged=flagged))
             except Exception as error:
                 entry["error"] = repr(error)
@@ -330,6 +442,8 @@ def audit_extracted_reports(output_dir: Path, pdf_hash: str | None = None,
                   + ("; ".join(entry["issues"]) or "PASS"), flush=True)
             if report is not None:
                 _print_flagged_markdown(report, flagged, verbose=verbose)
+        if stock_code and not pdf_hash:
+            _print_stock_report_status(storage, stock_code)
     passed = sum(not result["issues"] for result in results)
     flagged = len(results) - passed
     print(f"TOTAL {len(results)}; PASS {passed}; flagged {flagged}", flush=True)

@@ -1,4 +1,5 @@
 from contextlib import redirect_stdout
+from collections import Counter
 from dataclasses import asdict
 import io
 import json
@@ -7,7 +8,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from audit_extraction import audit_extracted_reports, audit_report, audit_reports, load_cached_report, main
+from audit_extraction import (audit_extracted_reports, audit_report, audit_reports,
+                              load_cached_report, main, _missing_source_label_lines,
+                              _print_flagged_markdown, _report_with_exported_markdown)
 from extract import STATEMENTS, ReportExtraction, Statement
 
 
@@ -98,7 +101,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
         report.balance_sheet.text = (
             "合并资产负债表\n"
             "1.00 2.00 3.00\n存货 4.00 5.00\n  固定资产  六、 4  6.00 7.00\n"
-            "应收保费*\n流动负债  300  400\n\n公司负责人：\n"
+            "应收保费*  8.00  9.00\n流动负债  300  400\n\n公司负责人：\n"
         )
         report.balance_sheet.source_rows = [
             {"page_number": 1, "cells": ["存货", "4.00", "5.00"]},
@@ -122,9 +125,17 @@ class AuditPDFExtractionTests(unittest.TestCase):
                 self.assertIn("Saved PDF text (balance_sheet.text):\n合并资产负债表\n", console)
                 self.assertNotIn("Saved PDF text (income_statement.text)", console)
                 for line in ("| 应收账款 | 3.00 |  |", "| 存货 | 4.00 |  |",
-                             "  固定资产  六、 4  6.00 7.00", "应收保费*", "流动负债  300  400",
                              "Page 1: | 固定资产 | 6.00 | 7.00 |"):
                     expected = f"\033[96m{line}\033[0m" if color else line
+                    self.assertIn(expected + "\n", console)
+                for line in (
+                    "  固定资产  六、 4  6.00 7.00",
+                    "|固定资产  |  六、 4  |  6.00  |  7.00|",
+                    "应收保费*  8.00  9.00", "|应收保费*  |  8.00  |  9.00|",
+                    "流动负债  300  400",
+                    "|流动负债  |  300  |  400|",
+                ):
+                    expected = f"\033[91m{line}\033[0m" if color else line
                     self.assertIn(expected + "\n", console)
                 self.assertIn("\n| 货币资金 | 1.00 | 2.00 |\n", console)
                 self.assertIn("\n存货 4.00 5.00\n", console)
@@ -149,6 +160,26 @@ class AuditPDFExtractionTests(unittest.TestCase):
             self.assertEqual(audit_extracted_reports(Path(directory)), [])
             self.assertEqual(json.loads((Path(directory) / "audit.json").read_text()), [])
             storage_class.return_value.__enter__.return_value.store_extraction_audit.assert_not_called()
+
+    def test_empty_stock_audit_lists_all_registered_report_stages(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("audit_extraction.LineItemStorage") as storage_class, \
+                redirect_stdout(io.StringIO()) as output:
+            storage = storage_class.return_value.__enter__.return_value
+            storage.get_extracted_reports.return_value = []
+            storage.get_report_listing.return_value = [
+                {"pdf_hash": "first", "digestion_stage": "AuditOK",
+                 "local_path": "reports/first.pdf"},
+                {"pdf_hash": "second", "digestion_stage": "ExtractErr", "local_path": None},
+            ]
+
+            self.assertEqual(audit_extracted_reports(Path(directory), stock_code="601117"), [])
+
+            console = output.getvalue()
+            self.assertIn("Registered reports for 601117: 2", console)
+            self.assertIn("Hash\tStage\tFile path", console)
+            self.assertIn(f"first\tAuditOK\t{(Path(__file__).parents[1] / 'reports/first.pdf').resolve()}", console)
+            self.assertIn("second\tExtractErr\t-", console)
 
     def test_good_report_and_filename_stock_code_not_mistaken_for_year(self):
         result = audit_report(sample_report(), Path("002027_分众传媒：2025年年度报告.pdf"))
@@ -187,6 +218,85 @@ class AuditPDFExtractionTests(unittest.TestCase):
         result = audit_report(report, Path("2025.pdf"))
         self.assertEqual(result["statements"]["balance_sheet"]["missing_decimal_sum"], 3)
         self.assertEqual(len(result["issues"]), 3)
+
+    def test_manual_exports_are_audited_against_saved_source_text(self):
+        report = sample_report()
+        report.balance_sheet.text = "货币资金 1.00 2.00"
+        markdowns = {
+            "balance_sheet": "# 手工资产负债表\n\n| 项目 | 本期 | 上期 |\n| --- | --- | --- |\n| 应收账款 | 3.00 | 4.00 |\n",
+            "income_statement": "# 利润表\n",
+            "cash_flow_statement": "# 现金流量表\n",
+        }
+
+        audited = _report_with_exported_markdown(report, markdowns)
+        result = audit_report(audited, Path("report.pdf"))
+
+        self.assertEqual(audited.balance_sheet.title, "手工资产负债表")
+        self.assertEqual(audited.balance_sheet.rows[-1], ["应收账款", "3.00", "4.00"])
+        self.assertEqual(audited.balance_sheet.text, "货币资金 1.00 2.00")
+        self.assertTrue(any("source labels missing from Markdown" in issue
+                            and "货币资金" in issue for issue in result["issues"]))
+
+    def test_source_label_footnote_marker_matches_normalized_markdown_label(self):
+        statement = Statement(
+            "合并资产负债表",
+            rows=[["项目", "本期", "上期"], ["向中央银行借款", "", ""]],
+            text="向中央银行借款*",
+        )
+
+        self.assertEqual(
+            _missing_source_label_lines(statement, "balance_sheet", statement.text.splitlines()),
+            set(),
+        )
+
+    def test_bare_source_label_without_fields_is_not_a_missing_markdown_row(self):
+        statement = Statement(
+            "合并资产负债表",
+            rows=[["项目", "本期", "上期"]],
+            text="向中央银行借款*",
+        )
+
+        self.assertEqual(
+            _missing_source_label_lines(statement, "balance_sheet", statement.text.splitlines()),
+            set(),
+        )
+        self.assertEqual(
+            _missing_source_label_lines(
+                statement, "balance_sheet", statement.text.splitlines(), include_label_only=True,
+            ),
+            {0},
+        )
+
+        report = sample_report()
+        report.balance_sheet = statement
+        entry = audit_report(report, Path("report.pdf"))
+        self.assertFalse(any("source labels missing from Markdown" in issue
+                             for issue in entry["issues"]))
+        with redirect_stdout(io.StringIO()) as output, patch("sys.stdout.isatty", return_value=True):
+            _print_flagged_markdown(report, {"balance_sheet": (set(), Counter())})
+        self.assertIn("\033[93m向中央银行借款*\033[0m", output.getvalue())
+        self.assertIn("\033[93m|向中央银行借款*|\033[0m", output.getvalue())
+
+    def test_source_label_split_across_page_break_matches_markdown(self):
+        statement = Statement(
+            "合并利润表",
+            rows=[["重新计量设定受益计划净负债或净资产的变动", "-6,544,000.00", "-1,886,237.15"]],
+            text=("1.重新计量设定受益计划净负债或净资  -6,544,000.00  -1,886,237.15\n\n"
+                  "12 / 17\n2018 年第一季度报告\n\n产的变动"),
+            source_rows=[
+                {"page_number": 12, "cells": ["1.重新计量设定受益计划净负债或净资",
+                                               "-6,544,000.00", "-1,886,237.15"]},
+                {"page_number": 13, "cells": ["产的变动", "", ""]},
+            ],
+        )
+
+        lines = statement.text.splitlines()
+        self.assertEqual(
+            _missing_source_label_lines(statement, "income_statement", lines, include_label_only=True),
+            set(),
+        )
+        statement.rows.clear()
+        self.assertEqual(_missing_source_label_lines(statement, "income_statement", lines), {0})
 
     def test_statement_rows_must_match_width_within_each_table_segment(self):
         report = sample_report()
