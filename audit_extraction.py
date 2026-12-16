@@ -23,6 +23,22 @@ from statement_parsing import normalize_statement_label, split_cells, table_widt
 
 PROJECT_DIR = Path(__file__).resolve().parent
 NUMBER = re.compile(r"(?<![\d.])[-−]?\d[\d,]*\.\d{2,}(?!\d)")
+PAGE_REPORT_HEADER = re.compile(r"(?:[^\d]*公司\s*)?20\d{2}\s*年.*报告(?:全文)?")
+PAGE_FRACTION = re.compile(r"\d+\s*[/／]\s*\d+")
+
+
+def _is_page_furniture(lines: list[str], index: int) -> bool:
+    line = lines[index].strip()
+    if PAGE_FRACTION.fullmatch(line) or PAGE_REPORT_HEADER.fullmatch(line):
+        return True
+    if not re.fullmatch(r"\d{1,4}", line):
+        return False
+    # A bare integer can be a financial amount. Only skip it as a page
+    # number when the next nonblank line confirms a page break.
+    for following_index in range(index + 1, len(lines)):
+        if following := lines[following_index].strip():
+            return PAGE_REPORT_HEADER.fullmatch(following) is not None
+    return False
 
 
 def audit_report(report: ReportExtraction, pdf_path: Path, *,
@@ -91,7 +107,7 @@ def audit_report(report: ReportExtraction, pdf_path: Path, *,
         # including label-only rows that the renderer previously treated as
         # non-blocking review warnings.
         missing_label_lines = _missing_source_label_lines(
-            statement, key, source_lines, include_label_only=True,
+            statement, key, source_lines, include_label_only=True, source_rows=source_rows,
         )
         if missing_label_lines:
             examples = [re.sub(r"\s+", " ", source_lines[number]).strip()
@@ -140,7 +156,7 @@ def _amounts_missing_in_order(source: list[str], markdown: list[str]) -> list[st
 class _SourceAmountRow:
     cells: list[str]
     index: int
-    wrapped_label_index: int | None
+    wrapped_label_indices: tuple[int, ...] = ()
 
 
 @dataclass
@@ -149,7 +165,7 @@ class _AmountGap:
     label: str
     markdown_row: int | None
     missing: list[str]
-    wrapped_label_index: int | None = None
+    wrapped_label_indices: tuple[int, ...] = ()
 
 
 def _source_amount_gaps(statement: Statement, family: str,
@@ -161,18 +177,26 @@ def _source_amount_gaps(statement: Statement, family: str,
                 and (label := _audit_label(row[0], family))):
             by_label[label].append((row_number, row[0], _amount_values(row[1:])))
 
+    labeled_source = [(row, _audit_label(row.cells[0], family)) for row in source_rows]
+    remaining_source = Counter(label for _, label in labeled_source)
     gaps = []
-    for row in source_rows:
+    for row, label in labeled_source:
         cells = row.cells
-        if not (label := _audit_label(cells[0], family)):
+        if not label:
             continue
         counterparts = by_label[label]
-        matched_row, _, markdown = counterparts.popleft() if counterparts else (None, "", [])
         source = _amount_values(cells[1:])
+        # Bare labels in the PDF text have no amount row. Their empty Markdown
+        # placeholders should not shift the pairing of later occurrences.
+        if source:
+            while len(counterparts) > remaining_source[label] and not counterparts[0][2]:
+                counterparts.popleft()
+        matched_row, _, markdown = counterparts.popleft() if counterparts else (None, "", [])
+        remaining_source[label] -= 1
         missing = _amounts_missing_in_order(source, markdown)
         extra = bool(Counter(markdown) - Counter(source))
         if missing or extra:
-            gaps.append(_AmountGap(row.index, cells[0], matched_row, missing, row.wrapped_label_index))
+            gaps.append(_AmountGap(row.index, cells[0], matched_row, missing, row.wrapped_label_indices))
     if statement.text.strip():
         for counterparts in by_label.values():
             for row_number, label, values in counterparts:
@@ -186,8 +210,21 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
     complete_labels = {_audit_label(name, family) for name in _statement_item_names(family)}
     text_rows: list[_SourceAmountRow] = []
     text_lines = statement.text.splitlines()
-    page_furniture = re.compile(r"(?:\d+\s*[/／]\s*\d+|20\d{2}\s*年.*报告(?:全文)?)")
     for line_index, line in enumerate(text_lines):
+        # An amounts-only line can sit between the two pieces of a label.
+        fields = line.split()
+        if fields and all(COMBINED_AMOUNT.fullmatch(field) for field in fields):
+            before = next((i for i in range(line_index - 1, -1, -1) if text_lines[i].strip()), None)
+            after = next((i for i in range(line_index + 1, len(text_lines)) if text_lines[i].strip()), None)
+            if before is not None and after is not None:
+                prefix, suffix = text_lines[before].strip(), text_lines[after].strip()
+                if all(re.search(r"[\u3400-\u9fff]", part) and not re.search(r"\s{2,}", part)
+                       for part in (prefix, suffix)):
+                    joined = _audit_label(prefix + suffix, family)
+                    if (joined in complete_labels
+                            and joined not in (_audit_label(prefix, family), _audit_label(suffix, family))):
+                        text_rows.append(_SourceAmountRow([prefix + suffix, *fields], line_index, (before, after)))
+            continue
         wrapped_label_index = None
         cells = [match.group().strip() for match in re.finditer(
             r"\S.*?(?=\s{2,}|$)", line.rstrip(),
@@ -215,7 +252,7 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
         # remainder beside the amount cells on the next line.
         for previous_index in range(line_index - 1, -1, -1):
             previous = text_lines[previous_index].strip()
-            if not previous or page_furniture.fullmatch(previous):
+            if not previous or _is_page_furniture(text_lines, previous_index):
                 continue
             previous_cells = [match.group().strip() for match in re.finditer(
                 r"\S.*?(?=\s{2,}|$)", previous,
@@ -255,14 +292,15 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
                 # The label can also finish on a later line without amounts.
                 for following_index in range(line_index + 1, len(text_lines)):
                     fragment = text_lines[following_index].strip()
-                    if not fragment or page_furniture.fullmatch(fragment):
+                    if not fragment or _is_page_furniture(text_lines, following_index):
                         continue
                     if (not re.search(r"\s{2,}", fragment)
                             and _audit_label(cells[0] + fragment, family) in complete_labels):
                         cells[0] += fragment
                         wrapped_label_index = following_index
                     break
-            text_rows.append(_SourceAmountRow(cells, line_index, wrapped_label_index))
+            wrapped_indices = () if wrapped_label_index is None else (wrapped_label_index,)
+            text_rows.append(_SourceAmountRow(cells, line_index, wrapped_indices))
     return text_rows
 
 
@@ -282,7 +320,8 @@ def _audit_label(value: str, family: str) -> str:
 
 
 def _missing_source_label_lines(statement: Statement, family: str, lines: list[str], *,
-                                include_label_only: bool = False) -> set[int]:
+                                include_label_only: bool = False,
+                                source_rows: list[_SourceAmountRow] | None = None) -> set[int]:
     """Locate source-text labels absent from the extracted table's label column."""
     def normalized_label(value: str) -> str:
         return _audit_label(value, family)
@@ -293,9 +332,16 @@ def _missing_source_label_lines(statement: Statement, family: str, lines: list[s
     # such as the fragment "税后净额" must not count as the source label.
     complete_labels = known_labels
     wrapped_labels: dict[str, set[str]] = {}
-    page_furniture = re.compile(r"(?:\d+\s*[/／]\s*\d+|20\d{2}\s*年.*报告(?:全文)?)")
     continuation_lines = set()
     missing_lines = set()
+    if source_rows is None:
+        source_rows = _statement_source_amount_rows(statement, family)
+    for row in source_rows:
+        if len(row.wrapped_label_indices) == 2:
+            evidence = (row.index, *row.wrapped_label_indices)
+            continuation_lines.update(evidence)
+            if normalized_label(row.cells[0]) not in markdown_labels:
+                missing_lines.update(evidence)
     for index, line in enumerate(lines):
         if index in continuation_lines:
             continue
@@ -337,7 +383,7 @@ def _missing_source_label_lines(statement: Statement, family: str, lines: list[s
                     joined_candidate = ""
                     for next_index in range(index + 1, len(lines)):
                         following = lines[next_index].strip()
-                        if not following or page_furniture.fullmatch(following):
+                        if not following or _is_page_furniture(lines, next_index):
                             continue
                         following_cells = [
                             cell.strip() for cell in re.split(r"\s{2,}", following)
@@ -354,11 +400,21 @@ def _missing_source_label_lines(statement: Statement, family: str, lines: list[s
                         elif numeric_indexes and numeric_indexes[0] == 0:
                             suffix = "".join(following_cells[numeric_indexes[-1] + 1:])
                             joined_candidate = normalized_label(label_text + suffix)
+                        elif (not numeric_indexes and len(aligned_cells) == len(following_cells) == 1
+                              and re.search(r"[\u3400-\u9fff]", following)):
+                            # Both fragments can be label-only when the source
+                            # leaves the row's amount cells blank.
+                            joined = normalized_label(label_text + following)
+                            if joined in known_labels and joined not in (label, normalized_label(following)):
+                                suffix = following
+                                joined_candidate = joined
                         if suffix and joined_candidate in known_labels:
                             continuation_lines.add(next_index)
                             if joined_candidate not in markdown_labels:
-                                missing_lines.add(index)
-                                missing_lines.add(next_index)
+                                if numeric_indexes or include_label_only:
+                                    missing_lines.add(index)
+                                if numeric_indexes:
+                                    missing_lines.add(next_index)
                         break
                     if suffix and joined_candidate in known_labels:
                         continue
@@ -388,7 +444,7 @@ def _missing_source_label_lines(statement: Statement, family: str, lines: list[s
                     name.startswith(label) for name in complete_labels):
                 for next_index in range(index + 1, len(lines)):
                     fragment = lines[next_index].strip()
-                    if not fragment or page_furniture.fullmatch(fragment):
+                    if not fragment or _is_page_furniture(lines, next_index):
                         continue
                     joined = normalized_label(label_text + fragment)
                     if joined in complete_labels:
@@ -560,38 +616,37 @@ def _print_flagged_markdown(report: ReportExtraction,
             candidate = normalize_statement_label(label_prefix + same_line_suffix)
             if candidate in complete_labels:
                 return same_line_suffix, None
-        page_furniture = re.compile(r"(?:\d+\s*[/／]\s*\d+|20\d{2}\s*年.*报告(?:全文)?)")
 
-        # Occasionally a label-only line is followed by its values and the
-        # label's final phrase on the far right of that same values line.
-        for following_index in range(source_index + 1, len(source_lines)):
-            following = source_lines[following_index].strip()
-            if not following or page_furniture.fullmatch(following):
-                continue
-            spans = cell_spans(following)
-            numeric_indexes = [
-                index for index, span in enumerate(spans)
-                if COMBINED_AMOUNT.fullmatch(span.group().strip())
-            ]
-            if numeric_indexes and numeric_indexes[0] > 0 and spans:
-                continuation_label = spans[0].group().strip()
-                candidate = normalize_statement_label(label_prefix + continuation_label)
-                if (re.search(r"[\u3400-\u9fff]", continuation_label)
-                        and candidate in complete_labels):
-                    return continuation_label, following_index
-            if numeric_indexes and numeric_indexes[0] == 0:
-                suffix = "".join(
-                    span.group().strip() for span in spans[numeric_indexes[-1] + 1:]
-                )
-                candidate = normalize_statement_label(label_prefix + suffix)
-                if suffix and candidate in complete_labels:
-                    return suffix, following_index
-            break
+        # Only a label-only line can borrow values from the next line.
+        # Otherwise normalization can hide a distinct second label and let
+        # its amounts replace the current row's amounts.
+        if not numeric_indexes:
+            for following_index in range(source_index + 1, len(source_lines)):
+                following = source_lines[following_index].strip()
+                if not following or _is_page_furniture(source_lines, following_index):
+                    continue
+                spans = cell_spans(following)
+                following_amounts = [
+                    index for index, span in enumerate(spans)
+                    if COMBINED_AMOUNT.fullmatch(span.group().strip())
+                ]
+                if following_amounts:
+                    if following_amounts[0] > 0:
+                        suffix = spans[0].group().strip()
+                        if not re.search(r"[\u3400-\u9fff]", suffix):
+                            break
+                    else:
+                        suffix = "".join(
+                            span.group().strip() for span in spans[following_amounts[-1] + 1:]
+                        )
+                    if suffix and normalize_statement_label(label_prefix + suffix) in complete_labels:
+                        return suffix, following_index
+                break
 
         suffix = ""
-        for line in source_lines[source_index + 1:]:
-            fragment_line = line.strip()
-            if not fragment_line or page_furniture.fullmatch(fragment_line):
+        for following_index in range(source_index + 1, len(source_lines)):
+            fragment_line = source_lines[following_index].strip()
+            if not fragment_line or _is_page_furniture(source_lines, following_index):
                 continue
             spans = cell_spans(fragment_line)
             if len(spans) != 1:
@@ -615,11 +670,10 @@ def _print_flagged_markdown(report: ReportExtraction,
                 print(f"Saved PDF text ({key}.text): unavailable in extraction_report", flush=True)
             continue
         width_rows, _ = flagged.get(key, (set(), Counter()))
-        amount_gaps = _source_amount_gaps(
-            statement, key, _statement_source_amount_rows(statement, key),
-        )
+        source_rows = _statement_source_amount_rows(statement, key)
+        amount_gaps = _source_amount_gaps(statement, key, source_rows)
         missing_labels = _missing_source_label_lines(
-            statement, key, statement.text.splitlines(), include_label_only=True,
+            statement, key, statement.text.splitlines(), include_label_only=True, source_rows=source_rows,
         )
         if not (verbose or key in flagged or missing_labels or amount_gaps):
             continue
@@ -657,7 +711,7 @@ def _print_flagged_markdown(report: ReportExtraction,
         column_marker = column_offset_marker(column_offsets)
         amount_issue_lines = {
             index for gap in amount_gaps
-            for index in (gap.source_index, gap.wrapped_label_index)
+            for index in (gap.source_index, *gap.wrapped_label_indices)
             if index is not None
         }
         for index, line in enumerate(lines):
@@ -669,10 +723,19 @@ def _print_flagged_markdown(report: ReportExtraction,
                 lines[index] = highlight(body) + line_ending
         inserted_markdown_rows = []
         consumed_continuations: set[int] = set()
+        split_rows = {row.wrapped_label_indices[0]: row for row in source_rows
+                      if len(row.wrapped_label_indices) == 2}
         for index in sorted(missing_labels):
             # Both fragments can be highlighted in the source dump, but a
             # continuation already included in a suggestion is not a new row.
             if index in consumed_continuations:
+                continue
+            if split_row := split_rows.get(index):
+                markdown_row = _source_line_as_markdown_row(
+                    original_source_lines[split_row.index], column_offsets, leading_label=split_row.cells[0],
+                )
+                inserted_markdown_rows.append((index, markdown_row, None, "", Counter()))
+                consumed_continuations.update((split_row.index, split_row.wrapped_label_indices[1]))
                 continue
             source_line = original_source_lines[index]
             suffix, continuation_index = wrapped_label_details(
@@ -820,7 +883,19 @@ def _print_flagged_markdown(report: ReportExtraction,
                     (source_index, highlight_inserted_markdown(markdown_row)),
                 )
             markdown = "\n".join(table_prefix + [row for _, row in entries])
-        print(f"--------------------   Extracted Markdown {report.pdf_hash} {key}:\n{markdown}", flush=True)
+        markdown_lines = markdown.splitlines()
+        line_number_width = len(str(len(markdown_lines)))
+
+        def numbered_line(line_number: int, line: str) -> str:
+            number = " " * line_number_width if ansi_color.search(line) else str(line_number).rjust(line_number_width)
+            return f"{highlight(number, '90')} {line}"
+
+        numbered_markdown = "\n".join(
+            numbered_line(line_number, line)
+            for line_number, line in enumerate(markdown_lines, 1)
+        )
+        print(f"--------------------   Extracted Markdown {report.pdf_hash} {key}:\n"
+              f"{numbered_markdown}", flush=True)
         lines = [mark_complete_numeric_rows(line, text_column_count) for line in lines]
         source_text = "".join(lines)
         marker_prefix = f"{column_marker}\n" if column_marker else ""
