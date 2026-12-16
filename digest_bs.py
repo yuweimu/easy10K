@@ -43,6 +43,7 @@ REQUIRED_IDS = ('bs.Asset', 'bs.Asset.Current', 'bs.Asset.Current.Cash', 'bs.Ass
 OPTIONAL_REQUIRED_ITEMS_BY_STOCK = {
     "002027": {'bs.Asset.NonCurrent.IntangibleAssets'},
     "600426": {'bs.Equity.ParentOwnersEquity'},
+    "000001": {'bs.Equity.ParentOwnersEquity'},
 }
 # Report-specific exceptions to required nonzero balance-sheet items.
 SOURCE_REQUIRED_ITEM_EXCEPTIONS = {

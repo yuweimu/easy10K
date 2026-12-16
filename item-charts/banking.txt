@@ -51,6 +51,7 @@ bs.Liability.RepoLiabilities|卖出回购金融资产款
 bs.Liability.CustomerDeposits|吸收存款
 bs.Liability.EmployeeBenefitsPayable|应付职工薪酬
 bs.Liability.TaxesPayable|应交税费
+bs.Liability.BondSecuritiesIssued|已发行债务证券
 bs.Liability.InterestPayable|应付利息
 bs.Liability.BondsPayable|应付债券
 bs.Liability.DeferredIncome|递延收益
@@ -84,6 +85,8 @@ is.TotalRevenue.NetInterestIncome|利息净收入
 is.TotalRevenue.NetInterestIncome.InterestIncome|利息收入
 is.TotalRevenue.NetInterestIncome.InterestExpense|利息支出
 is.TotalRevenue.FeeIncome|手续费及佣金净收入
+
+
 is.TotalRevenue.FeeIncome.Gross|手续费及佣金收入
 is.TotalRevenue.FeeIncome.CommissionExpenses|手续费及佣金支出
 is.TotalRevenue.InvestmentIncome|投资收益
