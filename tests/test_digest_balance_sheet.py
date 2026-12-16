@@ -6,8 +6,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from digest_bs import REQUIRED_IDS, check_report, main, parse_cell_amount
+from digest_bs import REQUIRED_IDS, accounting_equations, check_report, main, parse_cell_amount
 from line_item_chart import LineItemChart
+from statement_models import ParsedStatement
 
 
 class DigestLineItemsTests(unittest.TestCase):
@@ -86,6 +87,27 @@ class DigestLineItemsTests(unittest.TestCase):
             required_issues = [issue for issue in result["issues"] if issue.startswith("Required items")]
             self.assertEqual(len(required_issues), int(bool(failed_ids)))
             self.assertTrue(any(check["check"] == "parent_sum" for check in result["checks"]))
+
+    def test_excluded_subtotals_still_count_toward_their_parent_totals(self):
+        for parent, item, detail in (
+            ('bs.Asset.Current', 'Inventories', 'Materials'),
+            ('bs.Liability.Current', 'EmployeeBenefitsPayable', 'Salary'),
+            ('bs.Liability.Current', 'TaxesPayable', 'TaxFee'),
+        ):
+            with self.subTest(item=item):
+                subtotal = f"{parent}.{item}"
+                child = f"{subtotal}.{detail}"
+                state = ParsedStatement(
+                    amounts={parent: Decimal(60), subtotal: Decimal(60), child: Decimal(20)},
+                    labels={child: detail},
+                )
+                equations = list(accounting_equations(
+                    state, {"issues": [], "checks": []}, {"pdf_hash": "test"}, self.chart,
+                    Decimal(0), Decimal(0),
+                ))
+                self.assertNotIn(subtotal, [equation.target for equation in equations])
+                parent_equation = next(equation for equation in equations if equation.target == parent)
+                self.assertEqual(parent_equation.terms, ((subtotal, 1),))
 
     def test_parent_mismatch_fails_and_tolerance_is_recorded(self):
         values = dict(self.values)

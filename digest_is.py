@@ -315,6 +315,15 @@ def accounting_equations(state, result):
                 children.append('is.CreditImpairmentLosses')
                 credit_impairment_is_cost_child = True
         if children:
+            optional_terms = []
+            non_reclassifiable = 'is.OCI.ParentOwners.NotClassify'
+            if parent == 'is.OCI.ParentOwners' and non_reclassifiable in children:
+                detail = [item_id for item_id in values if item_id_parent(item_id) == non_reclassifiable]
+                # Include all non-reclassifiable detail or none of it. If the
+                # report gives no detail, use the reported subtotal as the rollup.
+                optional_terms = detail or [non_reclassifiable]
+                if detail:
+                    children = [item_id for item_id in children if item_id != non_reclassifiable] + detail
             # Investment income from associates and joint ventures (4401) is
             # disclosed as a component already included in the 44 total.
             if parent == 'is.InvestmentIncome' and 'is.InvestmentIncome.01' in children:
@@ -336,7 +345,9 @@ def accounting_equations(state, result):
                 print_skipped_subtotal(result["pdf_hash"], parent,
                                        "zero revenue parent was derived from detail rows")
                 continue
-            add("children_sum", parent, [(item_id, 1) for item_id in children])
+            add("children_sum", parent, [(item_id, 1) for item_id in children],
+                coefficient_options=tuple((item_id, (1, 0)) for item_id in optional_terms),
+                coefficient_groups=(tuple(optional_terms),) if len(optional_terms) > 1 else ())
     revenue = 'is.TotalRevenue' if 'is.TotalRevenue' in values else 'is.TotalRevenue.OperatingRevenue'
     finance_label = state.labels.get('is.TotalCosts.FinancialExpenses', "")
     finance_net_income = (

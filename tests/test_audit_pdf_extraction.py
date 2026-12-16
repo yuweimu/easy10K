@@ -25,6 +25,10 @@ def sample_report():
     return report
 
 
+def unnumber_markdown_rows(markdown):
+    return re.sub(r"(?m)^ *\d+ (?=\|)", "", markdown)
+
+
 class AuditPDFExtractionTests(unittest.TestCase):
     def test_reporting_date_sources_disagreement_is_an_audit_issue(self):
         report = sample_report()
@@ -127,7 +131,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
                 self.assertIn("Saved PDF text  (balance_sheet.text):", plain)
                 self.assertNotIn("Saved PDF text  (income_statement.text)", plain)
                 width_row = "| 应收账款 | 3.00 |  |"
-                self.assertIn(f"\033[96m{width_row}\033[0m" if color else width_row, console)
+                self.assertIn(f"\033[91m{width_row}\033[0m" if color else width_row, console)
                 amount_row = "| 存货 | 4.00 |  |"
                 self.assertIn(f"\033[96m{amount_row}\033[0m" if color else amount_row, console)
                 for line in (
@@ -138,7 +142,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
                     "|流动负债  |  300  |  400|",
                 ):
                     self.assertIn(line, plain)
-                self.assertIn("\n| 货币资金 | 1.00 | 2.00 |\n", plain)
+                self.assertRegex(plain, r"\n *\d+ \| 货币资金 \| 1\.00 \| 2\.00 \|\n")
                 self.assertIn("\n存货 4.00 5.00\n", plain)
                 self.assertIn("\n\n公司负责人：\n", plain)
                 audit_json = (Path(directory) / "audit.json").read_text()
@@ -297,6 +301,55 @@ class AuditPDFExtractionTests(unittest.TestCase):
         result = audit_report(report, Path("report.pdf"))
         self.assertEqual(result["statements"]["cash_flow_statement"]["missing_numeric_amount_sum"], 0)
 
+    def test_amounts_between_two_label_fragments_match_markdown(self):
+        prefix = "以公允价值计量且其变动"
+        fixtures = [
+            ("计入当期损益的金融资产", "88,712,600.00"),
+            ("计入其他综合收益的金融资产", "667,920,043.75"),
+        ]
+        statement = Statement(
+            "合并资产负债表",
+            rows=[["项目", "本期", "上期"],
+                  *[[prefix + suffix, amount, amount] for suffix, amount in fixtures]],
+            text="\n\n".join(f"  {prefix}\n    {amount}    {amount}\n{suffix}"
+                             for suffix, amount in fixtures),
+        )
+        report = sample_report()
+        report.balance_sheet = statement
+
+        with redirect_stdout(io.StringIO()) as output, patch("sys.stdout.isatty", return_value=True):
+            _print_flagged_markdown(report, {}, verbose=True)
+        self.assertNotIn("\033[96m", output.getvalue())
+        result = audit_report(report, Path("report.pdf"))
+        self.assertEqual(result["statements"]["balance_sheet"]["missing_numeric_amount_sum"], 0)
+
+        suffix, amount = fixtures[1]
+        statement.rows.pop()
+        with redirect_stdout(io.StringIO()) as output, patch("sys.stdout.isatty", return_value=True):
+            _print_flagged_markdown(report, {})
+        self.assertIn(f"\033[38;5;208m|{prefix}{suffix}  |  {amount}  |  {amount}|\033[0m", output.getvalue())
+
+    def test_empty_duplicate_label_does_not_consume_populated_source_row(self):
+        report = sample_report()
+        label = "利息收入"
+        amounts = ["108,493,432.67", "127,341,616.21"]
+        source_line = "  ".join([label, *amounts])
+        statement = Statement(
+            "合并利润表",
+            rows=[["项目", "本期", "上期"], [label, "", ""], [label, *amounts]],
+            text=f"{label}\n{source_line}",
+        )
+        report.income_statement = statement
+
+        with redirect_stdout(io.StringIO()) as output, patch("sys.stdout.isatty", return_value=True):
+            _print_flagged_markdown(report, {}, verbose=True)
+
+        self.assertNotIn("\033[96m", output.getvalue())
+        statement.rows[-1][-1] = ""
+        result = audit_report(report, Path("report.pdf"))
+        self.assertEqual(result["statements"]["income_statement"]["missing_numeric_amount_examples"],
+                         amounts[1:])
+
     def test_equity_heading_does_not_consume_total_amounts(self):
         report = sample_report()
         amounts = ["63,401,922,963.53", "61,840,349,851.34"]
@@ -397,6 +450,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
                     _print_flagged_markdown(report, {"income_statement": (set(), Counter())})
 
                 markdown, source_dump = output.getvalue().split("Saved PDF text", 1)
+                markdown = unnumber_markdown_rows(markdown)
                 merged_row = "|" + "  |  ".join([prefix + suffix, *values]) + "|"
                 self.assertEqual(markdown.splitlines().count(merged_row), 1)
                 self.assertNotIn(f"\n|{suffix} ", markdown)
@@ -423,11 +477,34 @@ class AuditPDFExtractionTests(unittest.TestCase):
                     _print_flagged_markdown(report, {"cash_flow_statement": (set(), Counter())})
 
                 markdown = output.getvalue().split("Saved PDF text", 1)[0]
-                row = next(line for line in markdown.splitlines() if prefix + suffix in line)
+                row = next(line for line in unnumber_markdown_rows(markdown).splitlines()
+                           if prefix + suffix in line)
                 self.assertEqual(
                     [cell.strip() for cell in row.strip("|").split("|")],
                     [prefix + suffix, "", first, second],
                 )
+
+    def test_cash_flow_suggestions_keep_adjacent_amount_rows_separate(self):
+        subtotal = "筹资活动现金流出小计"
+        net = "筹资活动产生的现金流量净额"
+        source_rows = [
+            [subtotal, "28,006,247,241.49", "27,601,874,102.30"],
+            [net, "-5,695,461,733.08", "-5,163,241,695.32"],
+        ]
+        report = sample_report()
+        report.cash_flow_statement = Statement(
+            "合并现金流量表",
+            rows=[["项目", "本期", "上期"]],
+            text="\n\n".join("    ".join(row) for row in source_rows),
+        )
+
+        with redirect_stdout(io.StringIO()) as output, patch("sys.stdout.isatty", return_value=True):
+            _print_flagged_markdown(report, {})
+
+        markdown = output.getvalue().split("Saved PDF text", 1)[0]
+        for row in source_rows:
+            self.assertIn("\033[38;5;208m|" + "  |  ".join(row) + "|\033[0m", markdown)
+        self.assertNotIn(subtotal + net, markdown)
 
     def test_cash_flow_wrap_is_checked_before_matching_a_heading(self):
         prefix = "筹资活动产生 /（使用）的现金流量"
@@ -446,6 +523,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
 
         markdown = output.getvalue().split("Saved PDF text", 1)[0]
         merged_row = "|" + "  |  ".join([prefix + "净额", *amounts]) + "|"
+        markdown = unnumber_markdown_rows(markdown)
         self.assertEqual(markdown.splitlines().count(merged_row), 1)
         self.assertNotIn("\n|净额 ", markdown)
 
@@ -477,6 +555,49 @@ class AuditPDFExtractionTests(unittest.TestCase):
         )
         statement.rows.clear()
         self.assertEqual(_missing_source_label_lines(statement, "income_statement", lines), {0})
+
+    def test_wrapped_label_with_no_amounts_matches_the_complete_markdown_label(self):
+        prefix = "其中：子公司吸收少数股东投资"
+        suffix = "收到的现金"
+        statement = Statement(
+            "合并现金流量表",
+            rows=[["项目", "本期", "上期"], [prefix + suffix, "", ""]],
+            text=f"  {prefix}\n\n{suffix}\n",
+        )
+        lines = statement.text.splitlines()
+        self.assertEqual(_missing_source_label_lines(
+            statement, "cash_flow_statement", lines, include_label_only=True,
+        ), set())
+
+        statement.rows.pop()
+        self.assertEqual(_missing_source_label_lines(
+            statement, "cash_flow_statement", lines, include_label_only=True,
+        ), {0})
+        self.assertEqual(_missing_source_label_lines(statement, "cash_flow_statement", lines), set())
+
+    def test_cash_flow_label_wrap_skips_page_number_and_company_report_header(self):
+        prefix = "处置固定资产、无形资产和其他长期资产收"
+        suffix = "回的现金净额"
+        amounts = ["6,963.13", "614,177.29"]
+        statement = Statement(
+            "合并现金流量表",
+            rows=[["项目", "本期", "上期"], [prefix + suffix, *amounts]],
+            text=(f"{prefix}    {amounts[0]}    {amounts[1]}\n\n"
+                  "                  21\n"
+                  "招商局公路网络科技控股股份有限公司2018 年第一季度报告全文\n\n"
+                  f"{suffix}\n"),
+        )
+        report = sample_report()
+        report.cash_flow_statement = statement
+        result = audit_report(report, Path("report.pdf"))
+        self.assertEqual(result["statements"]["cash_flow_statement"]["missing_numeric_amount_sum"], 0)
+        self.assertFalse(any("source labels missing" in issue for issue in result["issues"]))
+
+        statement.rows.pop()
+        with redirect_stdout(io.StringIO()) as output, patch("sys.stdout.isatty", return_value=True):
+            _print_flagged_markdown(report, {})
+        row = "|" + "  |  ".join([prefix + suffix, *amounts]) + "|"
+        self.assertIn(f"\033[38;5;208m{row}\033[0m", output.getvalue())
 
     def test_statement_rows_must_match_width_across_the_entire_statement(self):
         report = sample_report()

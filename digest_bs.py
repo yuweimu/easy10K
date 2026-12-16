@@ -137,8 +137,6 @@ SOURCE_PARENT_SUM_EXCEPTIONS = {
     "9947a6cbccc9a1b057742b6a21b7c26c": {'bs.Equity.ParentOwnersEquity'},
 }
 
-SUBTOTAL_CHECK_EXCLUSIONS = {'bs.Asset.Current.OtherReceivables', 'bs.Liability.Current.OtherPayables'}
-
 
 def parse_balance_sheet(markdown: str, item_chart: LineItemChart, pdf_hash: str | None = None,
                         stock_code: str | None = None) -> ParsedStatement:
@@ -147,32 +145,14 @@ def parse_balance_sheet(markdown: str, item_chart: LineItemChart, pdf_hash: str 
                             stock_code=stock_code)
 
 
-def has_nonzero_receivables_subtotal(amounts: dict[str, Decimal]) -> bool:
-    return all(item_id in amounts and amounts[item_id] != 0
-               for item_id in ('bs.Asset.Current.TradeReceivables', *('bs.Asset.Current.NotesReceivable', 'bs.Asset.Current.AccountsReceivable')))
-
-
 PAYABLES_TOTAL_ID = 'bs.Liability.Current.TradePayables'
 PAYABLE_COMPONENT_IDS = ('bs.Liability.Current.NotesPayable', 'bs.Liability.Current.AccountsPayable')
-
-
-def has_nonzero_payables_subtotal(amounts: dict[str, Decimal]) -> bool:
-    return all(item_id in amounts and amounts[item_id] != 0
-               for item_id in (PAYABLES_TOTAL_ID, *PAYABLE_COMPONENT_IDS))
 
 
 def subtotal_children(parent_id: str, amounts: dict[str, Decimal],
                       reporting_date: str | date | None, *,
                       present_items: set[str] | None = None) -> list[str]:
     """Select subtotal children using the hierarchy for the report's period."""
-    if parent_id == 'bs.Asset.Current.TradeReceivables':
-        if not has_nonzero_receivables_subtotal(amounts):
-            return []
-        return [item_id for item_id in ('bs.Asset.Current.NotesReceivable', 'bs.Asset.Current.AccountsReceivable') if item_id in amounts]
-    if parent_id == PAYABLES_TOTAL_ID:
-        if not has_nonzero_payables_subtotal(amounts):
-            return []
-        return [item_id for item_id in PAYABLE_COMPONENT_IDS if item_id in amounts]
     children = [item_id for item_id in amounts if item_id_parent(item_id) == parent_id]
     if parent_id == 'bs.Asset.Current' and 'bs.Asset.Current.TradeReceivables' in (
             present_items if present_items is not None else amounts):
@@ -210,8 +190,7 @@ def _subtotal_equation(parent_id, children):
                   for item_id in children)
     options = tuple((item_id, (-1, 1)) for item_id in children
                     if item_id == 'bs.Equity.ParentOwnersEquity.TreasuryShares')
-    return Equation("parent_sum", parent_id, terms, coefficient_options=options,
-                    warning_only=parent_id == 'bs.Equity.ParentOwnersEquity.OtherEquity')
+    return Equation("parent_sum", parent_id, terms, coefficient_options=options)
 
 
 def resolve_balance_sheet_shifted_amounts(
@@ -278,26 +257,14 @@ def accounting_equations(state, result, row, chart, absolute_tolerance, relative
             and any(amounts.get(item_id) for item_id in ('bs.Asset.Current.NotesReceivable', 'bs.Asset.Current.AccountsReceivable'))):
         issues.append(f"Item {'bs.Asset.Current.TradeReceivables'}: missing amount for 应收票据及应收账款")
     for parent_id, parent_amount in amounts.items():
-        if parent_id in SUBTOTAL_CHECK_EXCLUSIONS:
+        # Four-segment items still contribute to their parent totals, but
+        # their own detail rows need not reconcile to the reported amount.
+        if parent_id.count(".") == 3:
             continue
         if parent_id in SOURCE_PARENT_SUM_EXCEPTIONS.get(row["pdf_hash"], set()):
             checks.append({"check": "source_report_parent_sum_exception",
                            "pdf_hash": row["pdf_hash"], "item_id": parent_id,
                            "amount": str(parent_amount), "passed": True})
-            continue
-        if parent_id == 'bs.Asset.Current.TradeReceivables' and not has_nonzero_receivables_subtotal(amounts):
-            _print_skipped_subtotal_if_chart_has_children(
-                chart, row["pdf_hash"], parent_id,
-                "receivable components are not all nonzero",
-                original_names.get(parent_id, state.labels[parent_id]),
-            )
-            continue
-        if parent_id == PAYABLES_TOTAL_ID and not has_nonzero_payables_subtotal(amounts):
-            _print_skipped_subtotal_if_chart_has_children(
-                chart, row["pdf_hash"], parent_id,
-                "payable components are not all nonzero",
-                original_names.get(parent_id, state.labels[parent_id]),
-            )
             continue
         options = subtotal_child_options(parent_id, amounts, row.get("reporting_date"), set(state.amounts))
         def option_difference(children):
@@ -306,7 +273,7 @@ def accounting_equations(state, result, row, chart, absolute_tolerance, relative
                                       relative_tolerance, preserve_zero_scale=True)
             return (not check["passed"], Decimal(check["difference"]))
         children = min(options, key=option_difference)
-        if not children and parent_id not in ('bs.Asset.Current.TradeReceivables', PAYABLES_TOTAL_ID):
+        if not children:
             _print_skipped_subtotal_if_chart_has_children(
                 chart, row["pdf_hash"], parent_id,
                 "no mapped child items are available",

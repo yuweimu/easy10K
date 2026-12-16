@@ -9,9 +9,9 @@ from statement_tolerance import subtotal_tolerance
 def resolve_coefficients(equation, amounts, absolute_tolerance, relative_tolerance):
     """Return selected terms and search evidence, without modifying amounts.
 
-    Fixed terms never change. Declared groups share one coefficient. Ties
-    prefer the original coefficients, then the declared option order. Missing
-    and zero amounts retain their preferred sign without expanding the search.
+    Fixed terms never change. Declared groups share one coefficient. Passing
+    combinations take priority; ties prefer original coefficients, then option
+    order. Missing and zero amounts do not expand the search.
     """
     options = dict(getattr(equation, "coefficient_options", ()))
     if not options:
@@ -22,8 +22,8 @@ def resolve_coefficients(equation, amounts, absolute_tolerance, relative_toleran
     if options.keys() - preferred.keys():
         raise ValueError("Coefficient options refer to absent equation terms")
     for item_id, choices in options.items():
-        if not choices or any(choice not in (-1, 1) for choice in choices):
-            raise ValueError("Ambiguous coefficients must be +1 or -1")
+        if not choices or any(choice not in (-1, 0, 1) for choice in choices):
+            raise ValueError("Ambiguous coefficients must be -1, 0, or +1")
         if preferred[item_id] not in choices:
             raise ValueError("Preferred coefficient is not an allowed option")
     groups = list(getattr(equation, "coefficient_groups", ()))
@@ -54,10 +54,11 @@ def resolve_coefficients(equation, amounts, absolute_tolerance, relative_toleran
                      for item_id, coefficient in terms), Decimal(0))
         difference = abs(target - total)
         tolerance = subtotal_tolerance(target, total, absolute_tolerance, relative_tolerance)
-        passing += int(not missing and difference <= tolerance)
+        passed = not missing and difference <= tolerance
+        passing += int(passed)
         combinations += 1
-        score = (difference, sum(selected[item_id] != coefficient
-                                 for item_id, coefficient in equation.terms))
+        score = (not passed, difference, sum(selected[item_id] != coefficient
+                                             for item_id, coefficient in equation.terms))
         if best is None or score < best:
             best, best_terms = score, terms
     return best_terms, {

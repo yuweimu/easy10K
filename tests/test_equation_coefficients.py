@@ -57,6 +57,32 @@ class CoefficientResolutionTests(unittest.TestCase):
         self.assertFalse(check["passed"])
         self.assertEqual(check["coefficient_resolution"]["combinations_checked"], 2)
 
+    def test_parent_oci_uses_all_or_none_of_non_reclassifiable_detail(self):
+        parent = "is.OCI.ParentOwners"
+        non_reclassifiable = parent + ".NotClassify"
+        benefit = non_reclassifiable + ".BenefitPlanRemeasurements"
+        tax = non_reclassifiable + ".TaxEffects"
+        for reported, passed, coefficient in (
+            ("3119811.68", True, 0),
+            ("-42704028.35", True, 1),
+            ("-41880188.32", False, 1),  # Would pass if only the tax term were dropped.
+        ):
+            with self.subTest(reported=reported):
+                state = ParsedStatement(amounts={
+                    parent: Decimal(reported),
+                    parent + ".WillClassify": Decimal("3119811.68"),
+                    benefit: Decimal("-45000000.00"),
+                    tax: Decimal("-823840.03"),
+                })
+                equations = income_equations(state, {"pdf_hash": "test", "issues": []})
+                parent_check = next(eq for eq in equations if eq.target == parent)
+                check = self.check(parent_check, state.amounts)
+                self.assertEqual(check["passed"], passed)
+                self.assertEqual(check["coefficients"][benefit], coefficient)
+                self.assertEqual(check["coefficients"][tax], coefficient)
+                child_check = next(eq for eq in equations if eq.target == non_reclassifiable)
+                self.assertEqual(self.check(child_check, state.amounts)["children_sum"], "-45823840.03")
+
     def test_zero_terms_do_not_expand_the_search(self):
         equation = Equation("subtotal", "is.OperatingProfit", (("is.AssetDisposalGains", -1),),
                             coefficient_options=(("is.AssetDisposalGains", (-1, 1)),))

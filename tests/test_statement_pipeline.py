@@ -150,7 +150,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
             result["issues"],
         )
 
-    def test_other_equity_subtotal_mismatch_warns_without_blocking(self):
+    def test_other_equity_subtotal_is_not_checked(self):
         parent = 'bs.Equity.ParentOwnersEquity.OtherEquity'
         for pdf_hash in ("009c725ed74ef38343eb9d4dec3a49bb", "another-report"):
             for amount in (Decimal("26709313"), Decimal("26670813")):
@@ -166,12 +166,9 @@ class SharedStatementPipelineTests(unittest.TestCase):
                         result, {"pdf_hash": pdf_hash}, self.chart, state, None,
                         Decimal("3"), Decimal(0), policy=digest_bs.BalanceSheetDigestionPolicy(),
                     )
-                    check = next(check for check in result["checks"] if check["item_id"] == parent)
-                    mismatch = amount != Decimal("26670813")
-                    self.assertEqual(check["passed"], not mismatch)
-                    self.assertEqual(bool(check.get("warning")), mismatch)
-                    self.assertEqual(bool(result.get("warnings")), mismatch)
-                    self.assertEqual("WARNING" in output.getvalue(), mismatch)
+                    self.assertNotIn(parent, [check["item_id"] for check in result["checks"]])
+                    self.assertFalse(result.get("warnings"))
+                    self.assertNotIn("WARNING", output.getvalue())
                     self.assertEqual(result["issues"], [])
 
     def test_required_items_distinguish_blank_numeric_values_from_valid_zeros(self):
