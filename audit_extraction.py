@@ -14,7 +14,7 @@ import sys
 import textwrap
 import unicodedata
 
-from extract import (CHINESE_NOTE_SUFFIX, COMBINED_AMOUNT, STATEMENTS, ReportExtraction,
+from extract import (BALANCE_SHEET_SECTION_LABELS, CHINESE_NOTE_SUFFIX, COMBINED_AMOUNT, STATEMENTS, ReportExtraction,
                      Statement, _statement_item_names, extract_report)
 from line_item_storage import LineItemStorage
 from exported_markdown import load_exported_markdown, markdown_source
@@ -269,7 +269,8 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
                         wrapped_label_index = previous_index
                 else:
                     joined = previous_cells[0] + cells[0]
-                    if _audit_label(joined, family) in complete_labels:
+                    if (_audit_label(joined, family) in complete_labels
+                            and not _starts_separate_balance_sheet_row(previous_cells[0], cells[0], family, complete_labels)):
                         cells[0] = joined
                         wrapped_label_index = previous_index
             break
@@ -317,6 +318,13 @@ def _audit_label(value: str, family: str) -> str:
             and raw.endswith("净额")):
         return label + "净额"
     return label
+
+
+def _starts_separate_balance_sheet_row(prefix: str, label: str, family: str, complete_labels: set[str]) -> bool:
+    """A section heading followed by a complete account is not a wrapped label."""
+    return (family == "balance_sheet"
+            and _audit_label(prefix, family) in BALANCE_SHEET_SECTION_LABELS
+            and _audit_label(label, family) in complete_labels)
 
 
 def _missing_source_label_lines(statement: Statement, family: str, lines: list[str], *,
@@ -408,6 +416,8 @@ def _missing_source_label_lines(statement: Statement, family: str, lines: list[s
                             if joined in known_labels and joined not in (label, normalized_label(following)):
                                 suffix = following
                                 joined_candidate = joined
+                        if _starts_separate_balance_sheet_row(label_text, suffix, family, known_labels):
+                            joined_candidate = ""
                         if suffix and joined_candidate in known_labels:
                             continuation_lines.add(next_index)
                             if joined_candidate not in markdown_labels:
@@ -639,7 +649,8 @@ def _print_flagged_markdown(report: ReportExtraction,
                         suffix = "".join(
                             span.group().strip() for span in spans[following_amounts[-1] + 1:]
                         )
-                    if suffix and normalize_statement_label(label_prefix + suffix) in complete_labels:
+                    if (suffix and normalize_statement_label(label_prefix + suffix) in complete_labels
+                            and not _starts_separate_balance_sheet_row(label_prefix, suffix, family, complete_labels)):
                         return suffix, following_index
                 break
 

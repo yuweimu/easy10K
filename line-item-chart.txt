@@ -139,7 +139,6 @@ bs.Liability.Current|流动负债
 bs.Liability.Current.ShortTermBorrowings|短期借款
 bs.Liability.Current.MoneyMarginPayable|应付货币保证金
 bs.Liability.Current.CentralBankBorrowings|向中央银行借款
-bs.Liability.Current.CentralBankBorrowings|负债向中央银行借款
 bs.Liability.Current.InterbankBorrowings|拆入资金
 bs.Liability.Current.TradingFinancialLiabilities|交易性金融负债
 bs.Liability.Current.FVTPL|以公允价值计量且其变动计入当期损益的金融负债

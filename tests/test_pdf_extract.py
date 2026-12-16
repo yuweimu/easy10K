@@ -10,14 +10,30 @@ from unittest.mock import call, patch
 import pymupdf
 
 from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement_region,
-                     _find_statement_tables,
+                     _bank_statement_text_rows, _find_statement_tables,
+                     _match_statement_heading, _score_statement_heading,
                      _recover_group_and_bank_rows, _recover_split_balance_rows,
                      _recover_combined_flow_rows, _split_combined_row,
                      _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
                      detect_statement_title as statement_title, extract_report, main)
 
 
+def heading_evidence(title, lines=()):
+    return _score_statement_heading(_match_statement_heading(title), lines)
+
+
 class PDFExtractTests(unittest.TestCase):
+    def test_bank_balance_sheet_fallback_keeps_liability_heading_and_note_separate(self):
+        borrowing = ["向中央银行借款", "四、18", "31,120,000", "4,250,000", "31,000,000", "4,100,000"]
+        without_note = ["拆入资金", "2,877,113", "3,049,215", "2,050,000", "3,000,000"]
+        lines = [((index * 80, y, index * 80 + 40, y + 10), text)
+                 for y, row in ((20, ["负债"]), (40, borrowing), (60, without_note))
+                 for index, text in enumerate(row)]
+
+        self.assertEqual(_bank_statement_text_rows(lines, 0, 100, balance_sheet=True, table_width=6), [
+            ["负债", "", "", "", "", ""], borrowing, [without_note[0], "", *without_note[1:]],
+        ])
+
     def test_continuation_restores_missing_outer_columns_and_merges_strict_fragments(self):
         rows = [
             ["外币财务报表折算差额", "七、77", "-18,223,704.00", "8,405,590.28"],
@@ -57,15 +73,13 @@ class PDFExtractTests(unittest.TestCase):
         self.assertEqual(recovered, rows)
         self.assertEqual(table.rows, grid_rows)
 
-    def test_balance_sheet_heading_rejects_first_adoption_adjustment_caption(self):
+    def test_balance_sheet_heading_ranks_first_adoption_adjustment_caption_lower(self):
         rows = ["流动资产：", "货币资金 100 90", "结算备付金", "拆出资金",
                 "交易性金融资产 50 40", "衍生金融资产", "应收票据 20 20"]
-        for header, expected in (
-            ("项目 2020 年12 月31 日 2021 年1 月1 日 调整数", None),
-            ("项目 2021 年12 月31 日 2020 年12 月31 日", "合并资产负债表"),
-        ):
-            with self.subTest(header=header):
-                self.assertEqual(statement_title("合并资产负债表", ["单位:元", header, *rows]), expected)
+        adjustment = heading_evidence("合并资产负债表", ["单位:元", "项目 2020 年12 月31 日 2021 年1 月1 日 调整数", *rows])
+        regular = heading_evidence("合并资产负债表", ["单位:元", "项目 2021 年12 月31 日 2020 年12 月31 日", *rows])
+        self.assertTrue(adjustment.note_table)
+        self.assertGreater(regular.rank(), adjustment.rank())
 
     def test_clean_balance_sheet_compacts_spurious_columns_and_separates_section_label(self):
         rows = [
@@ -114,7 +128,7 @@ class PDFExtractTests(unittest.TestCase):
         recover.assert_not_called()
         self.assertIsNone(report.income_statement)
 
-    def test_income_heading_rejects_variance_analysis_columns(self):
+    def test_income_heading_ranks_variance_analysis_columns_lower(self):
         rows = [
             "销售费用 33,110,834.66 269,490,632.88",
             "研发费用 178,852,750.23 261,641,199.63",
@@ -125,8 +139,10 @@ class PDFExtractTests(unittest.TestCase):
         ]
         caption = ["单位：元 币种：人民币", "年初至报告期期 上年年初至报告期"]
         variance_header = [*caption, "报表项目 增减幅度% 原因", "末金额 期末金额"]
-        self.assertIsNone(statement_title("（2）利润表", [*variance_header, *rows]))
-        self.assertEqual(statement_title("利润表", [*caption, "项目 本期金额 上期金额", *rows]), "利润表")
+        variance = heading_evidence("（2）利润表", [*variance_header, *rows])
+        regular = heading_evidence("利润表", [*caption, "项目 本期金额 上期金额", *rows])
+        self.assertTrue(variance.note_table)
+        self.assertGreater(regular.rank(), variance.rank())
 
     def test_combined_income_keeps_comprehensive_income_after_diluted_eps(self):
         lines = [
@@ -232,10 +248,28 @@ class PDFExtractTests(unittest.TestCase):
             "存货 （五） 3,441,302 2,871,233",
         ]
         title = "合并资产负债表"
-        self.assertEqual(statement_title(title, rows), title)
+        self.assertTrue(heading_evidence(title, rows).ordered_rows)
         rows[2] = "资产 附注五 期末余额 年初余额"
-        self.assertEqual(statement_title(title, rows), title)
-        self.assertIsNone(statement_title(title, rows[:2] + rows[3:]))
+        self.assertTrue(heading_evidence(title, rows).ordered_rows)
+        self.assertFalse(heading_evidence(title, rows[:2] + rows[3:]).ordered_rows)
+
+    def test_consolidated_balance_sheet_accepts_opening_balance_caption(self):
+        caption = "项目 附注 期末余额 期初余额"
+        rows = [
+            "流动资产：",
+            "货币资金 七、1 5,033,501,000.23 2,878,044,162.40",
+            "以公允价值计量且其变动计入当期",
+            "七、2 234,960.00 234,600.00",
+            "损益的金融资产",
+            "应收票据 七、4 573,711,969.42 858,019,636.14",
+            "应收账款 七、5 1,438,654,313.38 922,078,089.08",
+            "预付款项 七、6 93,961,816.56 87,775,416.94",
+            "应收利息",
+            "应收股利",
+        ]
+        title = "合并资产负债表"
+        self.assertFalse(heading_evidence(title, ["单位:元", *rows]).ordered_rows)
+        self.assertTrue(heading_evidence(title, ["单位:元", caption, *rows]).ordered_rows)
 
     def test_generic_bank_titles_use_explicit_group_and_bank_columns(self):
         cases = [
@@ -257,8 +291,8 @@ class PDFExtractTests(unittest.TestCase):
         for title, caption, data in cases:
             with self.subTest(title=title):
                 rows = [caption, "金额单位为人民币百万元", "本集团 本行", *data]
-                self.assertEqual(statement_title(f"未经审计{title}", rows), title)
-                self.assertIsNone(statement_title(f"未经审计{title}", rows[:2] + rows[3:]))
+                self.assertTrue(heading_evidence(f"未经审计{title}", rows).ordered_rows)
+                self.assertFalse(heading_evidence(f"未经审计{title}", rows[:2] + rows[3:]).ordered_rows)
 
     def test_balance_sheet_detail_rows_do_not_reset_heading_anchors(self):
         rows = [
@@ -275,7 +309,7 @@ class PDFExtractTests(unittest.TestCase):
             "应收款项 2,203 1,995",
             "买入返售金融资产 361 6,715",
         ]
-        self.assertEqual(statement_title("合并资产负债表", rows), "合并资产负债表")
+        self.assertTrue(heading_evidence("合并资产负债表", rows).ordered_rows)
 
     def test_group_and_bank_balance_sheet_header_corroborates_two_anchors(self):
         title = "合并及银行资产负债表"
@@ -287,8 +321,8 @@ class PDFExtractTests(unittest.TestCase):
             "拆出资金 471 421 504 448",
             "衍生金融资产 36 44 36 44",
         ]
-        self.assertEqual(statement_title(title, rows), title)
-        self.assertIsNone(statement_title(title, rows[:2] + rows[3:]))
+        self.assertTrue(heading_evidence(title, rows).ordered_rows)
+        self.assertFalse(heading_evidence(title, rows[:2] + rows[3:]).ordered_rows)
 
     def test_group_and_bank_income_heading(self):
         title = "合并及银行利润表"
@@ -327,8 +361,8 @@ class PDFExtractTests(unittest.TestCase):
                 ]
                 for conjunction in ("及", "和"):
                     title = f"合并{name}{conjunction}{name}"
-                    self.assertEqual(statement_title(f"{title}(续)", rows), title)
-                    self.assertIsNone(statement_title(title, rows[:2] + rows[3:]))
+                    self.assertTrue(heading_evidence(f"{title}(续)", rows).ordered_rows)
+                    self.assertFalse(heading_evidence(title, rows[:2] + rows[3:]).ordered_rows)
 
     def test_group_and_bank_recovery_keeps_notes_out_of_amounts(self):
         rows = _recover_group_and_bank_rows([
@@ -357,8 +391,8 @@ class PDFExtractTests(unittest.TestCase):
             "资产总计 3,237,323,805 3,021,819,887",
         ]
         title = "合并资产负债表"
-        self.assertEqual(statement_title(title, lines), title)
-        self.assertIsNone(statement_title(title, lines[:2] + lines[4:]))
+        self.assertTrue(heading_evidence(title, lines).ordered_rows)
+        self.assertFalse(heading_evidence(title, lines[:2] + lines[4:]).ordered_rows)
         rows = _recover_split_balance_rows(lines, include_header=True)
         self.assertEqual(rows[0], ["项目", "附注", "2026年6 月30 日", "2025年12 月31 日"])
         self.assertEqual(rows[2], ["现金及存放中央银行款项", "五、1", "123,417,614", "128,778,161"])
@@ -755,7 +789,7 @@ class PDFExtractTests(unittest.TestCase):
             with self.subTest(heading=heading), tempfile.TemporaryDirectory() as directory:
                 self.assertEqual(statement_title(heading, ["单位：元"]), title)
                 self.assertEqual(statement_title(heading + "（续）", ["单位：元"]), title)
-                self.assertIsNone(statement_title(heading))
+                self.assertEqual(statement_title(heading), title)
                 self.assertIsNone(statement_title("参见" + heading, ["单位：元"]))
                 self.assertIsNone(statement_title(heading + "相关项目", ["单位：元"]))
                 path = Path(directory) / "report.pdf"
@@ -846,7 +880,7 @@ class PDFExtractTests(unittest.TestCase):
                 self.assertEqual(statement_title(heading.replace("(", "（").replace(")", "）")), title)
                 self.assertIsNone(statement_title("参见" + heading))
                 self.assertIsNone(statement_title(heading + "相关项目"))
-                self.assertIsNone(statement_title(title + "(未经审计)"))
+                self.assertEqual(statement_title(title + "(未经审计)"), title)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "report.pdf"
             with pymupdf.open() as doc:
@@ -883,7 +917,7 @@ class PDFExtractTests(unittest.TestCase):
             with self.subTest(title=title):
                 self.assertEqual(statement_title(title, ["单位：元"]), title)
                 self.assertEqual(statement_title(title + "（续）", ["单位：元"]), title)
-                self.assertIsNone(statement_title(title))
+                self.assertEqual(statement_title(title), title)
                 self.assertIsNone(statement_title("参见" + title, ["单位：元"]))
                 self.assertIsNone(statement_title(title + "相关项目", ["单位：元"]))
         with tempfile.TemporaryDirectory() as directory:
@@ -915,7 +949,7 @@ class PDFExtractTests(unittest.TestCase):
             with self.subTest(heading=heading):
                 self.assertEqual(statement_title(heading, ["单位：元"]), title)
                 self.assertEqual(statement_title(heading.replace("（", "(").replace("）", ")"), ["单位：元"]), title)
-                self.assertIsNone(statement_title(heading))
+                self.assertEqual(statement_title(heading), title)
                 self.assertIsNone(statement_title("参见" + heading, ["单位：元"]))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "report.pdf"
@@ -1002,11 +1036,11 @@ class PDFExtractTests(unittest.TestCase):
     def test_metadata_lookahead_excludes_blank_and_short_unicode_lines(self):
         ignored = ["", "   ", "注", "123", "中文短", " a ", "................................", "  ....  "]
         title = "合并资产负债表"
-        self.assertEqual(statement_title(title, ignored * 2 + ["单位：元"]), title)
-        self.assertEqual(statement_title(title, ignored + ["其他文字"] * 4 + ["单位：元"]), title)
-        self.assertIsNone(statement_title(title, ignored + ["其他文字"] * 5 + ["单位：元"]))
-        self.assertIsNone(statement_title(title, ignored))
-        self.assertIsNone(statement_title(title, ["....文字"] * 5 + ["单位：元"]))
+        self.assertTrue(heading_evidence(title, ignored * 2 + ["单位：元"]).metadata)
+        self.assertTrue(heading_evidence(title, ignored + ["其他文字"] * 4 + ["单位：元"]).metadata)
+        self.assertFalse(heading_evidence(title, ignored + ["其他文字"] * 5 + ["单位：元"]).metadata)
+        self.assertFalse(heading_evidence(title, ignored).metadata)
+        self.assertFalse(heading_evidence(title, ["....文字"] * 5 + ["单位：元"]).metadata)
 
     def test_extraction_skips_short_lines_in_metadata_lookahead_across_pages(self):
         for cross_page in (False, True):
@@ -1057,12 +1091,12 @@ class PDFExtractTests(unittest.TestCase):
         ):
             with self.subTest(title=title, metadata=metadata):
                 for offset in range(5):
-                    self.assertEqual(statement_title(title, ["其他文字"] * offset + [metadata]), title)
-                self.assertIsNone(statement_title(title, ["其他文字"] * 5 + [metadata]))
-                self.assertIsNone(statement_title(title, ["其他文字"] * 5))
-                self.assertIsNone(statement_title(title))
-        self.assertIsNone(statement_title("合并资产负债表", ["2026年1—6月"]))
-        self.assertIsNone(statement_title("合并利润表", ["2018-12-31"]))
+                    self.assertTrue(heading_evidence(title, ["其他文字"] * offset + [metadata]).metadata)
+                self.assertFalse(heading_evidence(title, ["其他文字"] * 5 + [metadata]).metadata)
+                self.assertFalse(heading_evidence(title, ["其他文字"] * 5).metadata)
+                self.assertFalse(heading_evidence(title).metadata)
+        self.assertFalse(heading_evidence("合并资产负债表", ["2026年1—6月"]).metadata)
+        self.assertFalse(heading_evidence("合并利润表", ["2018-12-31"]).metadata)
 
     def test_heading_metadata_can_continue_on_next_page_within_five_lines(self):
         for title, field in (("合并资产负债表", "balance_sheet"),
@@ -1073,32 +1107,73 @@ class PDFExtractTests(unittest.TestCase):
                     path = Path(directory) / "report.pdf"
                     with pymupdf.open() as doc:
                         page = doc.new_page()
-                        page.insert_text(('50', 780), title, fontname="china-s")
+                        page.insert_text((50, 780), title, fontname="china-s")
                         page = doc.new_page()
                         for index, text in enumerate(["OTHER"] * offset + ["单位：元", "STATEMENT_BODY"]):
-                            page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
+                            page.insert_text((50, 50 + index * 30), text, fontname="china-s")
                         doc.save(path)
                     statement = getattr(extract_report(path), field)
-                    if offset < 5:
-                        self.assertIsNotNone(statement)
-                        self.assertIn("STATEMENT_BODY", statement.text)
-                        self.assertIn(2, statement.pages)
-                    else:
-                        self.assertIsNone(statement)
+                    self.assertIsNotNone(statement)
+                    self.assertIn("STATEMENT_BODY", statement.text)
+                    self.assertIn(2, statement.pages)
 
     def test_heading_does_not_borrow_metadata_from_next_statement(self):
-        self.assertIsNone(statement_title("合并资产负债表", ["合并利润表", "单位：元"]))
+        self.assertFalse(heading_evidence("合并资产负债表", ["合并利润表", "单位：元"]).metadata)
 
-    def test_extraction_ignores_heading_without_nearby_metadata(self):
+    def test_heading_ranking_keeps_best_candidate_even_without_strict_evidence(self):
+        cases = (
+            ((["合并资产负债表", "ONLY"],), 1, "ONLY"),
+            ((["合并资产负债表", "FIRST"], ["合并资产负债表", "SECOND"]), 1, "FIRST"),
+            ((["合并资产负债表", "FIRST"], ["合并资产负债表", "单位：元", "SECOND"]), 2, "SECOND"),
+            ((["合并资产负债表", "FIRST"], ["合并资产负债表", "货币资金 100 90", "应收票据 20 20"]), 2, "应收票据"),
+            ((["合并资产负债表", "FIRST"], ["合并资产负债表", "单位：元",
+               "项目 2020年12月31日 2021年1月1日 调整数", "ADJUSTMENT"]), 1, "FIRST"),
+            ((["合并资产负债表", "单位：元", "项目 2020年12月31日 2021年1月1日 调整数", "ONLY"],), 1, "ONLY"),
+        )
+        for pages, winner_page, body in cases:
+            with self.subTest(pages=pages), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "report.pdf"
+                with pymupdf.open() as doc:
+                    for lines in pages:
+                        page = doc.new_page()
+                        for index, line in enumerate(lines):
+                            page.insert_text((50, 50 + index * 25), line, fontname="china-s")
+                    doc.save(path)
+                statement = extract_report(path).balance_sheet
+                self.assertEqual(statement.pages, [winner_page])
+                self.assertIn(body, statement.text)
+                for other_page, lines in enumerate(pages, 1):
+                    if other_page != winner_page:
+                        self.assertNotIn(lines[-1], statement.text)
+
+    def test_heading_ranking_keeps_continuation_but_stops_at_parent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.pdf"
+            with pymupdf.open() as doc:
+                for lines in (
+                    ["合并资产负债表", "ASSETS"],
+                    ["合并资产负债表（续）", "LIABILITIES", "母公司资产负债表", "PARENT"],
+                ):
+                    page = doc.new_page()
+                    for index, line in enumerate(lines):
+                        page.insert_text((50, 50 + index * 25), line, fontname="china-s")
+                doc.save(path)
+            statement = extract_report(path).balance_sheet
+        self.assertEqual(statement.pages, [1, 2])
+        self.assertIn("ASSETS", statement.text)
+        self.assertIn("LIABILITIES", statement.text)
+        self.assertNotIn("PARENT", statement.text)
+
+    def test_extraction_prefers_heading_with_nearby_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "report.pdf"
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, text in enumerate(("合并利润表", "FALSE_POSITIVE", "NOT_METADATA", "MORE_TEXT")):
-                    page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
+                    page.insert_text((50, 50 + index * 30), text, fontname="china-s")
                 page = doc.new_page()
                 for index, text in enumerate(("合并利润表", "2026年1-6月", "ACTUAL_PROFIT")):
-                    page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
+                    page.insert_text((50, 50 + index * 30), text, fontname="china-s")
                 doc.save(path)
             result = extract_report(path)
             self.assertEqual(result.income_statement.pages, [2])

@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 from audit_extraction import (audit_extracted_reports, audit_report, audit_reports,
                               load_cached_report, main, _missing_source_label_lines,
-                              _print_flagged_markdown, _report_with_exported_markdown)
+                              _print_flagged_markdown, _report_with_exported_markdown,
+                              _statement_source_amount_rows)
 from extract import STATEMENTS, ReportExtraction, Statement
 
 
@@ -400,6 +401,28 @@ class AuditPDFExtractionTests(unittest.TestCase):
             _missing_source_label_lines(statement, "balance_sheet", statement.text.splitlines()),
             set(),
         )
+
+    def test_audit_keeps_liability_heading_out_of_bank_borrowing_suggestion(self):
+        borrowing = ["向中央银行借款", "四、18", "31,120,000", "4,250,000", "31,000,000", "4,100,000"]
+        statement = Statement(
+            "合并及银行资产负债表",
+            rows=[["向中央银行借款四、18", *borrowing[2:]]],
+            text="负债\n" + "    ".join(borrowing),
+        )
+        [source_row] = _statement_source_amount_rows(statement, "balance_sheet")
+        self.assertEqual(source_row.cells, borrowing)
+        self.assertEqual(source_row.wrapped_label_indices, ())
+
+        report = ReportExtraction("report.pdf", balance_sheet=statement)
+        with redirect_stdout(io.StringIO()) as output:
+            _print_flagged_markdown(report, {})
+        self.assertIn("|向中央银行借款", output.getvalue())
+        self.assertNotIn("|负债向中央银行借款", output.getvalue())
+
+        statement.rows = [["负债", "", "", "", "", ""], borrowing]
+        self.assertEqual(_missing_source_label_lines(
+            statement, "balance_sheet", statement.text.splitlines(), include_label_only=True,
+        ), set())
 
     def test_strict_audit_flags_known_source_labels_without_amounts(self):
         statement = Statement(
