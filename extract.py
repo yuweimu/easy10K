@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import sys
 from types import SimpleNamespace
+from typing import get_args
 
 import pymupdf
 
@@ -25,7 +26,7 @@ from report_metadata import (
     match_dates, match_reporting_dates, match_stock_code, match_title_reporting_date,
 )
 from line_item_chart import LineItemChart
-from line_item_storage import LineItemStorage
+from line_item_storage import LineItemStorage, ReportDigestionStage
 from exported_markdown import has_exported_markdown, markdown_source
 from report_sources import normalized_bbox, warm_statement_previews
 from statement_parsing import AMOUNT_UNIT_PATTERN, normalize_statement_label
@@ -2016,22 +2017,32 @@ def _parse_args() -> argparse.Namespace:
                         help="Extract one registered PDF by its hash, regardless of current stage, "
                              "and even when manually edited Markdown exists")
     parser.add_argument("--stock_code", help="Extract only reports for this stock code")
+    parser.add_argument("--stage", nargs="+", choices=get_args(ReportDigestionStage),
+                        help="Extract reports at these digestion stages (default: FileOK)")
     parser.add_argument("--ignore-stock-code", action="store_true",
                         help="Continue extraction when the PDF stock code differs from the registered code")
     parser.add_argument("--retry", action="store_true",
                         help="Retry reports currently at the ExtractErr stage")
     parser.add_argument("--verbose", "-v", action="store_true",
                         help="Print statement heading rankings and extracted Markdown to stdout")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.stage and args.retry:
+        parser.error("--stage cannot be combined with --retry")
+    if args.stage and args.pdf_hash:
+        parser.error("--stage cannot be combined with --hash")
+    return args
 
 
 def _load_reports(storage: LineItemStorage, pdf_hash: str | None,
-                  stock_code: str | None, retry: bool = False) -> list[dict]:
+                  stock_code: str | None, retry: bool = False,
+                  stages: list[str] | None = None) -> list[dict]:
     if pdf_hash:
         report = storage.get_report_by_hash(pdf_hash)
         reports = [report] if report and (not stock_code or report.get("stock_code") == stock_code) else []
     elif retry:
         reports = storage.get_reports_at_FileOK(stock_code=stock_code, retry=True)
+    elif stages:
+        reports = storage.get_reports_at_stages(tuple(stages), stock_code=stock_code)
     else:
         reports = (storage.get_reports_at_FileOK(stock_code=stock_code)
                    if stock_code else storage.get_reports_at_FileOK())
@@ -2175,7 +2186,7 @@ def main() -> int:
             print("DATABASE_URL is not configured", file=sys.stderr)
             return 1
         try:
-            reports = _load_reports(storage, args.pdf_hash, args.stock_code, args.retry)
+            reports = _load_reports(storage, args.pdf_hash, args.stock_code, args.retry, args.stage)
         except Exception as error:
             print(f"Unable to load reports: {error}", file=sys.stderr)
             return 1
@@ -2183,8 +2194,8 @@ def main() -> int:
             if args.pdf_hash:
                 print(f"No report found for hash {args.pdf_hash}.", file=sys.stderr)
                 return 1
-            stage = "ExtractErr" if args.retry else "FileOK"
-            print(f"No reports at {stage} stage.")
+            stage_description = ", ".join(args.stage) if args.stage else ("ExtractErr" if args.retry else "FileOK")
+            print(f"No reports at {stage_description} stage.")
             if args.stock_code:
                 try:
                     registered = storage.get_report_listing(args.stock_code)

@@ -19,7 +19,7 @@ from item_id_utils import canonical_item_id
 load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
 
 ReportDigestionStage = Literal[
-    "FileOK", "FileErr", "ExtractOK", "ExtractErr", "DuplicateDate",
+    "FileOK", "FileErr", "FileOCR", "ExtractOK", "ExtractErr", "DuplicateDate",
     "AuditOK", "AuditErr", "Deprecated", "BalanceOK", "BalanceErr",
     "IncomeOK", "IncomeErr", "CashFlowOK", "CashFlowErr",
 ]
@@ -414,6 +414,23 @@ class LineItemStorage:
             cursor.execute(query + " ORDER BY pdf_hash", parameters)
             return [dict(zip(fields, row)) for row in cursor.fetchall()]
 
+    def get_reports_at_stages(self, stages: tuple[str, ...], *,
+                              stock_code: str | None = None) -> list[dict]:
+        """Read PDFs at any of the requested extraction stages."""
+        if not stages:
+            return []
+        fields = ("pdf_hash", "local_path", "stock_code", "reporting_date")
+        with self._connect().cursor() as cursor:
+            placeholders = ", ".join("%s" for _ in stages)
+            query = ("SELECT pdf_hash, local_path, stock_code, reporting_date FROM report_digestion "
+                     f"WHERE digestion_stage IN ({placeholders})")
+            parameters: tuple[object, ...] = stages
+            if stock_code:
+                query += " AND stock_code = %s"
+                parameters += (stock_code,)
+            cursor.execute(query + " ORDER BY pdf_hash", parameters)
+            return [dict(zip(fields, row)) for row in cursor.fetchall()]
+
     def get_extracted_reports(self, pdf_hash: str | None = None,
                               stock_code: str | None = None,
                               *, retry: bool = False) -> list[dict]:
@@ -681,11 +698,11 @@ class LineItemStorage:
             where = ("WHERE digestion_stage NOT IN ('AuditOK', 'Deprecated', 'DuplicateDate', 'FileErr', 'ExtractErr', 'AuditErr', "
                      "'BalanceErr', 'IncomeErr', 'CashFlowErr', "
                      "'CashFlowOK') ")
-        elif report_group in ("FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
+        elif report_group in ("FileErr", "FileOCR", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                               "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
                               "Deprecated", "DuplicateDate"):
             where = "WHERE digestion_stage = %s "
-        parameters = (report_group,) if report_group in ("FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
+        parameters = (report_group,) if report_group in ("FileErr", "FileOCR", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
                                                         "BalanceErr", "IncomeErr", "CashFlowErr", "CashFlowOK",
                                                         "Deprecated", "DuplicateDate") else ()
         if report_group == "Search":

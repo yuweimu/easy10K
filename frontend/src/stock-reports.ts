@@ -21,7 +21,7 @@ type ReportPage = { items: Report[]; total: number; total_pages: number };
 type Statement = "all" | "balance_sheet" | "income_statement" | "cash_flow_statement";
 type StatementItem = { reporting_date: string };
 const REPORT_STAGES = [
-  "FileOK", "FileErr", "ExtractOK", "ExtractErr", "DuplicateDate",
+  "FileOK", "FileErr", "FileOCR", "ExtractOK", "ExtractErr", "DuplicateDate",
   "AuditOK", "AuditErr", "Deprecated", "BalanceOK", "BalanceErr",
   "IncomeOK", "IncomeErr", "CashFlowOK", "CashFlowErr",
 ];

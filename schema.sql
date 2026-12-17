@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS report_digestion (
         CHECK (digestion_stage IN (
             'FileOK',
             'FileErr',
+            'FileOCR',
             'DuplicateDate',
             'ExtractOK',
             'ExtractErr',
@@ -59,7 +60,7 @@ ALTER TABLE report_digestion
 
 ALTER TABLE report_digestion
     ADD CONSTRAINT report_digestion_digestion_stage_check CHECK (digestion_stage IN (
-        'FileOK', 'FileErr', 'DuplicateDate',
+        'FileOK', 'FileErr', 'FileOCR', 'DuplicateDate',
         'ExtractOK', 'ExtractErr',
         'AuditOK', 'AuditErr',
         'BalanceOK', 'BalanceErr',
