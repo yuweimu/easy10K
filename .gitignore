@@ -42,6 +42,8 @@ htmlcov/
 .idea/
 *.swp
 *.swo
+*.pdf.txt
+*.pdf.md
 
 # macOS
 .DS_Store

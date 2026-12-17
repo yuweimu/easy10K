@@ -85,6 +85,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 _LINE_ITEM_CHART = LineItemChart()
 STATEMENT_LOOKAHEAD_LINES = 64
 STATEMENT_ROW_BACKTRACK_LIMIT = 5  # Smaller backward shifts still count as ordered.
+MINIMUM_STATEMENT_CANDIDATE_SCORE = 3
 STATEMENT_END_PATTERNS = {
     "balance_sheet": re.compile(r"负债[和及].{0,12}权益.{0,12}总计"),
     "income_statement": re.compile(r"稀释每股(?:[（(]亏损[）)]/)?收益"),
@@ -920,6 +921,11 @@ def _rank_report_headings(page_lines, *, verbose: bool = False):
                 if statement is None:
                     print("    used only as a table boundary, not eligible to win")
             if statement is None:
+                continue
+            if heading.matched_rows < MINIMUM_STATEMENT_CANDIDATE_SCORE:
+                if verbose:
+                    print(f"    \033[91m{statement} candidate rejected: row-matching-score={heading.matched_rows} "
+                          f"< {MINIMUM_STATEMENT_CANDIDATE_SCORE}, even without another candidate\033[0m")
                 continue
             # Replace only on stronger evidence. Equal candidates retain PDF order.
             winner = winners.get(statement)
