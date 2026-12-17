@@ -1,7 +1,7 @@
 """Statement-family policies for the shared parsing loop."""
 
 import re
-from statement_parsing import clean_cell_text, normalize_statement_label, parse_cell_amount, select_amount_column
+from statement_parsing import clean_cell_text, normalize_statement_label, parse_cell_amount
 from statement_item_resolver import StatementItemResolver
 from statement_accumulator import StatementAccumulator, BalanceSheetAccumulator
 from statement_row_reader import read_statement_rows, _statement_amount_text
@@ -10,6 +10,17 @@ from balance_sheet_row_reader import read_balance_sheet_rows
 
 
 SKIP_ROW = object()
+
+
+def has_numeric_amount(cells, first_amount_column):
+    """Check the amount cells without interpreting labels or notes as amounts."""
+    for cell in cells[max(1, first_amount_column):]:
+        try:
+            if parse_cell_amount(cell) is not None:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 class IncomeCashFlowParsingPolicy:
@@ -40,26 +51,12 @@ class IncomeCashFlowParsingPolicy:
 
     def handle_unmapped(self, row):
         normalized_label_name, cells = row.label, row.cells
-        number, amount_column = row.line, row.amount_column
         continuation = (self.previous_full_name.startswith(self.previous_label + normalized_label_name)
                         and not any(clean_cell_text(cell) for cell in cells[1:]))
         suffix = len(normalized_label_name) >= 3 and any(len(name) >= 16 and len(name) > len(normalized_label_name) and name.endswith(normalized_label_name) for name in self.resolver.names)
         if not continuation and not suffix:
-            column = select_amount_column(cells, amount_column)
-            amount_text = clean_cell_text(cells[column]) if len(cells) > column else ""
-            if not amount_text:
-                return
-            try:
-                amount = parse_cell_amount(amount_text)
-            except ValueError:
-                amount = None
-                amount_is_valid = False
-            else:
-                amount_is_valid = True
-            if amount_is_valid and (amount is None or amount == 0):
-                return
             self.state.unmapped_rows.append({
-                "line": number, "original_label": row.original_label,
+                "line": row.line, "original_label": row.original_label,
                 "label": normalized_label_name,
             })
         return

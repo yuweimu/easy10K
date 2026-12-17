@@ -308,6 +308,9 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
 def _audit_label(value: str, family: str) -> str:
     label = normalize_statement_label(value.replace("＊", "*"))
     raw = re.sub(r"\s+", "", value).rstrip("*＊:：")
+    # Source column annotations may be appended repeatedly to a caption.
+    # Ignore them for suffix checks without normalizing away 净额 itself.
+    raw = re.sub(r"(?:\([^()]*\)|（[^（）]*）)+$", "", raw).rstrip("*＊:：")
     # General chart normalization drops 合计 from equity labels. Keep it
     # here so a blank equity section heading cannot consume the total's row.
     if (family == "balance_sheet" and label == "所有者权益"
@@ -649,6 +652,18 @@ def _print_flagged_markdown(report: ReportExtraction,
                         suffix = "".join(
                             span.group().strip() for span in spans[following_amounts[-1] + 1:]
                         )
+                        if not suffix:
+                            # A vertically centered values row can separate
+                            # the prefix from its label-only continuation.
+                            for suffix_index in range(following_index + 1, len(source_lines)):
+                                fragment = source_lines[suffix_index].strip()
+                                if not fragment or _is_page_furniture(source_lines, suffix_index):
+                                    continue
+                                if (len(cell_spans(fragment)) == 1
+                                        and re.search(r"[\u3400-\u9fff]", fragment)
+                                        and normalize_statement_label(label_prefix + fragment) in complete_labels):
+                                    suffix = fragment
+                                break
                     if (suffix and normalize_statement_label(label_prefix + suffix) in complete_labels
                             and not _starts_separate_balance_sheet_row(label_prefix, suffix, family, complete_labels)):
                         return suffix, following_index

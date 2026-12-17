@@ -11,7 +11,7 @@ from line_item_storage import LineItemStorage
 from shifted_amounts import resolve_shifted_amounts
 from statement_models import Equation, ParsedStatement
 from statement_parser_policy import (
-    BalanceSheetParsingPolicy, IncomeCashFlowParsingPolicy, SKIP_ROW,
+    BalanceSheetParsingPolicy, IncomeCashFlowParsingPolicy, SKIP_ROW, has_numeric_amount,
 )
 from statement_serialization import serialize_statement_items
 from statement_validation import evaluate_equation, check_required_items, check_parent_totals
@@ -26,12 +26,16 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
     policy_class = (BalanceSheetParsingPolicy if statement_type == "balance_sheet"
                     else IncomeCashFlowParsingPolicy)
     policy = policy_class(state, chart, statement_type, pdf_hash=pdf_hash, stock_code=stock_code)
+    in_statement_body = False
     for row in policy.rows(markdown, reporting_date):
+        amount_column = select_amount_column(row.cells, row.amount_column)
+        if not in_statement_body:
+            in_statement_body = has_numeric_amount(row.cells, amount_column)
         item_id = policy.resolve_item_id(row)
         if item_id is None:
-            policy.handle_unmapped(row)
+            if in_statement_body:
+                policy.handle_unmapped(row)
             continue
-        amount_column = select_amount_column(row.cells, row.amount_column)
         if len(row.cells) <= amount_column:
             state.issues.append(f"Line {row.line}: missing {policy.missing_amount_description} for {row.label}")
             # Preserve the old balance-sheet behavior for a malformed final row.

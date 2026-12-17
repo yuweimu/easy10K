@@ -347,7 +347,8 @@ def accounting_equations(state, result):
                 continue
             add("children_sum", parent, [(item_id, 1) for item_id in children],
                 coefficient_options=tuple((item_id, (1, 0)) for item_id in optional_terms),
-                coefficient_groups=(tuple(optional_terms),) if len(optional_terms) > 1 else ())
+                coefficient_groups=(tuple(optional_terms),) if len(optional_terms) > 1 else (),
+                warning_only=parent == 'is.OCI.ParentOwners')
     revenue = 'is.TotalRevenue' if 'is.TotalRevenue' in values else 'is.TotalRevenue.OperatingRevenue'
     finance_label = state.labels.get('is.TotalCosts.FinancialExpenses', "")
     finance_net_income = (

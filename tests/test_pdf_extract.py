@@ -25,6 +25,58 @@ def heading_evidence(title, lines=()):
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_short_balance_sheet_text_continuation_uses_existing_statement_context(self):
+        from extract import _recover_balance_sheet_text_tables
+
+        cells = [["其他权益工具", "10,365,803", "10,365,804", "10,365,803", "10,365,804"]]
+        table = SimpleNamespace(rows=[SimpleNamespace(bbox=(72, 92, 770, 103))],
+                                bbox=(72, 92, 770, 103))
+        args = ([(table, cells)], [], {"其他权益工具"}, 0, 200)
+        self.assertEqual(_recover_balance_sheet_text_tables(*args), [])
+        recovered = _recover_balance_sheet_text_tables(*args, continuation_width=5)
+        self.assertEqual(recovered[0][1], cells)
+
+    def test_wrapped_total_comprehensive_income_suffix_has_amounts(self):
+        from extract import _combine_continuation_rows
+
+        prefix = "(一) 归属于母公司股东的综合收益"
+        values = ["", "14,447,339", "12,398,249", "14,773,554", "11,182,741"]
+        self.assertEqual(
+            _combine_continuation_rows(
+                [[prefix, "", "", "", "", ""], ["总额", *values]],
+                "income_statement",
+            ),
+            [[prefix + "总额", *values]],
+        )
+
+    def test_three_row_oci_label_with_dash_amounts(self):
+        from extract import _combine_continuation_rows
+
+        prefix = "（二）归属于少数股东的其他综合收益的"
+        rows = [[prefix, "", "", "", ""],
+                ["", "-", "-", "-", "-"],
+                ["税后净额", "", "", "", ""]]
+        self.assertEqual(
+            _combine_continuation_rows(rows, "income_statement"),
+            [[prefix + "税后净额", "-", "-", "-", "-"]],
+        )
+
+    def test_recovered_grid_joins_blank_prefix_but_keeps_numeric_row_separate(self):
+        from extract import _combine_continuation_rows
+
+        prefix = "(一) 归属于母公司股东的综合收益"
+        values = ["", "14,447,339", "12,398,249", "14,773,554", "11,182,741"]
+        rows = [[prefix, "", "", "", "", ""], ["总额", *values]]
+        self.assertEqual(
+            _combine_continuation_rows(rows, "income_statement", label_only_prefix=True),
+            [[prefix + "总额", *values]],
+        )
+        numeric_rows = [[prefix, *values], ["总额", "", "", "", "", ""]]
+        self.assertEqual(
+            _combine_continuation_rows(numeric_rows, "income_statement", label_only_prefix=True),
+            numeric_rows,
+        )
+
     def test_flow_text_table_without_caption_infers_split_label_columns(self):
         labels = ["销售商品、提供劳务收到的现金", "收到的税费返还",
                   "收到其他与经营活动有关的现金", "经营活动现金流入小计",

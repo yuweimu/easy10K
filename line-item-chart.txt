@@ -160,7 +160,7 @@ bs.Liability.Current.RepoLiabilities|卖出回购金融资产款
 bs.Liability.Current.RepoLiabilities|卖出回购款项
 bs.Liability.Current.CustomerAndInterbankDeposits|吸收存款及同业存放
 bs.Liability.Current.FinancialInstitutionDeposits|同业及其他金融机构存放款项
-bs.Liability.Current.FinancialInstitutionDeposits|银行同业及其他金融机构存放款项
+bs.Liability.Current.BankFinancialInstitutionDeposits|银行同业及其他金融机构存放款项
 bs.Liability.Current.CustomerDeposits|吸收存款
 bs.Liability.Current.CustomerDeposits|客户存款
 bs.Liability.Current.SecuritiesBrokeragePayables|代理买卖证券款
@@ -352,7 +352,7 @@ is.TotalCosts.AssetImpairmentLosses|资产减值损失
 is.TotalCosts.ExplorationExpenses|勘探费用(包括干井成本)
 is.TotalCosts.InterestExpense|非银行业务利息支出
 is.TotalCosts.FeesAndCommissions|保险业务手续费及佣金支出
-is.TotalCosts.CostOfOtherRevenue|其他业务成本
+is.TotalCosts.OtherBusinessCosts|其他业务成本
 
 is.OtherIncome|其他收益
 is.InvestmentIncome|投资收益
@@ -518,6 +518,7 @@ is.TCI.ParentOwners|归属于母公司所有者的综合收益总额
 is.TCI.ParentOwners|母公司所有者综合收益
 is.TCI.ParentOwners|归属于：母公司股东的综合收益
 is.TCI.ParentOwners|归属于上市公司股东的综合收益总额
+is.TCI.ParentOwners|归属于母公司股东的综合收益总额
 is.TCI.ParentOwners|归属于母公司股东的综合收益/(损失)总额
 is.TCI.ParentOwners|归属母公司股东的综合收益总额
 is.TCI.ParentOwners|归属于银行股东的综合收益
@@ -779,6 +780,7 @@ cf.financing.Outflow.RepayShortTermNotes|偿还短期融资券支付的现金
 cf.financing.Outflow.RepayShortTermNotes|兑付短期融资券支付的现金
 cf.financing.Outflow.RepayDebtSecurities|偿还债务证券支付的现金
 cf.financing.Outflow.RepayDebtSecurities|偿付已发行债务证券支付的现金
+cf.financing.Outflow.RepayDebtSecurities|偿还发行债务证券本金支付的现金
 cf.financing.Outflow.RepayFinancialBonds|偿还金融债券支付的现金
 
 # 股份回购
@@ -812,6 +814,7 @@ cf.financing.Outflow.OtherDividends|对其他权益工具持有者的分配支�
 
 cf.financing.Outflow.BondInterest|支付债务证券利息
 cf.financing.Outflow.BondInterest|偿付已发行债务证券利息支付的现金
+cf.financing.Outflow.BondInterest|偿付发行债务证券利息支付的现金
 cf.financing.Outflow.OtherEquityInterest|其他权益工具派息支付的现金
 
 		# 偿还永续债

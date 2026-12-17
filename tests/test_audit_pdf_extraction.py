@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from audit_extraction import (audit_extracted_reports, audit_report, audit_reports,
+                              _audit_label,
                               load_cached_report, main, _missing_source_label_lines,
                               _print_flagged_markdown, _report_with_exported_markdown,
                               _statement_source_amount_rows)
@@ -31,6 +32,16 @@ def unnumber_markdown_rows(markdown):
 
 
 class AuditPDFExtractionTests(unittest.TestCase):
+    def test_cash_flow_total_matches_repeated_trailing_annotations(self):
+        total = "经营活动使用的现金流量净额"
+        heading = "经营活动使用的现金流量"
+        for annotation in (" (未经审计)" * 4, "（未经审计）" * 4):
+            with self.subTest(annotation=annotation):
+                self.assertEqual(_audit_label(total + annotation, "cash_flow_statement"),
+                                 _audit_label(total, "cash_flow_statement"))
+                self.assertNotEqual(_audit_label(total + annotation, "cash_flow_statement"),
+                                    _audit_label(heading, "cash_flow_statement"))
+
     def test_reporting_date_sources_disagreement_is_an_audit_issue(self):
         report = sample_report()
         report.title_reporting_date = "2025-09-30"
@@ -479,6 +490,20 @@ class AuditPDFExtractionTests(unittest.TestCase):
                 self.assertNotIn(f"\n|{suffix} ", markdown)
                 self.assertNotIn(f"\n| {suffix} ", markdown)
                 self.assertIn(f"{prefix}\n  {continuation}", source_dump)
+
+    def test_markdown_dump_joins_label_around_amount_only_line(self):
+        report = sample_report()
+        label = "（二）归属于少数股东的其他综合收益的税后净额"
+        report.income_statement = Statement(
+            "合并利润表", rows=[["项目", "本期", "上期", "累计", "上年累计"]],
+            text="（二）归属于少数股东的其他综合收益的\n"
+                 "                                                                     -                  -                   -                        -\n"
+                 "    税后净额\n",
+        )
+        with redirect_stdout(io.StringIO()) as output:
+            _print_flagged_markdown(report, {"income_statement": (set(), Counter())})
+        markdown = output.getvalue().split("Saved PDF text", 1)[0]
+        self.assertIn(label, markdown)
 
     def test_wrapped_cash_flow_amounts_use_original_column_offsets(self):
         prefix = "购买商品、接受劳务"

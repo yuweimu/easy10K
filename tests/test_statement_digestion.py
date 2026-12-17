@@ -2,6 +2,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from decimal import Decimal
 import io
 import json
+import re
 import unittest
 from unittest.mock import patch
 
@@ -342,9 +343,14 @@ class StatementDigestionTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output:
             _print_failed_statement_markdown(statement, row, result, self.chart)
         lines = output.getvalue().splitlines()
+        self.assertTrue(lines[1].startswith("\033[90m  1\033[0m "))
+        lines = [re.sub(r"^\x1b\[90m *\d+\x1b\[0m ", "", line) for line in lines]
         highlighted_rows = [line.removeprefix("\033[91m").removesuffix("\033[0m").strip()
                             for line in lines if line.startswith("\033[91m")]
-        self.assertEqual(highlighted_rows, row[statement].splitlines()[-2:])
+        self.assertEqual(highlighted_rows, [
+            f"{source} ({self.chart.source_path.stem}.{item_id})"
+            for source, item_id in zip(row[statement].splitlines()[-2:], values)
+        ])
 
     def test_failed_result_colors_only_top_level_issues_in_terminal(self):
         row = {"pdf_hash": "a" * 32}
@@ -377,9 +383,9 @@ class StatementDigestionTests(unittest.TestCase):
                 "income_statement", {"income_statement": markdown},
                 {"passed": False, "issues": state.issues}, self.chart,
             )
-        highlighted = [line.removeprefix("\033[91m").removesuffix("\033[0m").strip()
-                       for line in output.getvalue().splitlines() if line.startswith("\033[91m")]
-        self.assertEqual(highlighted, ["| 营业收入 | 100 |"])
+        self.assertIn("\033[90m  3\033[0m \033[91m", output.getvalue())
+        self.assertIn("| 营业收入 | 100 | (line-item-chart.is.TotalRevenue.OperatingRevenue)\033[0m",
+                      output.getvalue())
 
     def test_comprehensive_income_ownership_mismatches_warn_for_any_report(self):
         values = {
