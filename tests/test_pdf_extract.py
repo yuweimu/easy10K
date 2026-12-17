@@ -1,6 +1,8 @@
 import tempfile
 import hashlib
+from contextlib import redirect_stdout
 from dataclasses import asdict
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -11,7 +13,7 @@ import pymupdf
 
 from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement_region,
                      _bank_statement_text_rows, _find_statement_tables,
-                     _match_statement_heading, _score_statement_heading,
+                     _match_statement_heading, _ordered_statement_evidence, _score_statement_heading,
                      _recover_group_and_bank_rows, _recover_split_balance_rows,
                      _recover_combined_flow_rows, _split_combined_row,
                      _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
@@ -23,6 +25,49 @@ def heading_evidence(title, lines=()):
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_heading_ranking_subtracts_one_per_unmatched_label_without_reset(self):
+        names = ["货币资金", "应收票据", "应收账款", "预付款项", "存货"]
+        for gap_size in (1, 2, 3):
+            with self.subTest(gap_size=gap_size), patch("extract._statement_item_names", return_value=names):
+                gap = ["未知项目甲", "(1,124) (2,616)", "未知项目乙", "未知项目丙"][:gap_size + 1]
+                trace = []
+                self.assertEqual(_ordered_statement_evidence(
+                    [names[0], *gap, *names[1:]],
+                    "合并资产负债表", minimum_balance_sheet_anchors=2, trace=trace,
+                ), (False, 4))
+                penalties = [line for line in trace if "unmatched label (-1)" in line]
+                self.assertEqual(len(penalties), gap_size)
+                self.assertIn("run=0/5, best=1, anchors=1/2", penalties[-1])
+                self.assertIn("score: run=4/5", trace[-1])
+                self.assertTrue(any("non-label line ignored" in line and "unmatched labels=1" in line for line in trace))
+                self.assertFalse(any("reset" in line for line in trace))
+
+    def test_heading_ranking_retries_chart_prefix_with_normalized_label(self):
+        caption = "存放中央银行和存放同业及其他金融机"
+        chart_name = "存放中央银行和同业及其他金融机构款项净增加额"
+        for lines in ([caption], [caption, "构款项净增加额 (22,578) (4,559)"]):
+            with self.subTest(lines=lines), patch("extract._statement_item_names", return_value=[
+                "客户贷款及垫款净增加额", chart_name, "向中央银行借款净减少额",
+            ]):
+                trace = []
+                self.assertEqual(_ordered_statement_evidence(
+                    ["客户贷款及垫款净增加额 100 90", *lines, "向中央银行借款净减少额 20 10"],
+                    "合并现金流量表", minimum_balance_sheet_anchors=3, trace=trace,
+                ), (False, 3))
+                self.assertTrue(any("normalized prefix match:" in line and chart_name in line for line in trace))
+                self.assertFalse(any("reset after" in line for line in trace))
+
+    def test_heading_ranking_counts_backward_moves_under_five_chart_positions(self):
+        names = ["货币资金", "存放同业款项", "贵金属", "应收票据", "应收账款", "拆出资金"]
+        for label, distance, expected in (("应收票据", 2, 2), ("存放同业款项", 4, 2), ("货币资金", 5, 1)):
+            with self.subTest(distance=distance), patch("extract._statement_item_names", return_value=names):
+                trace = []
+                self.assertEqual(_ordered_statement_evidence(
+                    ["拆出资金 100 90", f"{label} 20 10"], "合并资产负债表",
+                    minimum_balance_sheet_anchors=3, trace=trace,
+                ), (False, expected))
+                self.assertIn(f"tolerated {distance}-position" if expected == 2 else "5 positions back", trace[-1])
+
     def test_bank_balance_sheet_fallback_keeps_liability_heading_and_note_separate(self):
         borrowing = ["向中央银行借款", "四、18", "31,120,000", "4,250,000", "31,000,000", "4,100,000"]
         without_note = ["拆入资金", "2,877,113", "3,049,215", "2,050,000", "3,000,000"]
@@ -268,8 +313,10 @@ class PDFExtractTests(unittest.TestCase):
             "应收股利",
         ]
         title = "合并资产负债表"
-        self.assertFalse(heading_evidence(title, ["单位:元", *rows]).ordered_rows)
-        self.assertTrue(heading_evidence(title, ["单位:元", caption, *rows]).ordered_rows)
+        without_caption = heading_evidence(title, ["单位:元", *rows])
+        with_caption = heading_evidence(title, ["单位:元", caption, *rows])
+        self.assertTrue(with_caption.ordered_rows)
+        self.assertGreater(with_caption.rank(), without_caption.rank())
 
     def test_generic_bank_titles_use_explicit_group_and_bank_columns(self):
         cases = [
@@ -291,8 +338,10 @@ class PDFExtractTests(unittest.TestCase):
         for title, caption, data in cases:
             with self.subTest(title=title):
                 rows = [caption, "金额单位为人民币百万元", "本集团 本行", *data]
-                self.assertTrue(heading_evidence(f"未经审计{title}", rows).ordered_rows)
-                self.assertFalse(heading_evidence(f"未经审计{title}", rows[:2] + rows[3:]).ordered_rows)
+                with_caption = heading_evidence(f"未经审计{title}", rows)
+                without_caption = heading_evidence(f"未经审计{title}", rows[:2] + rows[3:])
+                self.assertTrue(with_caption.ordered_rows)
+                self.assertGreater(with_caption.rank(), without_caption.rank())
 
     def test_balance_sheet_detail_rows_do_not_reset_heading_anchors(self):
         rows = [
@@ -321,8 +370,10 @@ class PDFExtractTests(unittest.TestCase):
             "拆出资金 471 421 504 448",
             "衍生金融资产 36 44 36 44",
         ]
-        self.assertTrue(heading_evidence(title, rows).ordered_rows)
-        self.assertFalse(heading_evidence(title, rows[:2] + rows[3:]).ordered_rows)
+        with_caption = heading_evidence(title, rows)
+        without_caption = heading_evidence(title, rows[:2] + rows[3:])
+        self.assertTrue(with_caption.ordered_rows)
+        self.assertGreater(with_caption.rank(), without_caption.rank())
 
     def test_group_and_bank_income_heading(self):
         title = "合并及银行利润表"
@@ -391,8 +442,10 @@ class PDFExtractTests(unittest.TestCase):
             "资产总计 3,237,323,805 3,021,819,887",
         ]
         title = "合并资产负债表"
-        self.assertTrue(heading_evidence(title, lines).ordered_rows)
-        self.assertFalse(heading_evidence(title, lines[:2] + lines[4:]).ordered_rows)
+        with_caption = heading_evidence(title, lines)
+        without_caption = heading_evidence(title, lines[:2] + lines[4:])
+        self.assertTrue(with_caption.ordered_rows)
+        self.assertGreater(with_caption.rank(), without_caption.rank())
         rows = _recover_split_balance_rows(lines, include_header=True)
         self.assertEqual(rows[0], ["项目", "附注", "2026年6 月30 日", "2025年12 月31 日"])
         self.assertEqual(rows[2], ["现金及存放中央银行款项", "五、1", "123,417,614", "128,778,161"])
@@ -496,7 +549,7 @@ class PDFExtractTests(unittest.TestCase):
                  "stock_code": "600519", "reporting_date": "2025-12-31"}]
             self.assertEqual(main(), 0)
             storage.get_reports_at_FileOK.assert_called_once_with()
-            extract.assert_called_once_with(Path("reports/report.pdf").resolve())
+            extract.assert_called_once_with(Path("reports/report.pdf").resolve(), verbose=False)
             storage.get_report_digestion_stage.assert_not_called()
             self.assertEqual(storage.store_extracted_report.call_args.args[0], "registered")
 
@@ -528,7 +581,7 @@ class PDFExtractTests(unittest.TestCase):
                 "report.pdf", pdf_hash="registered", stock_code="600519", reporting_date="2025-12-31",
                 balance_sheet=Statement("合并资产负债表", text="Assets"),
                 income_statement=Statement("合并利润表", text="Profit"),
-                cash_flow_statement=Statement("合并现金流量表", text="Cash"))), \
+                cash_flow_statement=Statement("合并现金流量表", text="Cash"))) as extract, \
                 patch("extract.has_exported_markdown", return_value=False), \
                 patch("extract.LineItemStorage") as factory, patch("builtins.print") as output, \
                 patch("sys.argv", ["extract.py", "--hash", "registered", "-v"]):
@@ -539,6 +592,7 @@ class PDFExtractTests(unittest.TestCase):
             }
             with patch("sys.stdout.isatty", return_value=False):
                 self.assertEqual(main(), 0)
+            extract.assert_called_once_with(Path("report.pdf").resolve(), verbose=True)
             storage.get_report_by_hash.assert_called_once_with("registered")
             storage.get_reports_at_FileOK.assert_not_called()
             storage.store_extracted_report.assert_called_once()
@@ -1145,6 +1199,35 @@ class PDFExtractTests(unittest.TestCase):
                 for other_page, lines in enumerate(pages, 1):
                     if other_page != winner_page:
                         self.assertNotIn(lines[-1], statement.text)
+
+    def test_heading_ranking_verbose_explains_source_lines_and_winner(self):
+        title = "合并资产负债表"
+        adjustment = "项目 2020年12月31日 2021年1月1日 调整数"
+        columns = "项目 附注 期末余额 期初余额"
+        regular = [title, "单位：元", columns, "货币资金 100 90", "应收票据 20 10"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.pdf"
+            with pymupdf.open() as doc:
+                for lines in ([title, adjustment], regular, regular):
+                    page = doc.new_page()
+                    for index, line in enumerate(lines):
+                        page.insert_text((50, 50 + index * 25), line, fontname="china-s")
+                doc.save(path)
+            with redirect_stdout(StringIO()) as quiet:
+                normal = extract_report(path)
+            with redirect_stdout(StringIO()) as output:
+                verbose = extract_report(path, verbose=True)
+
+        self.assertEqual(verbose, normal)
+        self.assertNotIn("Statement heading ranking", quiet.getvalue())
+        trace = output.getvalue()
+        self.assertIn(f"first-adoption adjustment caption lowers rank: {adjustment!r}", trace)
+        self.assertIn(f"comparative columns raise rank: {columns!r}", trace)
+        self.assertIn("ordered match 1; anchor '货币资金' (1 distinct): '货币资金 100 90'", trace)
+        self.assertIn("metadata raises rank (issuer, currency or unit): '单位：元'", trace)
+        self.assertIn("takes the lead: not a note table=1 vs 0", trace)
+        self.assertIn("equal score; earlier candidate stays ahead", trace)
+        self.assertIn(f"Statement heading winners:\n  balance_sheet: page 2, text line 1: {title!r}", trace)
 
     def test_heading_ranking_keeps_continuation_but_stops_at_parent(self):
         with tempfile.TemporaryDirectory() as directory:
