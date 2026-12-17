@@ -7,6 +7,7 @@ Amounts remain strings so their original precision and units are preserved.
 """
 
 import argparse
+from collections import Counter
 from contextlib import redirect_stdout
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
@@ -955,7 +956,7 @@ def _rank_report_headings(page_lines, *, verbose: bool = False):
     return headings, winners
 
 
-def _find_page_boundaries(lines, headings, winners, active: Statement | None):
+def _find_page_boundaries(lines, headings, winners, active: Statement | None, *, trace=None):
     boundaries = []
     current_title = active.title if active else None
     current_statement = STATEMENTS.get(current_title)
@@ -970,6 +971,8 @@ def _find_page_boundaries(lines, headings, winners, active: Statement | None):
         if current_statement and SIGNOFF_END_PATTERNS[current_statement].search(compact):
             statement_end_seen = True
         if statement_end_seen and any(marker in compact for marker in SIGNOFF_MARKERS):
+            if trace is not None:
+                trace.append(f"close at sign-off {text!r}, bbox={bbox}")
             boundaries.append((bbox, None))
             current_title = current_statement = None
             statement_end_seen = False
@@ -984,16 +987,24 @@ def _find_page_boundaries(lines, headings, winners, active: Statement | None):
         separate_table = not heading.continuation and (heading.note_table or heading.quarter_only
                                                         or heading.ordered_rows or tied_alternative)
         if heading is winner:
+            if trace is not None:
+                trace.append(f"start selected heading {heading.title!r}, bbox={bbox}")
             boundaries.append((bbox, heading.title))
             current_title, current_statement = heading.title, statement
             statement_end_seen = False
         elif current_title == heading.title and heading.continuation and not statement_end_seen:
+            if trace is not None:
+                trace.append(f"continue at heading {heading.title!r}, bbox={bbox}")
             boundaries.append((bbox, heading.title))
         elif current_title and (statement is None or heading.title == "公司资产负债表" or separate_table):
+            if trace is not None:
+                trace.append(f"close at separate heading {heading.title!r}, bbox={bbox}")
             # A separate table may end the selected region without becoming an output.
             boundaries.append((bbox, None))
             current_title = current_statement = None
             statement_end_seen = False
+        elif trace is not None:
+            trace.append(f"ignore non-selected heading {heading.title!r}, bbox={bbox}")
     return boundaries
 
 
@@ -1159,25 +1170,49 @@ def _recover_truncated_grid_columns(strict_data, relaxed_data, expected_width):
     return strict_data
 
 
+def _trace_rejected_rows(rows, reason: str, *, trace=None, counts=None):
+    if trace is None and counts is None:
+        return
+    for row, cells in rows:
+        if not any(cell and cell.strip() for cell in cells):
+            continue
+        if counts is not None:
+            counts["rejected"] += 1
+        if trace is not None:
+            trace.append(f"rejected grid row ({reason}), bbox={row.bbox}: {cells!r}")
+
+
 def _find_statement_tables(page, table_clip, statement: str, top: float, bottom: float,
                            *, rejected_boxes: list[tuple[float, float, float, float]] | None = None,
                            recover_leading_rows: bool = False, continuation_width: int | None = None,
-                           trace: list[str] | None = None):
+                           trace: list[str] | None = None, counts: Counter | None = None):
     """Try ruled tables first, then aligned text for sparse or unruled grids."""
     def record(message, failed=False):
         if trace is not None:
             trace.append(f"\033[91m{message}\033[0m" if failed else message)
 
     def detect(strategy):
-        data = without_prose(_find_table_data(page, table_clip, strategy))
+        candidates = _find_table_data(page, table_clip, strategy)
+        if counts is not None:
+            counts["detected"] += sum(any(cell and cell.strip() for cell in cells)
+                                      for _, rows in candidates for cells in rows)
+        if trace is not None:
+            for table, rows in candidates:
+                record(f"{strategy}: detected table bbox={table.bbox}, {len(rows)} rows")
+                for index, (row, cells) in enumerate(zip(table.rows, rows), 1):
+                    if any(cell and cell.strip() for cell in cells):
+                        record(f"  detected row {index}, bbox={row.bbox}: {cells!r}")
+        data = without_prose(candidates, strategy)
         record(f"{strategy}: {len(data)} accepted tables, {sum(len(rows) for _, rows in data)} rows", not data)
         return data
 
-    def without_prose(table_data):
+    def without_prose(table_data, strategy):
         accepted = []
         for table, rows in table_data:
             if _has_prose_in_trailing_columns(rows):
                 record(f"rejected table at {table.bbox}: prose in trailing columns", True)
+                _trace_rejected_rows(zip(table.rows, rows), f"{strategy} table has prose in trailing columns",
+                                     trace=trace, counts=counts)
                 if rejected_boxes is not None:
                     rejected_boxes.append(table.bbox)
             else:
@@ -1215,15 +1250,15 @@ def _find_statement_tables(page, table_clip, statement: str, top: float, bottom:
         text_data = detect("text")
         if statement == "balance_sheet":
             recovered = _recover_balance_sheet_text_tables(
-                text_data, table_data, item_names, top, bottom
+                text_data, table_data, item_names, top, bottom, trace=trace, counts=counts
             )
         else:
-            recovered = _recover_flow_text_tables(statement, text_data)
+            recovered = _recover_flow_text_tables(statement, text_data, trace=trace, counts=counts)
         record(f"text-column reconstruction: {sum(len(rows) for _, rows in recovered)} rows", not recovered)
         return recovered or table_data
 
 
-def _recover_flow_text_tables(statement: str, text_data):
+def _recover_flow_text_tables(statement: str, text_data, *, trace=None, counts=None):
     """Recover income and cash-flow tables whose labels span text columns."""
     names = {normalize_statement_label(name) for name in _statement_item_names(statement)}
     recovered = []
@@ -1234,45 +1269,73 @@ def _recover_flow_text_tables(statement: str, text_data):
             None,
         )
         if label_column is None:
-            continue
+            # Continuation pages may omit the caption. Infer the label span
+            # from recognized item names; prefer fewer columns on a tie.
+            column_scores = Counter()
+            for cells in extracted:
+                label = ""
+                for index, cell in enumerate(cells[:-1]):
+                    label += cell or ""
+                    if normalize_statement_label(label) in names:
+                        column_scores[index] += 1
+            label_column = max(column_scores, key=lambda index: (column_scores[index], -index), default=0)
+            if trace is not None:
+                trace.append(f"text flow table at {table.bbox}: no 项目/科目 caption; "
+                             f"inferred label span through column {label_column + 1}")
         rows = [
             ["".join(cell or "" for cell in cells[:label_column + 1]), *cells[label_column + 1:]]
             for cells in extracted
         ]
-        if sum(normalize_statement_label(cells[0]) in names for cells in rows) >= 5:
+        recognized_count = sum(normalize_statement_label(cells[0]) in names for cells in rows)
+        if recognized_count >= 5:
             recovered.append((table, rows))
+        else:
+            _trace_rejected_rows(zip(table.rows, extracted),
+                                 f"text flow table has {recognized_count} recognized item rows; at least 5 required",
+                                 trace=trace, counts=counts)
     return recovered
 
 
-def _recover_balance_sheet_text_tables(text_data, ruled_data, item_names, top: float, bottom: float):
+def _recover_balance_sheet_text_tables(text_data, ruled_data, item_names, top: float, bottom: float, *, trace=None,
+                                       counts=None):
     """Recover item rows when vertical rules alone make the grid too sparse."""
     candidates = []
     for table, extracted in text_data:
         item_rows = []
+        recognized_count = 0
         for row, cells in zip(table.rows, extracted):
-            if not top <= row.bbox[1] < bottom or not cells:
+            if not top <= row.bbox[1] < bottom:
+                _trace_rejected_rows(((row, cells),), "outside statement region", trace=trace, counts=counts)
                 continue
+            if not any(cell and cell.strip() for cell in cells):
+                continue
+            item_rows.append((row, cells))
             label = re.sub(r"\s+", "", cells[0] or "")
             is_header = any("附注" in (cell or "") or re.search(r"20\d{2}年", cell or "")
                             for cell in cells[1:])
             if label in item_names and not is_header:
-                item_rows.append((row, cells))
-        if len(item_rows) >= 10:
-            candidates.append((table, extracted, item_rows))
+                recognized_count += 1
+        if recognized_count >= 10:
+            candidates.append((table, item_rows, recognized_count))
+        else:
+            _trace_rejected_rows(item_rows,
+                                 f"text balance-sheet table has {recognized_count} recognized item rows; at least 10 required",
+                                 trace=trace, counts=counts)
     if not candidates:
         return []
 
-    table, extracted, item_rows = max(candidates, key=lambda entry: len(entry[2]))
+    table, item_rows, recognized_count = max(candidates, key=lambda entry: entry[2])
+    for other_table, other_rows, other_count in candidates:
+        if other_table is not table:
+            _trace_rejected_rows(other_rows,
+                                 f"another text balance-sheet table ranked higher ({other_count} vs {recognized_count} recognized rows)",
+                                 trace=trace, counts=counts)
+    if trace is not None:
+        trace.append(f"text: selected balance-sheet table at {table.bbox}: "
+                     f"{recognized_count} recognized item rows, {len(item_rows)} non-empty rows")
     # Prefer the grid header: text detection can split the caption columns.
     header = next(((grid.rows[0], rows[0]) for grid, rows in ruled_data if rows and grid.rows), None)
-    if header is None:
-        header = next(
-            ((row, cells) for row, cells in zip(table.rows, extracted)
-             if any(re.fullmatch(r"附注|注释|行次|注", re.sub(r"\s+", "", cell or ""))
-                    for cell in cells[1:])),
-            None,
-        )
-    recovered = ([header] if header else []) + item_rows
+    recovered = ([header] if header and header not in item_rows else []) + item_rows
     return [(
         SimpleNamespace(rows=[row for row, _ in recovered], bbox=table.bbox),
         [cells for _, cells in recovered],
@@ -1284,8 +1347,22 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     if active is None or bottom <= top:
         return active
     trace = [] if verbose else None
+    counts = Counter() if verbose else None
     if verbose:
         print(f"Table reconstruction: {active.title}, page {page_number}, y={top:.1f}–{bottom:.1f}")
+    initial_row_count = len(active.rows)
+    statement = STATEMENTS[active.title]
+
+    def print_collection_summary():
+        if counts is None:
+            return
+        collected = sum(any(cell.strip() for cell in row) for row in active.rows[initial_row_count:])
+        total = sum(any(cell.strip() for cell in row) for row in active.rows)
+        print(f"  Statement row collection: hash={result.pdf_hash}, file={result.pdf_file!r}, "
+              f"statement={statement}, title={active.title!r}, page={page_number}, y={top:.1f}–{bottom:.1f}; "
+              f"non-empty rows: detected={counts['detected']} (grid candidates across strategies), "
+              f"collected={collected}, rejected={counts['rejected']} (explicit filters), "
+              f"statement total collected={total}", flush=True)
     clip = pymupdf.Rect(0, top, page.rect.width, bottom)
     # A statement can continue at the very top of a page.  If the clip starts
     # exactly on the first row's upper border, PyMuPDF may keep that row label
@@ -1295,14 +1372,16 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     # may extend below this statement region; clipping it at ``bottom`` can
     # make PyMuPDF return blank cells for rows near the top of that grid.
     table_clip = pymupdf.Rect(0, max(0, top - 2), page.rect.width, page.rect.height)
-    statement = STATEMENTS[active.title]
+    if verbose:
+        print(f"  table detection clip: {tuple(table_clip)}")
     rejected_boxes = []
     continuation_width = len(active.rows[0]) if active.rows and top == 0 else None
     table_data = _find_statement_tables(page, table_clip, statement, top, bottom,
                                         rejected_boxes=rejected_boxes,
                                         recover_leading_rows=(statement == "balance_sheet"
                                                               and continuation_width is not None),
-                                        continuation_width=continuation_width, trace=trace)
+                                        continuation_width=continuation_width, trace=trace, counts=counts)
+    detector_trace_count = len(trace) if trace is not None else 0
     if trace is not None:
         for message in trace:
             print(f"  {message}")
@@ -1319,8 +1398,18 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     marker = STATEMENT_END_PATTERNS[statement]
     region_table_data = []
     for table, extracted in table_data:
-        pairs = [(row, cells) for row, cells in zip(table.rows, extracted)
-                 if top <= row.bbox[1] < bottom and outside_rejected_table(row.bbox)]
+        pairs = []
+        for row, cells in zip(table.rows, extracted):
+            if not top <= row.bbox[1] < bottom:
+                reason = "outside statement region"
+            elif not outside_rejected_table(row.bbox):
+                reason = "inside rejected table"
+            else:
+                pairs.append((row, cells))
+                continue
+            if verbose and any(cell and cell.strip() for cell in cells):
+                counts["rejected"] += 1
+                print(f"  rejected grid row ({reason}), bbox={row.bbox}: {cells!r}")
         if pairs:
             region_table_data.append((
                 SimpleNamespace(rows=[row for row, _ in pairs], bbox=table.bbox),
@@ -1357,6 +1446,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             include_scope_header=not active.rows,
             include_note_column=len(active.rows[0]) == 6 if active.rows else None,
             statement=statement,
+            trace=trace,
         )
         if bank_rows and active.source_rows:
             first = bank_rows[0]
@@ -1373,8 +1463,15 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             print(f"  selected visual text reconstruction: {len(recovered_rows)} rows")
         elif not region_table_data:
             print("  \033[91mNo table rows reconstructed by grid or visual fallback\033[0m")
+        boundary = f"y={ending:.1f}" if ending is not None else "not found; keep statement open"
+        print(f"  statement end ({marker.pattern}): {boundary}")
+        for message in trace[detector_trace_count:]:
+            print(f"  {message}")
+        if recovered_rows and region_table_data:
+            print("  skipped grid rows: visual text reconstruction selected instead")
     if (not region_table_data and not recovered_rows
             and any(top < box[3] and box[1] < bottom for box in rejected_boxes)):
+        print_collection_summary()
         if not active.rows:
             # Allow a later heading of the same type to start the real table.
             setattr(result, statement, None)
@@ -1384,6 +1481,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         clip.y1 = ending
     text = page.get_text(clip=clip, sort=True).strip()
     if not text:
+        print_collection_summary()
         return active
     if page_number not in active.pages:
         active.pages.append(page_number)
@@ -1402,7 +1500,12 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         retained = []
         for row, cells in zip(table.rows, extracted):
             if ending is not None and row.bbox[1] >= ending:
+                if verbose and any(cell and cell.strip() for cell in cells):
+                    counts["rejected"] += 1
+                    print(f"  rejected grid row (at or after statement end), bbox={row.bbox}: {cells!r}")
                 continue
+            if verbose and any(cell and cell.strip() for cell in cells):
+                print(f"  accepted grid row, bbox={row.bbox}: {cells!r}")
             retained.append(cells)
             active.source_rows.append({
                 "page_number": page_number,
@@ -1438,6 +1541,10 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     # attribution headings such as 归属于 into the preceding numeric row.
     if not bank_rows and not comparative_rows and not (post_eps_income and recovered_rows):
         active.rows = _combine_continuation_rows(active.rows, statement)
+    if verbose:
+        for row in active.rows[initial_row_count:]:
+            print(f"  collected output row: {row!r}")
+    print_collection_summary()
     return None if ending is not None else active
 
 
@@ -1502,11 +1609,14 @@ def _recover_split_balance_rows(lines: list[str], *, include_header: bool) -> li
 def _recover_group_and_bank_rows(
     lines: list[str], *, include_scope_header: bool, include_note_column: bool | None = None,
     statement: str = "income_statement",
+    trace: list[str] | None = None,
 ) -> list[list[str]]:
     """Read aligned group and bank amounts without treating row numbers as amounts."""
     header = next(((index, match[1]) for index, line in enumerate(lines[:10])
                    if (match := GROUP_AND_BANK_SCOPE.fullmatch(line))), None)
     if header is None:
+        if trace is not None:
+            trace.append("group/bank: skipped page region; no scope header in first ten visual lines")
         return []
     rows = []
     item_names = {_heading_item_key(name) for name in _statement_item_names(statement)}
@@ -1895,7 +2005,12 @@ def _extract_report_impl(pdf_path: str | Path, *, verbose: bool = False) -> Repo
                          if (code := match_stock_code(line))),
                         "",
                     )
-            boundaries = _find_page_boundaries(lines, page_headings, winners, active)
+            boundary_trace = [] if verbose else None
+            boundaries = _find_page_boundaries(lines, page_headings, winners, active, trace=boundary_trace)
+            if boundary_trace:
+                print(f"Statement boundaries, page {page_number}:")
+                for message in boundary_trace:
+                    print(f"  {message}")
             combined_balance_sheet_page = not boundaries or (
                 len(boundaries) == 1 and boundaries[0][1] in (
                     "合并及公司资产负债表", "合并及母公司资产负债表",
@@ -2024,7 +2139,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--retry", action="store_true",
                         help="Retry reports currently at the ExtractErr stage")
     parser.add_argument("--verbose", "-v", action="store_true",
-                        help="Print statement heading rankings and extracted Markdown to stdout")
+                        help="Print heading rankings, table boundaries, row decisions, and extracted Markdown to stdout")
     args = parser.parse_args()
     if args.stage and args.retry:
         parser.error("--stage cannot be combined with --retry")

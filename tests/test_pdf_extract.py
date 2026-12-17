@@ -15,7 +15,7 @@ from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement
                      _bank_statement_text_rows, _find_statement_tables,
                      _match_statement_heading, _ordered_statement_evidence, _score_statement_heading,
                      _recover_group_and_bank_rows, _recover_split_balance_rows,
-                     _recover_combined_flow_rows, _split_combined_row,
+                     _recover_combined_flow_rows, _recover_flow_text_tables, _split_combined_row,
                      _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
                      detect_statement_title as statement_title, extract_report, main)
 
@@ -25,6 +25,15 @@ def heading_evidence(title, lines=()):
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_flow_text_table_without_caption_infers_split_label_columns(self):
+        labels = ["销售商品、提供劳务收到的现金", "收到的税费返还",
+                  "收到其他与经营活动有关的现金", "经营活动现金流入小计",
+                  "购买商品、接受劳务支付的现金"]
+        rows = [[label[:2], label[2:], "100", "200"] for label in labels]
+        table = SimpleNamespace(bbox=(0, 0, 100, 100))
+        self.assertEqual(_recover_flow_text_tables("cash_flow_statement", [(table, rows)]),
+                         [(table, [[label, "100", "200"] for label in labels])])
+
     def test_heading_ranking_subtracts_one_per_unmatched_label_without_reset(self):
         names = ["货币资金", "应收票据", "应收账款", "预付款项", "存货"]
         for gap_size in (1, 2, 3):
