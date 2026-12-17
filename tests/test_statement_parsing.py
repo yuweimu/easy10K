@@ -1,6 +1,7 @@
 import unittest
+from decimal import Decimal
 
-from statement_parsing import normalize_statement_label, replace_raw_aliases
+from statement_parsing import normalize_statement_label, parse_cell_amount, replace_raw_aliases
 
 
 class ReplaceRawAliasesTests(unittest.TestCase):
@@ -18,6 +19,14 @@ class ReplaceRawAliasesTests(unittest.TestCase):
 
 
 class NormalizeStatementLabelTests(unittest.TestCase):
+    def test_dash_prefix_is_removed_from_labels_but_not_amounts(self):
+        label = "其他权益工具投资公允价值变动"
+        for prefix in ("-", "－", "—", " - "):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(normalize_statement_label(prefix + label), label)
+                self.assertEqual(normalize_statement_label(prefix + label, balance_sheet=True), label)
+        self.assertEqual(parse_cell_amount("-1,234.50"), Decimal("-1234.50"))
+
     def test_remove_parenthesized_substrings_containing_decrease(self):
         for source, expected in (
             ("净(减少)/增加", "净/增加"),
@@ -42,6 +51,24 @@ class NormalizeStatementLabelTests(unittest.TestCase):
                     "line": 2, "original_label": original,
                     "label": normalize_statement_label(original, balance_sheet=statement == "balance_sheet"),
                 }])
+
+    def test_unknown_rows_are_ignored_only_before_statement_amounts(self):
+        from line_item_chart import LineItemChart
+        from statement_digestion import parse_statement
+
+        markdown = "\n".join((
+            "| 项目 | 本期 | 上期 |",
+            "| 编制单位甲 | 未经审计 | 人民币千元 |",
+            "| 未知空项甲 | - | |",
+            "| 未知本期甲 | (1,234.50) | 未经审计 |",
+            "| 未知正文甲 | - | |",
+            "| 未知上期甲 | 未经审计 | 0 |",
+        ))
+        for statement in ("balance_sheet", "income_statement", "cash_flow_statement"):
+            with self.subTest(statement=statement):
+                state = parse_statement(markdown, LineItemChart(), statement)
+                self.assertEqual([row["label"] for row in state.unmapped_rows],
+                                 ["未知本期甲", "未知正文甲", "未知上期甲"])
 
     def test_myw(self):
         cases = (

@@ -38,7 +38,8 @@ class LineItemChart:
         self._items_by_id: dict[str, LineItem] = {}
         self._alias_item_ids: dict[str, list[str]] = {}
         self._candidate_indexes: dict[str, dict[str, list[str]]] = {}
-        self._load(Path(source_path))
+        self.source_path = Path(source_path)
+        self._load(self.source_path)
 
     def _load(self, source_path: Path) -> None:
         if not source_path.is_file():

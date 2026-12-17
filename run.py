@@ -37,7 +37,7 @@ MANUAL_EXTRACTION_SKILL = Path(".agents/skills/manual-consolidated-statement-ext
 MANUAL_EXTRACTION_REQUEST_DIR = DEFAULT_AI_EXTRACT_DIR / "manual-extraction-requests"
 TERMINAL_STAGES = {"CashFlowOK", "FileErr", "DuplicateDate"}
 REPORT_STAGES = (
-    "FileOK", "FileErr", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
+    "FileOK", "FileErr", "FileOCR", "ExtractOK", "ExtractErr", "AuditOK", "AuditErr",
     "Deprecated", "DuplicateDate", "BalanceOK", "BalanceErr", "IncomeOK",
     "IncomeErr", "CashFlowOK", "CashFlowErr",
 )

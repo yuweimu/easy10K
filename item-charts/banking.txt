@@ -10,6 +10,7 @@
 bs.Asset|资产总计
 bs.Asset.CashCentralBankBalances|现金及存放中央银行款项
 bs.Asset.DueFromBanks|存放同业款项
+bs.Asset.DueFromFinancialInstitutions|存放同业及其他金融机构款项
 bs.Asset.PreciousMetals|贵金属
 bs.Asset.InterbankLending|拆出资金
 bs.Asset.DerivativeFinancialAssets|衍生金融资产
@@ -30,6 +31,7 @@ bs.Asset.HTMInvestments|持有至到期投资
 bs.Asset.ReceivablesTypeInvestments|应收款项类投资
 
 bs.Asset.LongTermEquityInvestments|长期股权投资
+bs.Asset.ControlledStructuredEntitiesInv|控制结构化主体投资
 bs.Asset.InvestmentProperty|投资性房地产
 bs.Asset.FixedAssets|固定资产
 bs.Asset.ConstructionInProgress|在建工程
@@ -51,7 +53,7 @@ bs.Liability.RepoLiabilities|卖出回购金融资产款
 bs.Liability.CustomerDeposits|吸收存款
 bs.Liability.EmployeeBenefitsPayable|应付职工薪酬
 bs.Liability.TaxesPayable|应交税费
-bs.Liability.BondSecuritiesIssued|已发行债务证券
+bs.Liability.DebtSecuritiesIssued|已发行债务证券
 bs.Liability.InterestPayable|应付利息
 bs.Liability.BondsPayable|应付债券
 bs.Liability.DeferredIncome|递延收益
@@ -90,6 +92,7 @@ is.TotalRevenue.FeeIncome|手续费及佣金净收入
 is.TotalRevenue.FeeIncome.Gross|手续费及佣金收入
 is.TotalRevenue.FeeIncome.CommissionExpenses|手续费及佣金支出
 is.TotalRevenue.InvestmentIncome|投资收益
+is.TotalRevenue.InvestmentIncome.AssociatesJointInvestment|对联营企业和合营企业的投资收益
 is.TotalRevenue.InvestmentIncome.DerecognitionGains|其中：以摊余成本计量的金融资产终止确认产生的损益
 is.TotalRevenue.InvestmentIncome.DerecognitionGains|其中：以摊余成本计量的金融资产终止确认产生的收益
 is.TotalRevenue.FairValueChangeGains|公允价值变动损益
@@ -105,7 +108,7 @@ is.TotalCosts.CreditImpairmentLosses|信用减值损失
 is.TotalCosts.AssetImpairmentLosses|资产减值损失
 is.TotalCosts.OtherAssetImpairmentLosses|其他资产减值损失
 
-is.TotalCosts.BusinessAndAdministrationCosts|其他业务成本
+is.TotalCosts.OtherBusinessCosts|其他业务成本
 is.TotalCosts|营业支出合计
 is.OperatingProfit|营业利润
 is.NonOperatingIncome|加：营业外收入
@@ -115,20 +118,27 @@ is.NonOperatingExpenses.NoncurrentAssetDisposalLosses|非流动资产处置损�
 is.TotalProfit|利润总额
 is.IncomeTaxExpense|减：所得税费用
 is.NetProfit|净利润
+is.NetProfit.Continuity|按经营持续性分类
+is.NetProfit.Continuity.ContinuingOperations|持续经营净利润
+is.NetProfit.Continuity.DiscontinuedOperations|终止经营净利润
 is.NetProfit.Ownership|按所有权归属分类
 is.NetProfit.Ownership.ParentOwners|归属于母公司股东的净利润
 is.NetProfit.Ownership.MinorityInterests|少数股东损益
 is.OCI|其他综合收益的税后净额
 is.OCI.ParentOwners|归属于母公司股东的其他综合收益的税后净额
 is.OCI.ParentOwners.WillClassify|将重分类进损益的其他综合收益
+is.OCI.ParentOwners.WillClassify.ForeignCurrencyTranslation|外币财务报表折算差额
+is.OCI.ParentOwners.WillClassify.EquityMethodIncome|权益法下可转损益的其他综合收益
 is.OCI.ParentOwners.WillClassify.DebtFairValueChanges|以公允价值计量且其变动计入其他综合收益的债务工具投资公允价值变动
 is.OCI.ParentOwners.WillClassify.DebtFairValueChanges|以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动
+is.OCI.ParentOwners.WillClassify.DebtFairValueChanges|以公允价值计量且其变动计入其他综合收益债务工具公允价值变动净损益
 is.OCI.ParentOwners.WillClassify.CreditLossAllowanceFVOCI|以公允价值计量且其变动计入其他综合收益的债务工具投资信用损失准备
 is.OCI.ParentOwners.WillClassify.CreditLossAllowanceFVOCI|以公允价值计量且其变动计入其他综合收益的债务工具信用损失准备
+is.OCI.ParentOwners.WillClassify.CreditLossAllowanceDebtToolFV|以公允价值计量且其变动计入其他综合收益的债务工具信用减值损失
 is.OCI.ParentOwners.WillClassify.AvailableForSaleRevaluation|可供出售金融资产公允价值变动损益
 is.OCI.ParentOwners.WillClassify.AvailableForSaleRevaluation|可供出售金融资产公允价值变动
 
-is.OCI.ParentOwners.WillClassify.CreditLossAllowanceFVOCI|以公允价值计量且其变动计入其他综合收益的金融资产信用损失准备
+is.OCI.ParentOwners.WillClassify.CreditLossAllowanceFinAssetFV|以公允价值计量且其变动计入其他综合收益的金融资产信用损失准备
 is.OCI.ParentOwners.WillClassify.FairValueChangeFVOCI|以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动
 is.OCI.ParentOwners.WillClassify.335|自用房地产转换为以公允价值模式计量的投资性房地产
 is.OCI.ParentOwners.WillClassify.Other|自用房地产或存货转换为以公允价值模式计量的投资性房地产转换日公允价值大于账面价值部分
@@ -136,10 +146,13 @@ is.OCI.ParentOwners.WillClassify.Other|自用房地产或存货转换为以公�
 is.OCI.ParentOwners.NotClassify|不能重分类进损益的其他综合收益
 is.OCI.ParentOwners.NotClassify.EquityFairValueChanges|以公允价值计量且其变动计入其他综合收益的权益工具投资公允价值变动
 is.OCI.ParentOwners.NotClassify.EquityFairValueChanges|以公允价值计量且其变动计入其他综合收益的权益工具公允价值变动
+
 is.OCI.ParentOwners.NotClassify.EquityFairValueChanges|其他权益工具投资公允价值变动
+is.OCI.ParentOwners.NotClassify.EquityFairValueChanges|其他权益工具投资公允价值变动净损益
 is.OCI.MinorityInterests|归属于少数股东的其他综合收益的税后净额
 is.TCI|综合收益总额
 is.TCI.ParentOwners|归属于母公司所有者的综合收益总额
+is.TCI.ParentOwners|归属于母公司股东的综合收益总额
 is.TCI.ParentOwners|归属于母公司所有者
 is.TCI.MinorityInterests|归属于少数股东的综合收益总额
 is.TCI.MinorityInterests|归属于少数股东
@@ -151,11 +164,11 @@ cf.operating|经营活动产生的现金流量净额
 cf.operating.Inflow|经营活动现金流入小计
 cf.operating.Inflow.CustomerDeposits|客户存款净增加额
 cf.operating.Inflow.CentralBankBorrowings|向中央银行借款净增加额
-
+cf.operating.Inflow.FinancialInstitutionDeposits|同业及其他金融机构存放款项净增加额
 
 cf.operating.Inflow.CentralBankInterbankDeposits|存放中央银行和同业款项净减少额
 cf.operating.Inflow.BorrowedFunds|拆入资金净增加额
-
+cf.operating.Inflow.TradingFinancialLiabilities|交易性金融负债净增加额
 cf.operating.Inflow.FinancialInstitutionBorrowings|向其他金融机构拆入资金净增加额
 cf.operating.Inflow.InterbankLending|向其他金融机构拆出资金净减少额
 cf.operating.Inflow.InterbankLending|拆出资金净减少额
@@ -168,10 +181,14 @@ cf.operating.Inflow.Repos|回购业务资金净增加额
 
 cf.operating.Inflow.TradingFinancialAssets|为交易目的而持有的金融资产净减少额
 cf.operating.Inflow.InterestFeesCommissionsReceived|收取利息、手续费及佣金的现金
+cf.operating.Inflow.InterestReceived|收取的利息
+cf.operating.Inflow.FeeReceived|收取的手续费及佣金
 cf.operating.Inflow.OtherCashReceived|收到其他与经营活动有关的现金
 cf.operating.Inflow.RepossessedAssetDisposalProceeds|处置抵债资产收到的现金
 cf.operating.Inflow.DebtInvestmentsNetDecrease|债权投资净减少额
 cf.operating.Inflow.CustomerAndInterbankDeposits|吸收存款及同业存款净增加额
+cf.financing.Outflow.BondInterest|偿付已发行债务证券利息支付的现金
+cf.financing.Outflow.BondInterest|偿付发行债务证券利息支付的现金
 
 cf.operating.Inflow.CustomerInterbankOtherDeposits|吸收存款和同业及其他金融机构存放款项净增加额
 cf.operating.Inflow.MarginFinancingDecrease|融出资金净减少额
@@ -223,10 +240,12 @@ cf.operating.Outflow|经营活动现金流出小计
 cf.operating.Outflow.LoansAndAdvances|客户贷款及垫款净增加额
 cf.operating.Outflow.CentralBankBorrowings|向中央银行借款净减少额
 cf.operating.Outflow.CentralBankInterbankDeposits|存放中央银行和同业款项净增加额
+cf.operating.Outflow.DueFromFinancialInstitutions|存放同业及其他金融机构款项净增加额
 cf.operating.Outflow.InterbankLending|拆放其他金融机构净增加额 
 
 # Net decrease in funds borrowed from other financial institutions
 cf.operating.Outflow.BorrowedFunds|向其他金融机构拆入资金净减少额
+cf.operating.Outflow.FinancialInstitutionDeposits|同业及其他金融机构存放款项净减少额
 cf.operating.Outflow.ReverseRepos|买入返售金融资产净增加额
 cf.operating.Outflow.InterbankLending|拆出资金净增加额
 cf.operating.Outflow.BorrowedFunds|拆入资金净减少额
@@ -234,6 +253,8 @@ cf.operating.Outflow.BorrowedFunds|拆入资金净减少额
 cf.operating.Outflow.Repos|回购业务资金净减少额
 cf.operating.Outflow.Repos|卖出回购金融资产款净减少额
 cf.operating.Outflow.InterestFeesCommissionsPaid|支付利息、手续费及佣金的现金
+cf.operating.Outflow.InterestPaid|支付的利息
+cf.operating.Outflow.FeePaid|支付的手续费及佣金
 cf.operating.Outflow.EmployeePayments|支付给职工及为职工支付的现金
 cf.operating.Outflow.EmployeePayments|支付给职工以及为职工支付的现金
 cf.operating.Outflow.TaxesPaid|支付的各项税费
@@ -291,9 +312,12 @@ cf.investing|投资活动产生的现金流量净额
 cf.investing.Inflow|投资活动现金流入小计
 cf.investing.Inflow.InvestmentRecoveries|收回投资收到的现金
 cf.investing.Inflow.InvestmentReturns|取得投资收益收到的现金
-cf.investing.Inflow.11|处置固定资产、无形资产和其他长期资产收回的现金
-cf.investing.Inflow.11|处置固定资产、无形资产和其他长期资产收回的现金净额
-cf.investing.Inflow.11|处置固定资产、无形资产和其他长期资产支付的现金
+
+cf.investing.Inflow.LongTermAssetsDisposal|处置固定资产、无形资产和其他长期资产收回的现金
+cf.investing.Inflow.LongTermAssetsDisposal|处置固定资产、无形资产和其他长期资产收回的现金净额
+cf.investing.Inflow.LongTermAssetsDisposal|处置固定资产、无形资产和其他长期资产支付的现金
+cf.investing.Inflow.LongTermAssetsDisposal|处置长期资产收回的现金
+
 cf.investing.Inflow.OtherCashReceived|收到其他与投资活动有关的现金
 cf.investing.Inflow.InvestmentRecoveries|收回投资所收到的现金
 cf.investing.Inflow.InvestmentReturns|取得投资收益所收到的现金
@@ -310,6 +334,7 @@ cf.investing.Inflow.MaturedTimeDeposits|收到已到期于金融机构的定期�
 cf.investing.Outflow|投资活动现金流出小计
 cf.investing.Outflow.InvestmentPayments|投资支付的现金
 cf.investing.Outflow.LongTermAssetsPurchase|购建固定资产、无形资产和其他长期资产支付的现金净额
+cf.investing.Outflow.LongTermAssetsPurchase|购建长期资产支付的现金
 cf.investing.Outflow.OtherCashPaid|支付其他与投资活动有关的现金
 cf.investing|投资活动使用的现金流量
 cf.investing|投资活动使用的现金流量净额
@@ -318,7 +343,10 @@ cf.investing|投资活动使用的现金流量净额
 cf.financing|筹资活动产生的现金流量净额
 cf.financing.Inflow|筹资活动现金流入小计
 cf.financing.Inflow.EquityContributions|吸收投资所收到的现金
-cf.financing.Inflow.04|发行债券所收到的现金
+cf.financing.Inflow.IssueBond|发行债券所收到的现金
+cf.financing.Inflow.IssueDebtSecurities|发行债务证券收到的现金
+cf.financing.Inflow.OtherEquityIssuance|发行其他权益工具收到的现金
+
 cf.financing.Inflow.OtherCashReceived|收到其他与筹资活动有关的现金
 cf.financing.Inflow.EquityContributions|吸收投资收到的现金
 cf.financing.Inflow.EquityContributions|普通股股东投入的现金
@@ -333,10 +361,16 @@ cf.financing.Inflow.PerpetualBondProceeds|发行永续债收到的现金
 cf.financing.Inflow.OtherEquityContributions|其他权益工具持有者投入的现金
 
 cf.financing.Outflow|筹资活动现金流出小计
-cf.financing.Outflow.01|偿还债务支付的现金
+cf.financing.Outflow.RepayDebt|偿还债务支付的现金
 cf.financing.Outflow.RepayLeaseLiabilities|偿还租赁负债支付的现金
-cf.financing.Outflow.07|分配股利、利润或偿付利息支付的现金
-cf.financing.Outflow.15|赎回其他权益工具支付的现金
+cf.financing.Outflow.RepayLeaseLiabilities|偿还租赁负债支付的本金和利息
+cf.financing.Outflow.DividendsInterests|分配股利、利润或偿付利息支付的现金
+cf.financing.Outflow.Dividends|分配股利支付的现金
+cf.financing.Outflow.RedeemOtherEquityInstruments|赎回其他权益工具支付的现金
+cf.financing.Outflow.RepayDebtSecurities|偿还债务证券支付的现金
+cf.financing.Outflow.RepayDebtSecurities|偿付已发行债务证券支付的现金
+cf.financing.Outflow.RepayDebtSecurities|偿还发行债务证券本金支付的现金
+
 cf.investing.Outflow.SubsidiariesAcquisition|取得子公司及其他营业单位支付的现金净额
 cf.investing.Outflow.DevelopmentExpenditure|购建开发支出支付的现金
 cf.investing.Outflow.CapitalizedDevelopmentPayments|与满足资本化条件开发支出直接相关项目支付的现金

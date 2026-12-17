@@ -104,7 +104,7 @@ def remove_bracket_content(text):
 def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     """Normalize a source row label so every statement matches chart items.
     """
-    label = replace_raw_aliases(text)
+    label = replace_raw_aliases(re.sub(r"^\s*[-−－–—]+\s*", "", text))
     label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", label))
     label = re.sub(r"^[☆★]+", "", label)
     label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|\([一二三四五六七八九十\d]+\))+", "", label)

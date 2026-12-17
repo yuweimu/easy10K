@@ -55,8 +55,8 @@ def main() -> int:
         pdf_path = _get_report_path(args.hash)
         text_content, markdown_content = _render_exports(pdf_path, args.hash)
         args.output_dir.mkdir(parents=True, exist_ok=True)
-        text_path = args.output_dir / f"{args.hash}.txt"
-        markdown_path = args.output_dir / f"{args.hash}.md"
+        text_path = args.output_dir / f"{args.hash}.pdf.txt"
+        markdown_path = args.output_dir / f"{args.hash}.pdf.md"
         text_path.write_text(text_content, encoding="utf-8")
         markdown_path.write_text(markdown_content, encoding="utf-8")
     except Exception as error:

@@ -154,7 +154,10 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict, ch
         return None
 
     print(f"++++++++++++++++++++++++++++++   Extracted {statement} Markdown:", flush=True)
-    for line_number, line in enumerate(markdown.splitlines(), start=1):
+    lines = markdown.splitlines()
+    number_width = max(3, len(str(len(lines))))
+    chart_prefix = f"{chart.source_path.stem}." if chart is not None else ""
+    for line_number, line in enumerate(lines, start=1):
         cells = split_cells(line) if line.strip().startswith("|") else []
         item = matching_item(cells) if cells else None
         item_id = item["item_id"] if item is not None else None
@@ -165,10 +168,10 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict, ch
                 item_id = candidates[0].item_id
         if item_id is not None:
             level = max(0, str(item_id).count(".") - 1)
-            line = "        " * level + line
+            line = "        " * level + line + f" ({chart_prefix}{item_id})"
         if line_number in issue_lines or item_id in failed_item_ids:
             line = f"\033[91m{line}\033[0m"
-        print(line, flush=True)
+        print(f"\033[90m{line_number:>{number_width}}\033[0m {line}", flush=True)
 
 
 def is_insurance_company(code: str) -> bool:
