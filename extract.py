@@ -45,11 +45,12 @@ GROUP_AND_BANK_PAIRED_TITLES = {
 }
 EXPLICIT_BANK_STATEMENT_TITLES = {"合并及银行资产负债表", "合并及银行利润表", "合并及银行现金流量表"}
 GROUP_AND_BANK_SCOPE = re.compile(r"(?P<note>附注\s+)?本集团\s+(?P<bank>本银行|本行)")
+STATEMENT_HEADER_MARKER = re.compile(r"金额单位|人民币(?:元|千元|百万元)|本集团|本银行|本行|本公司|有限公司|20\d{2}年")
 GENERIC_GROUP_AND_BANK_TITLES = {"资产负债表", "利润表", "现金流量表"}
 SPLIT_BALANCE_YEARS = re.compile(r"(20\d{2})\s*年\s+(20\d{2})\s*年")
 SPLIT_BALANCE_DATES = re.compile(r"附注\s+(\d{1,2}\s*月\s*\d{1,2}\s*日)\s+(\d{1,2}\s*月\s*\d{1,2}\s*日)")
 CHINESE_NOTE_SUFFIX = re.compile(
-    r"\s+([一二三四五六七八九十]+(?:[、.．]\s*\d+(?:\.\d+)*|"
+    r"\s+([一二三四五六七八九十]+(?:[、.．]\s*\d+(?:\.\d+)*(?:[（(]\s*\d+\s*[）)])?|"
     r"[（(]\s*\d+(?:\.\d+)*\s*[）)]))\s*$"
 )
 BALANCE_SHEET_SECTION_LABELS = {"资产", "流动资产", "非流动资产", "负债", "流动负债", "非流动负债"}
@@ -91,7 +92,6 @@ MARKDOWN_COLORS = {
 PROJECT_DIR = Path(__file__).resolve().parent
 _LINE_ITEM_CHART = LineItemChart()
 STATEMENT_LOOKAHEAD_LINES = 64
-STATEMENT_ROW_BACKTRACK_LIMIT = 5  # Smaller backward shifts still count as ordered.
 MINIMUM_STATEMENT_CANDIDATE_SCORE = 3
 STATEMENT_END_PATTERNS = {
     "balance_sheet": re.compile(r"负债[和及].{0,12}权益.{0,12}总计"),
@@ -133,6 +133,10 @@ HEADING = re.compile(
     r"(?:年初[到至]报告期末)?现金流量表|所有者权益变动表|股东权益变动表)|"
     r"资产负债表|利润表|现金流量表))"
     r"(?:[（(]资产[）)])?(?:[（(]未经审计[）)])?(?:[（(]续[）)]|[-－—–]续)?$"
+)
+CONSOLIDATED_TITLES = sorted((title for title in STATEMENTS if title.startswith("合并")), key=len, reverse=True)
+EMBEDDED_HEADING = re.compile(
+    rf"^.*?({'|'.join(map(re.escape, CONSOLIDATED_TITLES))}|合并.{{0,10}}?(?:利润表|资产负债表|现金流量表)).*$"
 )
 CONTINUATION_HEADING = re.compile(r"(?:[（(]续[）)]|[-－—–]续)$")
 QUARTER_ONLY_CAPTION = re.compile(
@@ -246,6 +250,8 @@ def _combine_split_item_names(
             last_consumed = index
             for end in range(index + 1, min(index + 9, len(blocks))):
                 fragment = blocks[end].strip()
+                if STATEMENT_HEADER_MARKER.search(re.sub(r"\s+", "", fragment)):
+                    break
                 if is_separator(fragment):
                     continue
                 joined = current + label_part(fragment)
@@ -445,15 +451,17 @@ def _ordered_statement_evidence(
     blocks: list[str] | tuple[str, ...], title: str, *, minimum_balance_sheet_anchors: int,
     trace: list[str] | None = None,
 ) -> tuple[bool, int]:
-    """Report whether the ordered rows qualify and how many matched if they fall short."""
+    """Score chart matches in source row order, regardless of chart ordering."""
     names = _statement_item_names(title)
+    if (STATEMENTS.get(title) == "cash_flow_statement"
+            and any(GROUP_AND_BANK_SCOPE.fullmatch(line.strip()) for line in blocks[:10])):
+        names = list(dict.fromkeys((*_bank_statement_item_names("cash_flow_statement"), *names)))
     if not names:
         if trace is not None:
-            trace.append("ordered rows: no chart labels for this heading")
+            trace.append("row matching: no chart labels for this heading")
         return False, 0
     normalized_names = {name: _heading_item_key(name) for name in names}
     blocks = _combine_split_item_names(blocks, normalized_names)
-    name_order = {name: index for index, name in enumerate(names)}
     numeric = r"[-+−]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)"
     numeric_block = re.compile(rf"{numeric}(?:\s+{numeric})*")
     empty_amount = re.compile(r"^[-—–]+$")
@@ -463,7 +471,6 @@ def _ordered_statement_evidence(
     best_item_count = 0
     qualified_item_count = None
     unmatched_label_count = 0
-    previous_order = -1
     balance_sheet_anchor_items = set()
     income_statement_multi_period = (
         "利润表" in title
@@ -487,7 +494,7 @@ def _ordered_statement_evidence(
 
     if trace is not None:
         anchors = f" and {minimum_balance_sheet_anchors} distinct anchors" if balance_sheet else ""
-        trace.append(f"ordered rows require {minimum_item_count} matches{anchors}")
+        trace.append(f"row scoring requires {minimum_item_count} matches{anchors}")
         if income_statement_multi_period:
             trace.extend(f"multi-period income caption lowers the row threshold: {line!r}" for line in blocks
                          if re.search(r"本期金额|上期金额|[17][-—]9", line))
@@ -499,7 +506,7 @@ def _ordered_statement_evidence(
             or "编制单位" in compact_block
             or compact_block.startswith("单位")
             or "报告期末" in compact_block
-            or re.fullmatch(r"20\d{2}年.*(?:季度|月)", compact_block) is not None
+            or STATEMENT_HEADER_MARKER.search(compact_block) is not None
             or re.fullmatch(r"[（(]1[-—]9月[）)]", compact_block) is not None
         )
         if ("报告" in compact_block or page_marker.fullmatch(compact_block)
@@ -515,37 +522,28 @@ def _ordered_statement_evidence(
         matching_names = [name for name in names if item_block.startswith(name)]
         if not matching_names and item_block:
             matching_names = [name for name in names if name.startswith(item_block)]
-            matching_names = [
-                name for name in matching_names
-                if previous_order - name_order[name] < STATEMENT_ROW_BACKTRACK_LIMIT
-            ]
         if not matching_names:
-            key = _heading_item_key(block)
+            label, _ = _split_trailing_statement_values(block)
+            key = _heading_item_key(label)
             if key:
                 matching_names = [name for name, normalized in normalized_names.items() if normalized and (
                     key.startswith(normalized) or normalized.startswith(key)
-                    and previous_order - name_order[name] < STATEMENT_ROW_BACKTRACK_LIMIT
                 )]
                 if trace is not None and matching_names:
                     trace.append(f"normalized prefix match: {block!r} → {key!r} (chart: {matching_names!r})")
+                if not matching_names:
+                    matching_names = [name for name, normalized in normalized_names.items()
+                                      if normalized.endswith(key)]
+                    if trace is not None and matching_names:
+                        trace.append(f"normalized postfix match: {block!r} → {key!r} (chart: {matching_names!r})")
 
         if matching_names:
-            row_order = max(name_order[name] for name in matching_names)
             anchor = None
             if balance_sheet:
                 anchor = next((name for name in BALANCE_SHEET_TITLE_ANCHORS
                                if item_block.startswith(name)), None)
                 if anchor:
                     balance_sheet_anchor_items.add(anchor)
-            backtrack = previous_order - row_order
-            # Continue from this row even after a large backward move.
-            previous_order = row_order
-            if backtrack >= STATEMENT_ROW_BACKTRACK_LIMIT:
-                if trace is not None:
-                    anchor_detail = f"; still supplies anchor {anchor!r}" if anchor else ""
-                    trace_step(f"out of chart order ({backtrack} positions back; not counted as a row"
-                               f"{anchor_detail})", block)
-                continue
             item_count += 1
             best_item_count = max(best_item_count, item_count)
             if (qualified_item_count is None and item_count >= minimum_item_count
@@ -556,8 +554,7 @@ def _ordered_statement_evidence(
                 qualified_item_count = best_item_count
             if trace is not None:
                 anchor_detail = f"; anchor {anchor!r} ({len(balance_sheet_anchor_items)} distinct)" if anchor else ""
-                order_detail = f"; tolerated {backtrack}-position backward move" if backtrack > 0 else ""
-                trace_step(f"ordered match {item_count}{anchor_detail}{order_detail}", block)
+                trace_step(f"matched row {item_count}{anchor_detail}", block)
             continue
 
         # A balance-sheet breakdown row is not a new section or an anchor.
@@ -648,24 +645,27 @@ class StatementHeading:
     metadata: bool
     comparative_columns: bool
     matched_rows: int
+    standalone: bool = True
 
     def rank(self) -> tuple[int, ...]:
         return (
             self.title != "公司资产负债表", not self.note_table, not self.quarter_only, not self.continuation,
-            self.ordered_rows, self.metadata, self.comparative_columns,
+            self.ordered_rows, self.standalone, self.metadata, self.comparative_columns,
             self.matched_rows if not self.ordered_rows else 0, _statement_title_priority(self.title),
         )
 
 
 HEADING_RANK_FIELDS = (
     "not company-only", "not a note table", "not quarter-only", "not a continuation",
-    "qualified rows", "metadata", "comparative columns", "partial row count", "title priority",
+    "qualified rows", "standalone heading", "metadata", "comparative columns", "partial row count", "title priority",
 )
 
 
 def _score_statement_heading(match: re.Match[str], following_lines: list[str] | tuple[str, ...], *,
                              trace: list[str] | None = None) -> StatementHeading:
     title = match.group(1)
+    if match.re is EMBEDDED_HEADING and title not in STATEMENTS:
+        title = next(f"合并{suffix}" for suffix in ("利润表", "资产负债表", "现金流量表") if title.endswith(suffix))
     statement = STATEMENTS.get(title)
     caption_lines = following_lines[:5]
     caption = re.sub(r"\s+", "", "".join(caption_lines))
@@ -740,6 +740,7 @@ def _score_statement_heading(match: re.Match[str], following_lines: list[str] | 
         metadata=_has_statement_metadata(match, following_lines, trace),
         comparative_columns=bool(balance_columns or bank_column_line),
         matched_rows=matched_rows,
+        standalone=match.re is not EMBEDDED_HEADING,
     )
 
 
@@ -800,12 +801,12 @@ def detect_statement_title(text: str, following_lines: list[str] | tuple[str, ..
     return match[1] if match and not match[1].endswith("权益变动表") else None
 
 
-def _match_statement_heading(text: str) -> re.Match[str] | None:
+def _match_statement_heading(text: str, *, allow_embedded: bool = False) -> re.Match[str] | None:
     if len(text.strip().splitlines()) != 1:
         return None
     heading = re.sub(r"[\s*#]", "", text)
     heading = heading.replace("合共及公司", "合并及公司").replace("中期合并及", "合并及")
-    return HEADING.fullmatch(heading)
+    return HEADING.fullmatch(heading) or (EMBEDDED_HEADING.fullmatch(heading) if allow_embedded else None)
 
 
 def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
@@ -1017,12 +1018,14 @@ def _read_pdf_hash(path: Path) -> str:
 
 
 def _rank_report_headings(page_lines, *, verbose: bool = False):
-    """Score standalone headings across the whole report before opening any table."""
+    """Score standalone and embedded headings before opening any table."""
     matches = [
         [(index, match) for index, (_, text) in enumerate(lines)
-         if (match := _match_statement_heading(text))]
+         if (match := _match_statement_heading(text, allow_embedded=True))]
         for lines in page_lines
     ]
+    # Only standalone headings can cut off another standalone heading's lookahead.
+    standalone_indices = [[index for index, match in page if match.re is HEADING] for page in matches]
     headings = []
     winners = {}
     winner_locations = {}
@@ -1031,13 +1034,16 @@ def _rank_report_headings(page_lines, *, verbose: bool = False):
     for page, (lines, page_matches) in enumerate(zip(page_lines, matches)):
         page_headings = {}
         for offset, (index, match) in enumerate(page_matches):
-            next_index = page_matches[offset + 1][0] if offset + 1 < len(page_matches) else len(lines)
+            if match.re is HEADING:
+                next_index = next((i for i in standalone_indices[page] if i > index), len(lines))
+            else:
+                # An embedded mention cannot borrow rows from a later heading.
+                next_index = page_matches[offset + 1][0] if offset + 1 < len(page_matches) else len(lines)
             following = [line for line in _merge_visual_lines(lines[index + 1:next_index])
                          if is_statement_lookahead_line(line)][:STATEMENT_LOOKAHEAD_LINES]
             remaining = STATEMENT_LOOKAHEAD_LINES - len(following)
-            if next_index == len(lines) and remaining and page + 1 < len(page_lines):
-                next_matches = matches[page + 1]
-                next_heading_index = next_matches[0][0] if next_matches else None
+            if match.re is HEADING and next_index == len(lines) and remaining and page + 1 < len(page_lines):
+                next_heading_index = next(iter(standalone_indices[page + 1]), None)
                 next_prefix = page_lines[page + 1][:next_heading_index]
                 following.extend([line for line in _merge_visual_lines(next_prefix)
                                   if is_statement_lookahead_line(line)][:remaining])
@@ -1055,6 +1061,10 @@ def _rank_report_headings(page_lines, *, verbose: bool = False):
                 if statement is None:
                     print("    used only as a table boundary, not eligible to win")
             if statement is None:
+                continue
+            if not heading.standalone and not (heading.ordered_rows and heading.metadata):
+                if verbose:
+                    print("    embedded candidate rejected: requires statement rows and caption evidence")
                 continue
             if heading.matched_rows < MINIMUM_STATEMENT_CANDIDATE_SCORE:
                 if verbose:
@@ -1124,11 +1134,13 @@ def _find_page_boundaries(lines, headings, winners, active: Statement | None, *,
             boundaries.append((bbox, heading.title))
             current_title, current_statement = heading.title, statement
             statement_end_seen = False
-        elif current_title == heading.title and heading.continuation and not statement_end_seen:
+        elif (current_title == heading.title and heading.continuation and not statement_end_seen
+              and (heading.standalone or heading.metadata)):
             if trace is not None:
                 trace.append(f"continue at heading {heading.title!r}, bbox={_format_bbox(bbox)}")
             boundaries.append((bbox, heading.title))
-        elif current_title and (statement is None or heading.title == "公司资产负债表" or separate_table):
+        elif (current_title and heading.standalone
+              and (statement is None or heading.title == "公司资产负债表" or separate_table)):
             if trace is not None:
                 trace.append(f"close at separate heading {heading.title!r}, bbox={_format_bbox(bbox)}")
             # A separate table may end the selected region without becoming an output.
@@ -1689,10 +1701,14 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         bank_lines = _merge_visual_lines([
             (bbox, line) for bbox, line in lines if top <= bbox[1] < (ending if ending is not None else bottom)
         ], trace=trace)
+        introduces_note = (statement == "cash_flow_statement" and len(previous_header) == 5
+                           and not previous_note
+                           and any(GROUP_AND_BANK_SCOPE.fullmatch(line) for line in bank_lines[:10])
+                           and any("附注" in line.split() for line in bank_lines[:10]))
         bank_rows = _recover_group_and_bank_rows(
             bank_lines,
             include_scope_header=not active.rows,
-            include_note_column=previous_note,
+            include_note_column=True if introduces_note else previous_note,
             expected_amount_columns=len(previous_header) - 1 - bool(previous_note) if previous_header else None,
             allow_headerless=paired_title,
             statement=statement,
@@ -1707,10 +1723,20 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         if bank_rows and active.source_rows:
             first = bank_rows[0]
             label = re.sub(r"\s*[（(]续[）)]$", "", first[0])
-            if [label, *first[1:]] == active.source_rows[-1]["cells"]:
+            previous_cells = active.source_rows[-1]["cells"]
+            comparable = [label, *first[2:]] if introduces_note and not first[1] else [label, *first[1:]]
+            if comparable == previous_cells:
                 bank_rows.pop(0)
                 if trace is not None:
                     trace.append(f"group/bank: rejected repeated continuation row matching previous source row: {first!r}")
+        if bank_rows and introduces_note:
+            # Earlier pages have the same four amounts but no notes column.
+            active.rows = [[row[0], "附注" if index == 0 else "", *row[1:]]
+                           if len(row) == 5 else row for index, row in enumerate(active.rows)]
+            for source_row in active.source_rows:
+                cells = source_row["cells"]
+                if len(cells) == 5:
+                    source_row["cells"] = [cells[0], "", *cells[1:]]
     elif verbose:
         print(f"  group/bank visual recovery skipped: title {active.title!r} is not a paired-scope title")
     if active.title == "合并资产负债表" and not bank_rows:
