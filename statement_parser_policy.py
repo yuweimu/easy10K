@@ -51,15 +51,20 @@ class IncomeCashFlowParsingPolicy:
 
     def handle_unmapped(self, row):
         normalized_label_name, cells = row.label, row.cells
-        continuation = (self.previous_full_name.startswith(self.previous_label + normalized_label_name)
-                        and not any(clean_cell_text(cell) for cell in cells[1:]))
-        suffix = len(normalized_label_name) >= 3 and any(len(name) >= 16 and len(name) > len(normalized_label_name) and name.endswith(normalized_label_name) for name in self.resolver.names)
-        if not continuation and not suffix:
-            self.state.unmapped_rows.append({
-                "line": row.line, "original_label": row.original_label,
-                "label": normalized_label_name,
-            })
-        return
+        # A populated row is not harmless layout text merely because its
+        # label happens to be the suffix of a longer chart item.
+        if not any(clean_cell_text(cell) for cell in cells[1:]):
+            if self.previous_full_name.startswith(self.previous_label + normalized_label_name):
+                return
+            if len(normalized_label_name) >= 3 and any(
+                len(name) >= 16 and len(name) > len(normalized_label_name) and name.endswith(normalized_label_name)
+                for name in self.resolver.names
+            ):
+                return
+        self.state.unmapped_rows.append({
+            "line": row.line, "original_label": row.original_label,
+            "label": normalized_label_name,
+        })
 
     def read_amount(self, row, item_id, column):
         cells, normalized_label_name = row.cells, row.label

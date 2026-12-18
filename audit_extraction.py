@@ -6,6 +6,7 @@ import argparse
 import ast
 from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass
+from functools import partial
 from itertools import combinations
 import json
 from pathlib import Path
@@ -14,8 +15,10 @@ import sys
 import textwrap
 import unicodedata
 
-from extract import (BALANCE_SHEET_SECTION_LABELS, CHINESE_NOTE_SUFFIX, COMBINED_AMOUNT, GROUP_AND_BANK_SCOPE,
-                     STATEMENTS, ReportExtraction, Statement, _statement_item_names, extract_report)
+from extract import (BALANCE_SHEET_SECTION_LABELS, CHINESE_NOTE_SUFFIX, COMBINED_AMOUNT,
+                     EXPLICIT_BANK_STATEMENT_TITLES, GROUP_AND_BANK_SCOPE, STATEMENTS, ReportExtraction, Statement,
+                     _bank_statement_item_names, _join_label_across_amounts, _split_trailing_statement_values,
+                     _statement_item_names, extract_report)
 from line_item_storage import LineItemStorage
 from exported_markdown import load_exported_markdown, markdown_source
 from report_metadata import match_filename_reporting_date
@@ -129,6 +132,17 @@ def _amount_values(cells: list[str]) -> list[str]:
             and re.search(r"\d", value)]
 
 
+def _split_noted_source_row(line: str) -> list[str]:
+    """Split an explicit note and trailing amount cells even across single spaces."""
+    prefix, values = _split_trailing_statement_values(line)
+    if not values:
+        return []
+    note = CHINESE_NOTE_SUFFIX.search(prefix)
+    if not note or not re.search(r"[\u3400-\u9fff]", label := prefix[:note.start()].strip()):
+        return []
+    return [label, note[1], *values]
+
+
 def _amounts_missing_in_order(source: list[str], markdown: list[str]) -> list[str]:
     """Return source amounts outside the longest in-order match."""
     lengths = [[0] * (len(markdown) + 1) for _ in range(len(source) + 1)]
@@ -207,7 +221,8 @@ def _source_amount_gaps(statement: Statement, family: str,
 
 def _statement_source_amount_rows(statement: Statement, family: str) -> list[_SourceAmountRow]:
     """Extract labeled numeric rows solely from the saved statement text."""
-    complete_labels = {_audit_label(name, family) for name in _statement_item_names(family)}
+    complete_labels = _audit_statement_labels(statement, family)
+    label_key = partial(_audit_label, family=family)
     text_rows: list[_SourceAmountRow] = []
     text_lines = statement.text.splitlines()
     for line_index, line in enumerate(text_lines):
@@ -218,15 +233,13 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
             after = next((i for i in range(line_index + 1, len(text_lines)) if text_lines[i].strip()), None)
             if before is not None and after is not None:
                 prefix, suffix = text_lines[before].strip(), text_lines[after].strip()
-                if all(re.search(r"[\u3400-\u9fff]", part) and not re.search(r"\s{2,}", part)
-                       for part in (prefix, suffix)):
-                    joined = _audit_label(prefix + suffix, family)
-                    if (joined in complete_labels
-                            and joined not in (_audit_label(prefix, family), _audit_label(suffix, family))):
-                        text_rows.append(_SourceAmountRow([prefix + suffix, *fields], line_index, (before, after)))
+                if not any(re.search(r"\s{2,}", part) for part in (prefix, suffix)):
+                    label = _join_label_across_amounts(prefix, suffix, complete_labels, label_key=label_key)
+                    if label:
+                        text_rows.append(_SourceAmountRow([label, *fields], line_index, (before, after)))
             continue
         wrapped_indices = ()
-        cells = [match.group().strip() for match in re.finditer(
+        cells = _split_noted_source_row(line) or [match.group().strip() for match in re.finditer(
             r"\S.*?(?=\s{2,}|$)", line.rstrip(),
         )]
         if len(cells) == 1:
@@ -278,7 +291,6 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
             if _audit_label(label, family) in complete_labels:
                 cells[0] = label
                 wrapped_indices = tuple(reversed(prefix_indices))
-                break
             if _audit_label(prefix, family) in complete_labels:
                 break
         if (not re.search(r"[\u3400-\u9fff]", cells[0])
@@ -339,6 +351,16 @@ def _audit_label(value: str, family: str) -> str:
     return label
 
 
+def _audit_statement_labels(statement: Statement, family: str) -> set[str]:
+    names = {_audit_label(name, family) for name in _statement_item_names(family)}
+    if family in {"cash_flow_statement", "income_statement"} and (
+        statement.title in EXPLICIT_BANK_STATEMENT_TITLES
+        or any(GROUP_AND_BANK_SCOPE.fullmatch(line.strip()) for line in statement.text.splitlines())
+    ):
+        names.update(_audit_label(name, family) for name in _bank_statement_item_names(family))
+    return names
+
+
 def _starts_separate_balance_sheet_row(prefix: str, label: str, family: str, complete_labels: set[str]) -> bool:
     """A section heading followed by a complete account is not a wrapped label."""
     return (family == "balance_sheet"
@@ -354,7 +376,7 @@ def _missing_source_label_lines(statement: Statement, family: str, lines: list[s
         return _audit_label(value, family)
 
     markdown_labels = {normalized_label(row[0]) for row in statement.rows if row}
-    known_labels = {normalized_label(name) for name in _statement_item_names(family)}
+    known_labels = _audit_statement_labels(statement, family)
     # Chart labels define valid complete labels. A coincidental Markdown row
     # such as the fragment "税后净额" must not count as the source label.
     complete_labels = known_labels
@@ -489,6 +511,10 @@ def _source_line_as_markdown_row(line: str,
                                 column_offsets: list[int] | None = None, *,
                                 leading_label: str | None = None) -> str:
     """Render aligned source-text columns as a compact Markdown-style row."""
+    if leading_label is None:
+        cells = _split_noted_source_row(line)
+        if cells and (not column_offsets or len(cells) == len(column_offsets)):
+            return "|" + "  |  ".join(cell.replace("|", "\\|") for cell in cells) + "|"
     if column_offsets:
         body = line.rstrip("\r\n")
         spans = list(re.finditer(r"\S.*?(?=\s{2,}|$)", body))

@@ -13,7 +13,7 @@ from audit_extraction import (audit_extracted_reports, audit_report, audit_repor
                               _audit_label,
                               load_cached_report, main, _missing_source_label_lines,
                               _print_flagged_markdown, _report_with_exported_markdown,
-                              _source_amount_gaps, _statement_source_amount_rows)
+                              _source_amount_gaps, _source_line_as_markdown_row, _statement_source_amount_rows)
 from extract import STATEMENTS, ReportExtraction, Statement
 
 
@@ -441,6 +441,45 @@ class AuditPDFExtractionTests(unittest.TestCase):
         self.assertEqual(audited.balance_sheet.text, "货币资金 1.00 2.00")
         self.assertTrue(any("source labels missing from Markdown" in issue
                             and "货币资金" in issue for issue in result["issues"]))
+
+    def test_single_space_before_explicit_note_keeps_source_columns_separate(self):
+        family = "balance_sheet"
+        cells = ["卖出回购金融资产款", "五(21)", "119,678,865", "119,589,441", "63,098,863", "57,568,577"]
+        for line in (" 卖出回购金融资产款 五(21)   119,678,865    119,589,441     63,098,863     57,568,577",
+                     " ".join(cells)):
+            with self.subTest(line=line):
+                statement = Statement("合并资产负债表", rows=[cells], text=line)
+                [source] = sources = _statement_source_amount_rows(statement, family)
+                self.assertEqual(source.cells, cells)
+                self.assertEqual(_source_amount_gaps(statement, family, sources), [])
+                self.assertEqual(_missing_source_label_lines(
+                    statement, family, [line], include_label_only=True, source_rows=sources,
+                ), set())
+                self.assertEqual(_source_line_as_markdown_row(line, [12, 21, 33, 45, 57, 69]),
+                                 "|" + "  |  ".join(cells) + "|")
+
+    def test_not_applicable_cells_keep_their_source_columns(self):
+        cells = ["使用权资产", "五、13", "1,807,158", "不适用", "1,748,410", "不适用"]
+        line = " ".join(cells)
+        statement = Statement("合并资产负债表", rows=[cells], text=line)
+
+        [source] = _statement_source_amount_rows(statement, "balance_sheet")
+        self.assertEqual(source.cells, cells)
+        self.assertEqual(_source_line_as_markdown_row(line), "|" + "  |  ".join(cells) + "|")
+
+    def test_audit_joins_wrapped_labels_defined_only_in_the_banking_chart(self):
+        family = "cash_flow_statement"
+        lines = ["存放同业及其他金融机构", "款项净减少额   2,826,365   -   2,179,486   -"]
+        statement = Statement(
+            "合并及银行现金流量表",
+            rows=[["存放同业及其他金融机构款项净减少额", "", "2,826,365", "-", "2,179,486", "-"]],
+            text="\n".join(lines),
+        )
+        source_rows = _statement_source_amount_rows(statement, family)
+        self.assertEqual(_source_amount_gaps(statement, family, source_rows), [])
+        self.assertEqual(_missing_source_label_lines(
+            statement, family, lines, include_label_only=True, source_rows=source_rows,
+        ), set())
 
     def test_source_label_footnote_marker_matches_normalized_markdown_label(self):
         statement = Statement(

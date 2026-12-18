@@ -363,6 +363,7 @@ is.InvestmentIncome.DerecognitionGains|以摊余成本计量的金融资产终�
 is.InvestmentIncome.DerecognitionGains|以摊余成本计量的金融资产终止确认损益
 is.InvestmentIncome.DerecognitionGains|以摊余成本计量的金融资产终止确认(损失)收益
 is.InvestmentIncome.DerecognitionGains|以摊余成本计量的金融资产终止确认产生的收益
+
 is.ExchangeGains|汇兑损益
 is.NetExposureHedgingGains|净敞口套期收益
 
