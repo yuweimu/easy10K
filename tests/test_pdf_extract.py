@@ -12,6 +12,7 @@ from unittest.mock import call, patch
 import pymupdf
 
 from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement_region,
+                     _fill_group_and_bank_grid_amounts,
                      _bank_statement_text_rows, _find_statement_tables,
                      _match_statement_heading, _ordered_statement_evidence, _score_statement_heading,
                      _recover_group_and_bank_rows, _recover_split_balance_rows,
@@ -487,6 +488,90 @@ class PDFExtractTests(unittest.TestCase):
         self.assertEqual(rows[0], ["项目", "附注", "本集团", "本集团", "本行", "本行"])
         self.assertEqual(rows[1], ["现金及存放中央银行款项", "五、1", "160,642", "150,041", "160,296", "149,635"])
         self.assertEqual(rows[2], ["资产总计", "", "3,418,811", "3,308,751", "3,375,163", "3,237,070"])
+
+    def test_grid_rows_below_repeated_heading_are_collected_only_in_next_region(self):
+        title = "合并资产负债表"
+        active = Statement(title, rows=[["项目", "期末余额", "年初余额"]])
+        report = ReportExtraction("report.pdf", "hash", balance_sheet=active)
+        cells = ["货币资金", "100", "90"]
+        bbox = (20, 150, 400, 160)
+        table = SimpleNamespace(bbox=bbox, rows=[SimpleNamespace(bbox=bbox)])
+        with pymupdf.open() as document, patch("extract._find_statement_tables", return_value=[(table, [cells])]):
+            page = document.new_page()
+            page.insert_text((20, 40), "Page header")
+            page.insert_text((20, 155), "100 90")
+            self.assertIs(_collect_statement_region(
+                page, 2, [], active, report, 0, 100, continuation_heading_below=True
+            ), active)
+            self.assertNotIn(cells, active.rows)
+            _collect_statement_region(page, 2, [], active, report, 115, 250)
+
+        self.assertEqual(active.rows.count(cells), 1)
+        self.assertEqual([row["cells"] for row in active.source_rows], [cells])
+
+    def test_group_bank_collection_uses_grid_amounts_when_visual_amounts_are_blank(self):
+        label = "现金及存放中央银行款项"
+        amounts = ["133,442,836", "136,346,779", "132,697,667", "135,822,668"]
+        grid_row = [label, "五、1", *amounts]
+        bbox = (97.72, 259.51, 535.99, 265.15)
+        lines = [
+            ((97, 220, 500, 225), "本集团 本行"),
+            ((97, 230, 500, 235), "附注 12 月31 日"),
+            ((97, 240, 110, 245), "资产"),
+            ((97, 250, 200, 255), f"{label} 五、1"),
+            ((240, 260, 535, 265), " ".join(amounts)),
+        ]
+        table = SimpleNamespace(bbox=bbox, rows=[SimpleNamespace(bbox=bbox)])
+        title = "合并资产负债表和资产负债表"
+
+        def collect(page, verbose):
+            active = Statement(title)
+            report = ReportExtraction("report.pdf", "hash", balance_sheet=active)
+            with patch("extract._find_table_data", side_effect=[[], [], [(table, [grid_row])]]):
+                # Treat this one-row text grid as a page continuation so it clears the grid threshold.
+                active.rows.append(["项目", "附注", "本集团", "本集团", "本行", "本行"])
+                _collect_statement_region(page, 170, lines, active, report, 0, 300, verbose=verbose)
+            return active
+
+        with pymupdf.open() as document:
+            page = document.new_page()
+            page.insert_text((97, 255), "statement clip is not empty")
+            quiet = collect(page, False)
+            with redirect_stdout(StringIO()) as output:
+                verbose = collect(page, True)
+
+        self.assertEqual(verbose, quiet)
+        self.assertIn(grid_row, verbose.rows)
+        source = next(row for row in verbose.source_rows if row["cells"] == grid_row)
+        self.assertIsNotNone(source["bbox"])
+        trace = output.getvalue()
+        self.assertIn("forwarded text table 1 row 1, bbox=(97.72, 259.51, 535.99, 265.15)", trace)
+        self.assertIn("matched scope caption on visual line 1", trace)
+        self.assertIn(f"rejected detached amounts {amounts!r}", trace)
+        self.assertIn("including any note", trace)
+        self.assertIn("accepted grid row amounts (unique matching group/bank visual row had blank amounts)", trace)
+        self.assertIn(f"collected output row: {grid_row!r}", trace)
+
+    def test_group_bank_grid_backfill_skips_populated_or_ambiguous_rows(self):
+        label = "现金及存放中央银行款项"
+        blank = [label, "五、1", "", "", "", ""]
+        grid = [label, "五、1", "133", "136", "132", "135"]
+        cases = (
+            ([[*blank[:-4], "100", "", "", ""]], [grid], 300),
+            ([blank], [grid, grid], 300),
+            ([blank, blank], [grid], 300),
+            ([blank], [[label, "五、2", *grid[-4:]]], 300),
+            ([blank], [[*grid[:-1], ""]], 300),
+            ([blank], [grid], 259),
+        )
+        for visual, detected, bottom in cases:
+            with self.subTest(visual=visual, detected=detected, bottom=bottom):
+                rows = [list(cells) for cells in visual]
+                bbox = (97, 259, 535, 265)
+                table = SimpleNamespace(rows=[SimpleNamespace(bbox=bbox) for _ in detected])
+                self.assertEqual(_fill_group_and_bank_grid_amounts(rows, [(table, detected)], 0, bottom),
+                                 ({}, set()))
+                self.assertEqual(rows, visual)
 
     def test_split_balance_caption_preserves_notes_and_period_amounts(self):
         lines = [

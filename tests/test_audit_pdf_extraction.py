@@ -13,7 +13,7 @@ from audit_extraction import (audit_extracted_reports, audit_report, audit_repor
                               _audit_label,
                               load_cached_report, main, _missing_source_label_lines,
                               _print_flagged_markdown, _report_with_exported_markdown,
-                              _statement_source_amount_rows)
+                              _source_amount_gaps, _statement_source_amount_rows)
 from extract import STATEMENTS, ReportExtraction, Statement
 
 
@@ -287,6 +287,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
                   "支付的各项税费  40  50\n"
                   "支付给职工以及为职工支付的现金  40  60  70\n"),
         )
+
         flagged = {}
         result = audit_report(report, Path("report.pdf"), flagged=flagged)
 
@@ -312,6 +313,46 @@ class AuditPDFExtractionTests(unittest.TestCase):
         ]
         result = audit_report(report, Path("report.pdf"))
         self.assertEqual(result["statements"]["cash_flow_statement"]["missing_numeric_amount_sum"], 0)
+
+    def test_paired_scope_page_carry_forward_does_not_require_second_markdown_row(self):
+        cells = ["三、营业利润", "27,302,367", "26,029,504", "26,225,840", "26,072,969"]
+        line = "  ".join(cells) + "\n"
+        separator = "刊载于第14 页的财务报表附注为本财务报表的组成部分。\n第 4 页\n本集团  本行\n"
+        for between, repeated, expected_gaps in (
+            (separator, line, 0),
+            ("", line, 1),
+            (separator, line.replace("26,072,969", "26,072,970"), 1),
+        ):
+            with self.subTest(between=between, repeated=repeated):
+                statement = Statement("合并利润表", rows=[cells], text=line + between + repeated)
+                source_rows = _statement_source_amount_rows(statement, "income_statement")
+                self.assertEqual(len(_source_amount_gaps(statement, "income_statement", source_rows)), expected_gaps)
+
+    def test_three_line_source_label_matches_complete_markdown_label(self):
+        family = "income_statement"
+        prefix, middle, suffix = "以摊余成本计量的", "金融资产终止确", "认产生的收益"
+        label = prefix + middle + suffix
+        amounts = ["5,563,196", "1,504,030", "5,563,196", "1,504,030"]
+        statement = Statement(
+            "合并利润表", rows=[[label, "", *amounts]],
+            text=f"     {prefix}\n\n      {middle}\n      {suffix}                 " + "          ".join(amounts),
+        )
+        source_rows = _statement_source_amount_rows(statement, family)
+        self.assertEqual(len(source_rows), 1)
+        self.assertEqual(source_rows[0].cells, [label, *amounts])
+        self.assertEqual(source_rows[0].wrapped_label_indices, (0, 2))
+        self.assertEqual(_source_amount_gaps(statement, family, source_rows), [])
+        self.assertEqual(_missing_source_label_lines(
+            statement, family, statement.text.splitlines(), include_label_only=True, source_rows=source_rows,
+        ), set())
+
+        statement.rows = [["项目", "附注", "甲", "乙", "丙", "丁"], [suffix, "", *amounts]]
+        report = ReportExtraction("report.pdf", income_statement=statement)
+        with redirect_stdout(io.StringIO()) as output:
+            _print_flagged_markdown(report, {})
+        markdown = output.getvalue().split("Saved PDF text")[0]
+        self.assertEqual(markdown.count(label), 1)
+        self.assertNotIn(f"| {suffix} |", markdown)
 
     def test_amounts_between_two_label_fragments_match_markdown(self):
         prefix = "以公允价值计量且其变动"

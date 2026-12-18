@@ -14,8 +14,8 @@ import sys
 import textwrap
 import unicodedata
 
-from extract import (BALANCE_SHEET_SECTION_LABELS, CHINESE_NOTE_SUFFIX, COMBINED_AMOUNT, STATEMENTS, ReportExtraction,
-                     Statement, _statement_item_names, extract_report)
+from extract import (BALANCE_SHEET_SECTION_LABELS, CHINESE_NOTE_SUFFIX, COMBINED_AMOUNT, GROUP_AND_BANK_SCOPE,
+                     STATEMENTS, ReportExtraction, Statement, _statement_item_names, extract_report)
 from line_item_storage import LineItemStorage
 from exported_markdown import load_exported_markdown, markdown_source
 from report_metadata import match_filename_reporting_date
@@ -225,7 +225,7 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
                             and joined not in (_audit_label(prefix, family), _audit_label(suffix, family))):
                         text_rows.append(_SourceAmountRow([prefix + suffix, *fields], line_index, (before, after)))
             continue
-        wrapped_label_index = None
+        wrapped_indices = ()
         cells = [match.group().strip() for match in re.finditer(
             r"\S.*?(?=\s{2,}|$)", line.rstrip(),
         )]
@@ -248,8 +248,10 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
             else:
                 expanded.append(cell)
         cells = expanded
-        # PDF text extraction may put a label prefix on its own line and the
-        # remainder beside the amount cells on the next line.
+        # A wrapped label can have several label-only lines before the one
+        # that carries the amounts. Require a complete chart label to join.
+        prefix_indices = []
+        label = cells[0]
         for previous_index in range(line_index - 1, -1, -1):
             previous = text_lines[previous_index].strip()
             if not previous or _is_page_furniture(text_lines, previous_index):
@@ -257,23 +259,28 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
             previous_cells = [match.group().strip() for match in re.finditer(
                 r"\S.*?(?=\s{2,}|$)", previous,
             )]
-            if (len(previous_cells) == 1
-                    and re.search(r"[\u3400-\u9fff]", previous_cells[0])):
-                if COMBINED_AMOUNT.fullmatch(cells[0]):
-                    last_amount = max(index for index, cell in enumerate(cells)
-                                      if COMBINED_AMOUNT.fullmatch(cell))
-                    suffix = "".join(cells[last_amount + 1:])
-                    joined = previous_cells[0] + suffix
-                    if suffix and _audit_label(joined, family) in complete_labels:
-                        cells = [joined, *cells[:last_amount + 1]]
-                        wrapped_label_index = previous_index
-                else:
-                    joined = previous_cells[0] + cells[0]
-                    if (_audit_label(joined, family) in complete_labels
-                            and not _starts_separate_balance_sheet_row(previous_cells[0], cells[0], family, complete_labels)):
-                        cells[0] = joined
-                        wrapped_label_index = previous_index
-            break
+            if len(previous_cells) != 1 or not re.search(r"[\u3400-\u9fff]", previous_cells[0]):
+                break
+            prefix = previous_cells[0]
+            if COMBINED_AMOUNT.fullmatch(cells[0]):
+                last_amount = max(index for index, cell in enumerate(cells)
+                                  if COMBINED_AMOUNT.fullmatch(cell))
+                suffix = "".join(cells[last_amount + 1:])
+                joined = prefix + suffix
+                if suffix and _audit_label(joined, family) in complete_labels:
+                    cells = [joined, *cells[:last_amount + 1]]
+                    wrapped_indices = (previous_index,)
+                break
+            if _starts_separate_balance_sheet_row(prefix, label, family, complete_labels):
+                break
+            label = prefix + label
+            prefix_indices.append(previous_index)
+            if _audit_label(label, family) in complete_labels:
+                cells[0] = label
+                wrapped_indices = tuple(reversed(prefix_indices))
+                break
+            if _audit_label(prefix, family) in complete_labels:
+                break
         if (not re.search(r"[\u3400-\u9fff]", cells[0])
                 or re.fullmatch(r"项\s*目|科\s*目|附\s*注", cells[0])
                 or cells[0].startswith(("编制单位", "金额单位", "单位", "币种"))
@@ -289,7 +296,7 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
             if trailing_label and joined_label in complete_labels:
                 cells[0] += trailing_label
                 cells = cells[:numeric_indexes[-1] + 1]
-            elif wrapped_label_index is None and _audit_label(cells[0], family) not in complete_labels:
+            elif not wrapped_indices and _audit_label(cells[0], family) not in complete_labels:
                 # The label can also finish on a later line without amounts.
                 for following_index in range(line_index + 1, len(text_lines)):
                     fragment = text_lines[following_index].strip()
@@ -298,9 +305,18 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
                     if (not re.search(r"\s{2,}", fragment)
                             and _audit_label(cells[0] + fragment, family) in complete_labels):
                         cells[0] += fragment
-                        wrapped_label_index = following_index
+                        wrapped_indices = (following_index,)
                     break
-            wrapped_indices = () if wrapped_label_index is None else (wrapped_label_index,)
+            # Paired statements may reprint the previous page's last subtotal
+            # above the new page's rows. The extractor keeps only one copy.
+            if (text_rows and cells == text_rows[-1].cells
+                    and len(_amount_values(cells[1:])) == 4):
+                between = [line.strip() for line in text_lines[text_rows[-1].index + 1:line_index] if line.strip()]
+                page_footer = next((index for index, line in enumerate(between)
+                                    if re.fullmatch(r"第\s*\d+\s*页", line)), None)
+                if (between and between[0].startswith("刊载于") and page_footer is not None
+                        and any(GROUP_AND_BANK_SCOPE.fullmatch(line) for line in between[page_footer + 1:])):
+                    continue
             text_rows.append(_SourceAmountRow(cells, line_index, wrapped_indices))
     return text_rows
 
@@ -348,7 +364,7 @@ def _missing_source_label_lines(statement: Statement, family: str, lines: list[s
     if source_rows is None:
         source_rows = _statement_source_amount_rows(statement, family)
     for row in source_rows:
-        if len(row.wrapped_label_indices) == 2:
+        if len(row.wrapped_label_indices) >= 2:
             evidence = (row.index, *row.wrapped_label_indices)
             continuation_lines.update(evidence)
             if normalized_label(row.cells[0]) not in markdown_labels:
@@ -750,18 +766,33 @@ def _print_flagged_markdown(report: ReportExtraction,
         inserted_markdown_rows = []
         consumed_continuations: set[int] = set()
         split_rows = {row.wrapped_label_indices[0]: row for row in source_rows
-                      if len(row.wrapped_label_indices) == 2}
+                      if len(row.wrapped_label_indices) >= 2}
         for index in sorted(missing_labels):
-            # Both fragments can be highlighted in the source dump, but a
-            # continuation already included in a suggestion is not a new row.
+            # All fragments can be highlighted, but together they suggest one row.
             if index in consumed_continuations:
                 continue
             if split_row := split_rows.get(index):
-                markdown_row = _source_line_as_markdown_row(
-                    original_source_lines[split_row.index], column_offsets, leading_label=split_row.cells[0],
-                )
-                inserted_markdown_rows.append((index, markdown_row, None, "", Counter()))
-                consumed_continuations.update((split_row.index, split_row.wrapped_label_indices[1]))
+                values_line = original_source_lines[split_row.index]
+                replacement_position = None
+                replacement_label = ""
+                replacement_amounts = Counter()
+                if split_row.wrapped_label_indices[-1] < split_row.index:
+                    # The amounts line already has the final label fragment.
+                    # Replace that fragment without shifting the amount columns.
+                    fragment = cell_spans(values_line)[0].group().strip()
+                    replacement_position = split_row.index
+                    replacement_label = normalize_statement_label(fragment)
+                    replacement_amounts = Counter(_amount_values(split_row.cells[1:]))
+                    markdown_row = _source_line_as_markdown_row(values_line, column_offsets).replace(
+                        fragment.replace("|", "\\|"), split_row.cells[0].replace("|", "\\|"), 1,
+                    )
+                else:
+                    markdown_row = _source_line_as_markdown_row(
+                        values_line, column_offsets, leading_label=split_row.cells[0],
+                    )
+                inserted_markdown_rows.append((index, markdown_row, replacement_position,
+                                               replacement_label, replacement_amounts))
+                consumed_continuations.update((split_row.index, *split_row.wrapped_label_indices))
                 continue
             source_line = original_source_lines[index]
             suffix, continuation_index = wrapped_label_details(
