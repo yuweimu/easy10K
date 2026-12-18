@@ -489,7 +489,7 @@ is.OCI.ParentOwners.WillClassify.CashFlowHedgeReserve|现金流量套期有效�
 is.OCI.ParentOwners.WillClassify.ForeignCurrencyTranslation|外币财务报表折算差额
 is.OCI.ParentOwners.WillClassify.OtherReclassifiableIncome|其他可重分类进损益的其他综合收益
 is.OCI.ParentOwners.WillClassify.Other|以后将重分类进损益的其他综合收益-其他
-is.OCI.ParentOwners.WillClassify.Other|自用房地产或存货转换为以公允价值模式计量的投资性房地产转换日公允价值大于账面价值部分
+is.OCI.ParentOwners.WillClassify.SelfEstateInventoryFV|自用房地产或存货转换为以公允价值模式计量的投资性房地产转换日公允价值大于账面价值部分
 is.OCI.ParentOwners.WillClassify.FVHedgeReserve|公允价值套期储备
 is.OCI.ParentOwners.WillClassify.HedgeTimeValue|套期的时间价值部分
 is.OCI.ParentOwners.WillClassify.HedgeLTFactor|套期成本-远期要素

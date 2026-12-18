@@ -70,6 +70,23 @@ def load_exported_markdown(report: dict) -> dict[str, str] | None:
     return {statement: path.read_text(encoding="utf-8") for statement, path in paths.items()}
 
 
+def load_exported_statement_markdown(report: dict, *statements: str) -> dict[str, str]:
+    """Read available exports for the requested statements, or all by default."""
+    paths = exported_markdown_paths(
+        report.get("stock_code"), report.get("reporting_date"), report.get("pdf_hash", ""))
+    if paths is None:
+        return {}
+    alternate_paths = _alternate_exported_markdown_paths(report) or {}
+    markdowns = {}
+    for statement in statements or tuple(paths):
+        path = paths[statement]
+        if path.is_file():
+            markdowns[statement] = path.read_text(encoding="utf-8")
+        elif (alternate := alternate_paths.get(statement)) and alternate.is_file():
+            markdowns[statement] = alternate.read_text(encoding="utf-8")
+    return markdowns
+
+
 def has_exported_markdown(report: dict) -> bool:
     """Whether all three manually exported statement files are present."""
     paths = exported_markdown_paths(

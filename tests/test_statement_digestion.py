@@ -11,7 +11,7 @@ from unittest.mock import patch
 import digest_is as income
 import digest_cf as cash
 from digest_bs import normalize_statement_label
-from digest_cli import _print_failed_statement_markdown, _print_result, select_item_chart
+from digest_cli import _print_failed_statement_markdown, _print_result, run_digest_cli, select_item_chart
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
 
@@ -589,6 +589,34 @@ class StatementDigestionTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(module.main(["--retry", "--dry-run"]), 0)
             storage.get_statement_reports.assert_called_with(field, pdf_hash=None, retry=True)
+
+    def test_cli_prefers_each_available_export_without_requiring_a_complete_set(self):
+        pdf_hash = "a" * 32
+        row = {"pdf_hash": pdf_hash, "stock_code": "002304", "reporting_date": "2025-12-31",
+               "balance_sheet": "database BS", "income_statement": "database IS",
+               "cash_flow_statement": "database CF", "fallback_balance_sheet": "database BS"}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("exported_markdown.PROJECT_DIR", Path(directory)), \
+                patch("statement_digestion.LineItemStorage") as storage, \
+                patch("digest_cli._print_result"), redirect_stdout(io.StringIO()) as output:
+            export_dir = Path(directory) / "manual-edit" / "04" / "002304"
+            export_dir.mkdir(parents=True)
+            (export_dir / f"002304.2025-12-31.{pdf_hash}.is.md").write_text("exported IS", encoding="utf-8")
+            for statement, expected in (("balance_sheet", "database BS"),
+                                        ("income_statement", "exported IS"),
+                                        ("cash_flow_statement", "database CF")):
+                with self.subTest(statement=statement), patch("digest_cli.select_item_chart"), \
+                        patch.object(income, "check_report", return_value={"passed": True}) as check:
+                    status = run_digest_cli(
+                        statement, check, lambda *_: [row], None, ["--hash", pdf_hash, "--dry-run"],
+                        description=statement, absolute_tolerance=Decimal(0),
+                        relative_tolerance=Decimal(0), retry_help="", storage_class=storage,
+                    )
+                    self.assertEqual(status, 0)
+                    self.assertEqual(check.call_args.args[0][statement], expected)
+
+        self.assertEqual(output.getvalue().count("Markdown source: manual-edited"), 1)
+        self.assertEqual(output.getvalue().count("Markdown source: in-database"), 2)
 
     @patch("statement_digestion.LineItemStorage")
     def test_cli_saves_failure_and_continues_after_storage_error(self, factory):

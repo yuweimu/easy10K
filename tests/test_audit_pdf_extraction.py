@@ -96,6 +96,32 @@ class AuditPDFExtractionTests(unittest.TestCase):
             storage_class.return_value.__exit__.assert_called_once()
             extract.assert_not_called()
 
+    def test_database_audit_uses_partial_exports_before_saved_statement_rows(self):
+        report = sample_report()
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("exported_markdown.PROJECT_DIR", Path(directory)), \
+                patch("audit_extraction.LineItemStorage") as storage_class, \
+                patch("audit_extraction.audit_report", return_value={}) as audit, \
+                redirect_stdout(io.StringIO()) as output:
+            root = Path(directory)
+            exported = root / "manual-edit" / "04" / "002304" / "002304.2025-12-31.abcd.is.md"
+            exported.parent.mkdir(parents=True)
+            exported.write_text("# 合并利润表\n\n| 项目 | 本期 | 上期 |\n"
+                                "| --- | --- | --- |\n| 营业收入 | 30 | 20 |\n", encoding="utf-8")
+            storage = storage_class.return_value.__enter__.return_value
+            storage.get_extracted_reports.return_value = [
+                {"pdf_hash": "abcd", "local_path": "sample.pdf", "stock_code": "002304",
+                 "reporting_date": "2025-12-31", "extraction_report": json.dumps(asdict(report))},
+            ]
+            audit_extracted_reports(root, pdf_hash="abcd", verbose=True)
+
+        audited = audit.call_args.args[0]
+        self.assertEqual(audited.income_statement.rows[-1], ["营业收入", "30", "20"])
+        self.assertEqual(audited.income_statement.text, report.income_statement.text)
+        self.assertEqual(audited.balance_sheet, report.balance_sheet)
+        self.assertEqual(audited.cash_flow_statement, report.cash_flow_statement)
+        self.assertIn("exported=['income_statement']", output.getvalue())
+
     def test_database_audit_does_not_hide_persistence_errors(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch("audit_extraction.LineItemStorage") as storage_class, \

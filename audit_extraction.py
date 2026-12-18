@@ -16,11 +16,12 @@ import textwrap
 import unicodedata
 
 from extract import (BALANCE_SHEET_SECTION_LABELS, CHINESE_NOTE_SUFFIX, COMBINED_AMOUNT,
-                     EXPLICIT_BANK_STATEMENT_TITLES, GROUP_AND_BANK_SCOPE, STATEMENTS, ReportExtraction, Statement,
+                     EXPLICIT_BANK_STATEMENT_TITLES, GROUP_AND_BANK_SCOPE, STATEMENTS, STATEMENT_FIELDS,
+                     ReportExtraction, Statement,
                      _bank_statement_item_names, _join_label_across_amounts, _split_trailing_statement_values,
                      _statement_item_names, extract_report)
 from line_item_storage import LineItemStorage
-from exported_markdown import load_exported_markdown, markdown_source
+from exported_markdown import load_exported_statement_markdown
 from report_metadata import match_filename_reporting_date
 from statement_parsing import normalize_statement_label, split_cells, table_width_issues
 
@@ -1162,12 +1163,20 @@ def audit_extracted_reports(output_dir: Path, pdf_hash: str | None = None,
             report = None
 
             try:
+                markdowns = load_exported_statement_markdown(row)
+                database_statements = [key for key in STATEMENT_FIELDS if key not in markdowns]
+                source = "in-database"
+                if markdowns:
+                    source = "mixed" if database_statements else "manual-edited"
                 print(f"Audit {row['pdf_hash']} {row['stock_code']} {row['reporting_date']}: Markdown source: "
-                      f"{markdown_source(row)}", flush=True)
+                      f"{source}", flush=True)
                 report = load_report_json(row["extraction_report"])
                 path = Path(row["local_path"] or report.pdf_file)
-                if markdowns := load_exported_markdown(row):
+                if markdowns:
                     report = _report_with_exported_markdown(report, markdowns)
+                if verbose:
+                    print(f"  Per-statement Markdown source: exported={list(markdowns)}, "
+                          f"database={database_statements}", flush=True)
                 entry.update(audit_report(report, path, flagged=flagged))
             except Exception as error:
                 entry["error"] = repr(error)

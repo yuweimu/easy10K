@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import sys
 
+from exported_markdown import load_exported_statement_markdown
+
 
 def nonnegative_decimal(value: str) -> Decimal:
     try:
@@ -279,7 +281,6 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
     dry_run = getattr(args, "dry_run", False)
     succeeded = failures = 0
 
-    from exported_markdown import load_exported_markdown, markdown_source
     if storage_class is None:
         from line_item_storage import LineItemStorage as storage_class
 
@@ -298,11 +299,15 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
         for row in rows:
             chart = None
             try:
+                requested = (statement,) if statement == "balance_sheet" else (statement, "balance_sheet")
+                exported = load_exported_statement_markdown(row, *requested)
+                source = "manual-edited" if statement in exported else "in-database"
                 print(f"Digest {statement} {row['pdf_hash']} {row['stock_code']} {row['reporting_date']}:"
-                      f" Markdown source: {markdown_source(row)}", flush=True)
-                exported = load_exported_markdown(row)
-                if exported is not None:
+                      f" Markdown source: {source}", flush=True)
+                if statement in exported:
                     row = {**row, statement: exported[statement]}
+                if statement != "balance_sheet" and "balance_sheet" in exported:
+                    row = {**row, "fallback_balance_sheet": exported["balance_sheet"]}
                 chart = select_item_chart(row.get("stock_code", ""))
                 result = check_report(
                     row,

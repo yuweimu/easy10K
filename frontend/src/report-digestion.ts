@@ -5,6 +5,7 @@ type Report = Record<string, string | null> & {
   pdf_hash: string;
   digestion_stage: string;
   md_exported?: string | null;
+  md_exported_by_statement?: Record<string, boolean>;
 };
 type ReportPage = { items: Report[]; page: number; page_size: number; total: number; total_pages: number };
 const rows = document.querySelector<HTMLTableSectionElement>("#reports")!;
@@ -398,14 +399,24 @@ function render(items: Report[]): void {
     hash.replaceChildren(hashText, stageLine);
     const digestionReports = cell(null);
     digestionReports.className = "digestion-content";
-    const alreadyExported = report.md_exported === "true";
-    const exportButton = document.createElement("button");
-    exportButton.type = "button";
-    exportButton.className = "md-export-button";
-    exportButton.textContent = alreadyExported ? "md exported" : "export md";
-    exportButton.disabled = alreadyExported;
-    if (alreadyExported) exportButton.classList.add("md-exported");
-    exportButton.setAttribute("aria-label", `Export extracted Markdown for ${report.pdf_hash}`);
+    const statementExports = report.md_exported_by_statement || {};
+    const statementButtons = [
+      ["balance_sheet", "BS", "Balance sheet"],
+      ["income_statement", "IS", "Income statement"],
+      ["cash_flow_statement", "CF", "Cash flow statement"],
+    ] as const;
+    const exportButtons = statementButtons.map(([statement, abbreviation, title]) => {
+      const exported = statementExports[statement] ?? report.md_exported === "true";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "md-export-button";
+      button.dataset.statement = statement;
+      button.textContent = exported ? `${abbreviation} exported` : `export ${abbreviation}`;
+      button.disabled = exported;
+      if (exported) button.classList.add("md-exported");
+      button.setAttribute("aria-label", `Export ${title} Markdown for ${report.pdf_hash}`);
+      return button;
+    });
     const exportFeedback = document.createElement("span");
     exportFeedback.className = "md-export-feedback";
     exportFeedback.setAttribute("role", "status");
@@ -414,7 +425,8 @@ function render(items: Report[]): void {
     removeExportButton.className = "md-remove-button";
     removeExportButton.title = `Remove exported Markdown for ${report.pdf_hash}`;
     removeExportButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.5 4h11M6 4V2.5h4V4m2.5 0-.6 9.2a1 1 0 0 1-1 .8H5.1a1 1 0 0 1-1-.8L3.5 4m3 2.2v5m3-5v5"/></svg>';
-    removeExportButton.hidden = !alreadyExported;
+    removeExportButton.hidden = !Object.values(statementExports).some(Boolean)
+      && report.md_exported !== "true";
     removeExportButton.setAttribute("aria-label", `Remove exported Markdown for ${report.pdf_hash}`);
     removeExportButton.addEventListener("click", async () => {
       if (!window.confirm(`Remove this report's exported Markdown files?\n\n${report.pdf_hash}\n${report.stock_code || "—"} · ${report.reporting_date || "—"}`)) return;
@@ -430,9 +442,14 @@ function render(items: Report[]): void {
           throw new Error(body.detail || `Unable to remove exported Markdown (HTTP ${response.status}).`);
         }
         report.md_exported = "false";
-        exportButton.textContent = "export md";
-        exportButton.disabled = false;
-        exportButton.classList.remove("md-exported");
+        report.md_exported_by_statement = {};
+        for (const button of exportButtons) {
+          const abbreviation = button.dataset.statement === "balance_sheet" ? "BS"
+            : button.dataset.statement === "income_statement" ? "IS" : "CF";
+          button.textContent = `export ${abbreviation}`;
+          button.disabled = false;
+          button.classList.remove("md-exported");
+        }
         removeExportButton.hidden = true;
         exportFeedback.textContent = "";
       } catch (reason) {
@@ -440,32 +457,43 @@ function render(items: Report[]): void {
         removeExportButton.disabled = false;
       }
     });
-    exportButton.addEventListener("click", async () => {
-      exportButton.disabled = true;
-      exportFeedback.textContent = "Exporting…";
-      try {
-        const response = await fetch(
-          `/api/report-digestion/${encodeURIComponent(report.pdf_hash)}/export-md`,
-          { method: "POST" },
-        );
-        if (!response.ok) {
-          const body = await response.json().catch(() => ({})) as { detail?: string };
-          throw new Error(body.detail || `Unable to export Markdown (HTTP ${response.status}).`);
+    for (const button of exportButtons) {
+      button.addEventListener("click", async () => {
+        const statement = button.dataset.statement!;
+        button.disabled = true;
+        exportFeedback.textContent = "Exporting…";
+        try {
+          const response = await fetch(
+            `/api/report-digestion/${encodeURIComponent(report.pdf_hash)}/export-md/${statement}`,
+            { method: "POST" },
+          );
+          if (!response.ok) {
+            const body = await response.json().catch(() => ({})) as { detail?: string };
+            throw new Error(body.detail || `Unable to export Markdown (HTTP ${response.status}).`);
+          }
+          const result = await response.json() as { statement: string };
+          const abbreviation = statementButtons.find(([key]) => key === result.statement)?.[1];
+          if (!abbreviation) throw new Error("Export response did not identify the statement.");
+          button.textContent = `${abbreviation} exported`;
+          button.classList.add("md-exported");
+          report.md_exported_by_statement = {
+            ...report.md_exported_by_statement,
+            [statement]: true,
+          };
+          const allExported = statementButtons.every(([key]) => report.md_exported_by_statement?.[key]);
+          report.md_exported = String(allExported);
+          removeExportButton.hidden = false;
+          removeExportButton.disabled = false;
+          exportFeedback.textContent = "";
+        } catch (reason) {
+          exportFeedback.textContent = reason instanceof Error ? reason.message : "Unable to export Markdown.";
+          button.disabled = false;
         }
-        report.md_exported = "true";
-        exportButton.textContent = "md exported";
-        exportButton.classList.add("md-exported");
-        removeExportButton.hidden = false;
-        removeExportButton.disabled = false;
-        exportFeedback.textContent = "";
-      } catch (reason) {
-        exportFeedback.textContent = reason instanceof Error ? reason.message : "Unable to export Markdown.";
-        exportButton.disabled = false;
-      }
-    });
+      });
+    }
     const exportControl = document.createElement("div");
     exportControl.className = "md-export-control";
-    exportControl.append(exportButton, removeExportButton, exportFeedback);
+    exportControl.append(...exportButtons, removeExportButton, exportFeedback);
     digestionReports.append(exportControl);
     for (const [value, title] of [
       [report.bs_digestion_report, "Balance sheet"],
