@@ -144,16 +144,20 @@ def get_report_digestion(
             for item in result["items"]:
                 paths = _markdown_paths_provider(item.get("stock_code"), item.get("reporting_date"),
                                                  item["pdf_hash"])
-                item["md_exported"] = str(bool(paths and all(path.is_file() for path in paths.values()))).lower()
+                exported = {statement: bool(paths and path.is_file())
+                            for statement, path in (paths or {}).items()}
+                item["md_exported_by_statement"] = exported
+                item["md_exported"] = str(bool(exported) and all(exported.values())).lower()
             return result
         except Exception as exc:
             _logger().warning("Unable to fetch report digestion", exc_info=True)
             raise HTTPException(status_code=503, detail="Unable to fetch report digestion") from exc
 
 
-@router.post("/report-digestion/{pdf_hash}/export-md")
-def export_report_markdown(pdf_hash: str) -> dict:
-    """Write a report's statement Markdown strings to manual-edit."""
+@router.post("/report-digestion/{pdf_hash}/export-md/{statement}")
+def export_report_markdown(pdf_hash: str, statement: Literal["balance_sheet", "income_statement",
+                                                             "cash_flow_statement"]) -> dict:
+    """Write one statement's Markdown string to manual-edit."""
     with _storage_factory() as storage:
         if not storage.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
@@ -169,31 +173,24 @@ def export_report_markdown(pdf_hash: str) -> dict:
     paths = _markdown_paths_provider(report.get("stock_code"), report.get("reporting_date"), pdf_hash)
     if paths is None:
         raise HTTPException(status_code=400, detail="Report needs a valid stock code and reporting date")
-    contents = {"balance_sheet": report.get("balance_sheet"),
-                "income_statement": report.get("income_statement"),
-                "cash_flow_statement": report.get("cash_flow_statement")}
-    created_paths: list[Path] = []
-    skipped_paths: list[Path] = []
+    path = paths[statement]
+    content = report.get(statement)
     try:
-        next(iter(paths.values())).parent.mkdir(parents=True, exist_ok=True)
-        for statement, path in paths.items():
-            try:
-                with path.open("x", encoding="utf-8") as markdown_file:
-                    created_paths.append(path)
-                    markdown_file.write(contents[statement] or "")
-            except FileExistsError:
-                skipped_paths.append(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("x", encoding="utf-8") as markdown_file:
+            markdown_file.write(content or "")
     except OSError as exc:
-        for path in created_paths:
-            path.unlink(missing_ok=True)
+        if isinstance(exc, FileExistsError):
+            return {"statement": statement, "md_exported": True, "created": False,
+                    "file": str(path.relative_to(_project_dir_provider()))}
         _logger().warning("Unable to export statement Markdown", exc_info=True)
-        raise HTTPException(status_code=500, detail="Unable to write statement Markdown files") from exc
+        raise HTTPException(status_code=500, detail="Unable to write statement Markdown file") from exc
     project_dir = _project_dir_provider()
     return {
+        "statement": statement,
         "md_exported": True,
-        "files": [str(path.relative_to(project_dir)) for path in paths.values()],
-        "created": [str(path.relative_to(project_dir)) for path in created_paths],
-        "skipped": [str(path.relative_to(project_dir)) for path in skipped_paths],
+        "created": True,
+        "file": str(path.relative_to(project_dir)),
     }
 
 

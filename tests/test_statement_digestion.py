@@ -2,14 +2,16 @@ from contextlib import redirect_stderr, redirect_stdout
 from decimal import Decimal
 import io
 import json
+from pathlib import Path
 import re
+import tempfile
 import unittest
 from unittest.mock import patch
 
 import digest_is as income
 import digest_cf as cash
 from digest_bs import normalize_statement_label
-from digest_cli import _print_failed_statement_markdown, _print_result
+from digest_cli import _print_failed_statement_markdown, _print_result, run_digest_cli, select_item_chart
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
 
@@ -110,6 +112,26 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertEqual(state.amounts['is.OCI.ParentOwners.NotClassify'], Decimal("1"))
         self.assertEqual(state.amounts['is.OCI.ParentOwners.NotClassify.EquityMethodIncome'], Decimal("2"))
         self.assertEqual(state.unmapped_rows, [])
+
+    def test_unmapped_bank_fair_value_row_is_not_ignored_as_an_oci_suffix(self):
+        chart = select_item_chart("601229")
+        label = "公允价值变动净损益"
+        item_id = "is.TotalRevenue.FairValueChangeGains"
+        markdown = "\n".join((
+            "| 项目 | 附注 | 本期 | 上期 |",
+            "| 营业收入 | | 26,247,066 | 0 |",
+            f"| {label} | 五(39) | 4,718 | 2,765,751 |",
+            f"| {label} | | | |",
+        ))
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "banking.txt"
+            source.write_text(chart.source_path.read_text(encoding="utf-8").replace(
+                f"{item_id}|{label}\n", ""), encoding="utf-8")
+            state = parse_statement(markdown, LineItemChart(source), "income_statement", stock_code="601229")
+        self.assertEqual(state.unmapped_rows, [{"line": 3, "original_label": label, "label": label}])
+        state = parse_statement(markdown, chart, "income_statement", stock_code="601229")
+        self.assertEqual(state.unmapped_rows, [])
+        self.assertEqual(state.amounts[item_id], Decimal("4718"))
 
     def test_nonreclassifiable_oci_tax_effect_uses_its_section_context(self):
         markdown = "\n".join((
@@ -567,6 +589,34 @@ class StatementDigestionTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(module.main(["--retry", "--dry-run"]), 0)
             storage.get_statement_reports.assert_called_with(field, pdf_hash=None, retry=True)
+
+    def test_cli_prefers_each_available_export_without_requiring_a_complete_set(self):
+        pdf_hash = "a" * 32
+        row = {"pdf_hash": pdf_hash, "stock_code": "002304", "reporting_date": "2025-12-31",
+               "balance_sheet": "database BS", "income_statement": "database IS",
+               "cash_flow_statement": "database CF", "fallback_balance_sheet": "database BS"}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("exported_markdown.PROJECT_DIR", Path(directory)), \
+                patch("statement_digestion.LineItemStorage") as storage, \
+                patch("digest_cli._print_result"), redirect_stdout(io.StringIO()) as output:
+            export_dir = Path(directory) / "manual-edit" / "04" / "002304"
+            export_dir.mkdir(parents=True)
+            (export_dir / f"002304.2025-12-31.{pdf_hash}.is.md").write_text("exported IS", encoding="utf-8")
+            for statement, expected in (("balance_sheet", "database BS"),
+                                        ("income_statement", "exported IS"),
+                                        ("cash_flow_statement", "database CF")):
+                with self.subTest(statement=statement), patch("digest_cli.select_item_chart"), \
+                        patch.object(income, "check_report", return_value={"passed": True}) as check:
+                    status = run_digest_cli(
+                        statement, check, lambda *_: [row], None, ["--hash", pdf_hash, "--dry-run"],
+                        description=statement, absolute_tolerance=Decimal(0),
+                        relative_tolerance=Decimal(0), retry_help="", storage_class=storage,
+                    )
+                    self.assertEqual(status, 0)
+                    self.assertEqual(check.call_args.args[0][statement], expected)
+
+        self.assertEqual(output.getvalue().count("Markdown source: manual-edited"), 1)
+        self.assertEqual(output.getvalue().count("Markdown source: in-database"), 2)
 
     @patch("statement_digestion.LineItemStorage")
     def test_cli_saves_failure_and_continues_after_storage_error(self, factory):

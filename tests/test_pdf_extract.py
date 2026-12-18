@@ -12,8 +12,10 @@ from unittest.mock import call, patch
 import pymupdf
 
 from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement_region,
+                     _markdown_with_merge_diagnostics,
+                     _fill_group_and_bank_grid_amounts,
                      _bank_statement_text_rows, _find_statement_tables,
-                     _match_statement_heading, _ordered_statement_evidence, _score_statement_heading,
+                     _match_statement_heading, _ordered_statement_evidence, _rank_report_headings, _score_statement_heading,
                      _recover_group_and_bank_rows, _recover_split_balance_rows,
                      _recover_combined_flow_rows, _recover_flow_text_tables, _split_combined_row,
                      _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
@@ -118,16 +120,42 @@ class PDFExtractTests(unittest.TestCase):
                 self.assertTrue(any("normalized prefix match:" in line and chart_name in line for line in trace))
                 self.assertFalse(any("reset after" in line for line in trace))
 
-    def test_heading_ranking_counts_backward_moves_under_five_chart_positions(self):
+    def test_heading_ranking_counts_matches_regardless_of_chart_order(self):
         names = ["货币资金", "存放同业款项", "贵金属", "应收票据", "应收账款", "拆出资金"]
-        for label, distance, expected in (("应收票据", 2, 2), ("存放同业款项", 4, 2), ("货币资金", 5, 1)):
-            with self.subTest(distance=distance), patch("extract._statement_item_names", return_value=names):
+        for label in ("应收票据", "存放同业款", "货币资金"):
+            with self.subTest(label=label), patch("extract._statement_item_names", return_value=names):
                 trace = []
                 self.assertEqual(_ordered_statement_evidence(
                     ["拆出资金 100 90", f"{label} 20 10"], "合并资产负债表",
                     minimum_balance_sheet_anchors=3, trace=trace,
-                ), (False, expected))
-                self.assertIn(f"tolerated {distance}-position" if expected == 2 else "5 positions back", trace[-1])
+                ), (False, 2))
+                self.assertTrue(trace[-1].startswith("matched row 2"))
+
+    def test_cash_flow_heading_ignores_captions_and_counts_wrapped_bank_labels_once(self):
+        bank_names = (
+            "存放中央银行款项净减少额", "存放同业及其他金融机构款项净减少额",
+            "买入返售金融资产净减少额", "向中央银行借款净增加额", "客户存款净增加额",
+        )
+        lines = [
+            "上海银行股份有限公司", "(金额单位：人民币千元)", "本集团 本行",
+            "本公司 人民币百万元", "2019 年 2018 年 2019 年 2018 年",
+            "存放中央银行款项净减少额 - 4,902,485 - 4,900,290",
+            "", "存放同业及其他金融机构", "", "款项净减少额 1,763,767 13,809,879 1,838,767 13,859,880",
+            "买入返售金融资",
+            "借款净增加额 - 21,337,000 - 21,332,000",
+            "客户存款净增加额 143,657,209 118,904,281 140,562,800 121,855,038",
+        ]
+        trace = []
+        with patch("extract._statement_item_names", return_value=[]), \
+                patch("extract._bank_statement_item_names", return_value=bank_names):
+            self.assertEqual(_ordered_statement_evidence(
+                lines, "合并现金流量表及现金流量表", minimum_balance_sheet_anchors=3, trace=trace,
+            ), (True, 5))
+
+        self.assertEqual(sum(line.startswith("layout line ignored") for line in trace), 5)
+        self.assertFalse(any("unmatched label (-1)" in line for line in trace))
+        self.assertTrue(any("normalized postfix match" in line for line in trace))
+        self.assertEqual(sum(line.startswith("matched row") for line in trace), 5)
 
     def test_bank_balance_sheet_fallback_keeps_liability_heading_and_note_separate(self):
         borrowing = ["向中央银行借款", "四、18", "31,120,000", "4,250,000", "31,000,000", "4,100,000"]
@@ -488,6 +516,277 @@ class PDFExtractTests(unittest.TestCase):
         self.assertEqual(rows[1], ["现金及存放中央银行款项", "五、1", "160,642", "150,041", "160,296", "149,635"])
         self.assertEqual(rows[2], ["资产总计", "", "3,418,811", "3,308,751", "3,375,163", "3,237,070"])
 
+    def test_group_and_bank_recovery_splits_not_applicable_cells(self):
+        for note in ("五、13", "五、 13"):
+            with self.subTest(note=note):
+                cells = ["使用权资产", note, "1,807,158", "不适用", "1,748,410", "不适用"]
+                rows = _recover_group_and_bank_rows([
+                    "附注 本集团 本行",
+                    " ".join(cells),
+                ], include_scope_header=False, statement="balance_sheet")
+                self.assertEqual(rows, [cells])
+
+    def test_paired_income_scope_on_note_line_preserves_amount_and_note_columns(self):
+        rows = _recover_group_and_bank_rows([
+            "附注 本集团 本行",
+            "截至2024年 截至2023年 截至2024年 截至2023年",
+            "6月30日止 6月30日止 6月30日止 6月30日止",
+            "六个月期间 六个月期间 六个月期间 六个月期间",
+            "利息收入 46,517,661 47,480,710 44,971,395 46,516,825",
+            "利息支出 (30,342,609) (29,350,924) (29,126,368) (28,572,914)",
+            "利息净收入 五(35) 16,175,052 18,129,786 15,845,027 17,943,911",
+            "手续费及佣金收入 2,435,838 3,072,689 2,044,746 2,587,711",
+            "以摊余成本计量的",
+            "金融资产终止确",
+            "认产生的收益 5,563,196 1,504,030 5,563,196 1,504,030",
+            "基本每股收益(人民币元) 五(44) 0.91 0.90",
+        ], include_scope_header=True)
+        self.assertEqual(rows, [
+            ["项目", "附注", "本集团", "本集团", "本行", "本行"],
+            ["", "", "截至2024年 6月30日止 六个月期间", "截至2023年 6月30日止 六个月期间",
+             "截至2024年 6月30日止 六个月期间", "截至2023年 6月30日止 六个月期间"],
+            ["利息收入", "", "46,517,661", "47,480,710", "44,971,395", "46,516,825"],
+            ["利息支出", "", "(30,342,609)", "(29,350,924)", "(29,126,368)", "(28,572,914)"],
+            ["利息净收入", "五(35)", "16,175,052", "18,129,786", "15,845,027", "17,943,911"],
+            ["手续费及佣金收入", "", "2,435,838", "3,072,689", "2,044,746", "2,587,711"],
+            ["以摊余成本计量的金融资产终止确认产生的收益", "", "5,563,196", "1,504,030", "5,563,196", "1,504,030"],
+            ["基本每股收益(人民币元)", "五(44)", "0.91", "0.90", "", ""],
+        ])
+
+    def test_balance_sheet_grid_restores_label_clipped_by_left_edge(self):
+        title = "合并及银行资产负债表"
+        header = ["项目", "附注", "期末余额", "年初余额"]
+        active = Statement(title, rows=[header])
+        report = ReportExtraction("report.pdf", "hash", balance_sheet=active)
+        rows = [["产", "", "", ""], ["产总计", "", "100", "90"], ["产", "", "", ""],
+                ["货币资金", "", "50", "30"]]
+        boxes = [(96, y, 520, y + 12) for y in (170, 190, 210, 230)]
+        table = SimpleNamespace(bbox=(96, 170, 520, 242), rows=[SimpleNamespace(bbox=box) for box in boxes])
+        lines = [((86, 170, 109, 182), "资产"),
+                 ((86, 190, 128, 202), "资产总计"),
+                 ((98, 210, 120, 222), "资产")]
+        with pymupdf.open() as document, patch("extract._find_table_data", side_effect=[[], [], [(table, rows)]]):
+            page = document.new_page()
+            page.insert_text((90, 175), "statement clip is not empty")
+            with redirect_stdout(StringIO()) as output:
+                _collect_statement_region(page, 1, lines, active, report, 0, 250, verbose=True)
+            self.assertAlmostEqual(active.source_rows[0]["bbox"][0], 86 / page.rect.width)
+            self.assertAlmostEqual(active.source_rows[2]["bbox"][0], 96 / page.rect.width)
+
+        self.assertEqual(active.rows, [
+            header, ["资产", "", "", ""], ["资产总计", "", "100", "90"], ["产", "", "", ""], rows[-1],
+        ])
+        self.assertEqual(active.source_rows[1]["cells"], ["资产总计", "", "100", "90"])
+        self.assertIn("expanded first-column bound x=96.00 -> 86.00", output.getvalue())
+
+    def test_paired_cash_flow_prefers_visual_columns_for_wrapped_label(self):
+        title = "合并及银行现金流量表"
+        active = Statement(title)
+        report = ReportExtraction("report.pdf", "hash", cash_flow_statement=active)
+        amounts = ["5,521,490", "1,531,321", "5,511,569", "1,397,507"]
+        lines = [
+            ((100, 150, 500, 155), "项目 附注 集团口径 银行口径"),
+            ((100, 160, 200, 165), "存放同业及其他金融机构"),
+            ((100, 170, 500, 175), "款项净减少额 2,826,365 - 2,179,486 -"),
+            ((100, 180, 200, 185), "存放中央银行款项"),
+            ((100, 190, 500, 195), "净减少额 " + " ".join(amounts)),
+        ]
+        box = (100, 190, 500, 195)
+        table = SimpleNamespace(bbox=box, rows=[SimpleNamespace(bbox=box)])
+        distorted_row = ["净减少额 5,521,490", "1,531,321", "", "5,511,569", "1,397,507"]
+        with pymupdf.open() as document, patch(
+            "extract._find_statement_tables", return_value=[(table, [distorted_row])]
+        ):
+            page = document.new_page()
+            page.insert_text((100, 175), "statement clip is not empty")
+            _collect_statement_region(page, 1, lines, active, report, 100, 250)
+
+        self.assertEqual(active.rows, [
+            ["项目", "附注", "", "", "", ""],
+            ["存放同业及其他金融机构款项净减少额", "", "2,826,365", "-", "2,179,486", "-"],
+            ["存放中央银行款项净减少额", "", *amounts],
+        ])
+
+    def test_two_amount_cash_flow_grid_repairs_only_proven_splits(self):
+        title = "合并现金流量表"
+        prior = [["项目", "本期", "上期"], ["收取的利息", "100", "90"]]
+        active = Statement(title, rows=prior.copy())
+        report = ReportExtraction("report.pdf", "hash", cash_flow_statement=active)
+        grid_rows = [
+            ["筹资活动产生/(使用)的现金流量净额 67", ",101,012 11,263,222"],
+            ["四、汇率变动对现金及现金等价物的影响 (", "211,122) (232,363)"],
+            ["自定义项目", "30", "20"],
+            ["未收录项目 4", ",000 5,000"],
+            ["加：期初现金及现金等价物余额 49", ",970,881 47,309,013"],
+            ["购建长期资产支付的现金 (", "556,182 (389,145)"],
+        ]
+        source = "\n".join([
+            "筹资活动产生/(使用)的现金流量净额  67,101,012  11,263,222",
+            "四、汇率变动对现金及现金等价物的影响  (211,122)  (232,363)",
+            "自定义项目  30  20",
+            "未收录项目  4,000  5,000",
+            "加：期初现金及现金等价物余额  49,970,881  47,309,013",
+            "加：期初现金及现金等价物余额  49,970,881  47,309,013",
+            "购建长期资产支付的现金  (556,182  (389,145)",
+        ])
+        boxes = [(90, y, 500, y + 10) for y in range(100, 220, 20)]
+        table = SimpleNamespace(bbox=(90, 100, 500, 210), rows=[SimpleNamespace(bbox=box) for box in boxes])
+        with pymupdf.open() as document, patch("extract._find_statement_tables", return_value=[(table, grid_rows)]):
+            page = document.new_page()
+            with patch.object(page, "get_text", return_value=source):
+                _collect_statement_region(page, 2, [], active, report, 0, 250)
+
+        expected = [
+            ["筹资活动产生/(使用)的现金流量净额", "67,101,012", "11,263,222"],
+            ["四、汇率变动对现金及现金等价物的影响", "(211,122)", "(232,363)"],
+            *grid_rows[2:],
+        ]
+        self.assertEqual(active.rows, prior + [row + [""] * (3 - len(row)) for row in expected])
+        self.assertEqual([row["cells"] for row in active.source_rows], expected)
+        self.assertEqual(active.text, source + "\n")
+
+    def test_headerless_visual_recovery_uses_label_or_trailing_amounts(self):
+        rows = _recover_group_and_bank_rows([
+            "上海银行股份有限公司",
+            "2024",
+            "资产",
+            "货币资金",
+            "自定义报表项目 1,250.50 (100)",
+            "第 2 页",
+            "不属于本表的行 300 400",
+        ], include_scope_header=True, allow_headerless=True, statement="balance_sheet")
+
+        self.assertEqual(rows, [
+            ["项目", "", ""], ["资产", "", ""], ["货币资金", "", ""],
+            ["自定义报表项目", "1,250.50", "(100)"],
+        ])
+
+    def test_headerless_visual_recovery_keeps_wrapped_chart_heading(self):
+        rows = _recover_group_and_bank_rows([
+            "不能重分类进损益的其", "他综合收益：", "自定义报表项目 10 20 30 40",
+        ], include_scope_header=False, allow_headerless=True)
+        self.assertEqual(rows, [["不能重分类进损益的其他综合收益：", "", "", "", ""],
+                                ["自定义报表项目", "10", "20", "30", "40"]])
+
+    def test_paired_income_joins_long_banking_labels_before_assigning_amounts(self):
+        rows = _recover_group_and_bank_rows([
+            "附注 本集团 本行",
+            "- 其他权益工具投资", "公允价值变动", "净损益 222,765 17,877 222,765 17,877",
+            "- 以公允价值计量且其", "变动计入其他综", "合收益的债务工", "具公允价值变动",
+            "净损益 1,331,312 (57,103) 725,915 65,943",
+        ], include_scope_header=False)
+        self.assertEqual(rows, [
+            ["- 其他权益工具投资公允价值变动净损益", "", "222,765", "17,877", "222,765", "17,877"],
+            ["- 以公允价值计量且其变动计入其他综合收益的债务工具公允价值变动净损益",
+             "", "1,331,312", "(57,103)", "725,915", "65,943"],
+        ])
+
+    def test_paired_income_joins_banking_label_after_detached_amounts(self):
+        prefix = "-以公允价值计量且其变动计入其他综合收益"
+        fair_value = ["(1,003,224)", "(850,170)", "(207,035)", "(587,213)"]
+        credit_loss = ["596,755", "(284,565)", "263,394", "(276,487)"]
+        rows = _recover_group_and_bank_rows([
+            prefix, " ".join(fair_value), "的债务工具公允价值变动",
+            prefix, " ".join(credit_loss), "的债务工具信用损失准备",
+            "归属于母公司股东的其他综合收益的税后净额", "1 2 3 4",
+            "归属于少数股东的其他综合收益的税后净额", "5 6 7 8",
+        ], include_scope_header=False, allow_headerless=True, expected_amount_columns=4)
+
+        self.assertEqual(rows, [
+            [prefix + "的债务工具公允价值变动", *fair_value],
+            [prefix + "的债务工具信用损失准备", *credit_loss],
+            ["归属于母公司股东的其他综合收益的税后净额", "1", "2", "3", "4"],
+            ["归属于少数股东的其他综合收益的税后净额", "5", "6", "7", "8"],
+        ])
+
+    def test_grid_rows_below_repeated_heading_are_collected_only_in_next_region(self):
+        title = "合并资产负债表"
+        active = Statement(title, rows=[["项目", "期末余额", "年初余额"]])
+        report = ReportExtraction("report.pdf", "hash", balance_sheet=active)
+        cells = ["货币资金", "100", "90"]
+        bbox = (20, 150, 400, 160)
+        header_box = (20, 30, 400, 40)
+        table = SimpleNamespace(bbox=(20, 30, 400, 160), rows=[
+            SimpleNamespace(bbox=header_box), SimpleNamespace(bbox=bbox),
+        ])
+        grid = [(table, [["上海银行股份有限公司", "", ""], cells])]
+        with pymupdf.open() as document, patch("extract._find_statement_tables", return_value=grid):
+            page = document.new_page()
+            page.insert_text((20, 40), "Page header")
+            page.insert_text((20, 155), "100 90")
+            self.assertIs(_collect_statement_region(
+                page, 2, [], active, report, 0, 100, continuation_heading_below=True
+            ), active)
+            self.assertEqual(active.rows, [["项目", "期末余额", "年初余额"]])
+            _collect_statement_region(page, 2, [], active, report, 115, 250)
+
+        self.assertEqual(active.rows.count(cells), 1)
+        self.assertEqual([row["cells"] for row in active.source_rows], [cells])
+
+    def test_group_bank_collection_uses_grid_amounts_when_visual_amounts_are_blank(self):
+        label = "现金及存放中央银行款项"
+        amounts = ["133,442,836", "136,346,779", "132,697,667", "135,822,668"]
+        grid_row = [label, "五、1", *amounts]
+        bbox = (97.72, 259.51, 535.99, 265.15)
+        lines = [
+            ((97, 220, 500, 225), "本集团 本行"),
+            ((97, 230, 500, 235), "附注 12 月31 日"),
+            ((97, 240, 110, 245), "资产"),
+            ((97, 250, 200, 255), f"{label} 五、1"),
+            ((240, 260, 535, 265), " ".join(amounts)),
+        ]
+        table = SimpleNamespace(bbox=bbox, rows=[SimpleNamespace(bbox=bbox)])
+        title = "合并资产负债表和资产负债表"
+
+        def collect(page, verbose):
+            active = Statement(title)
+            report = ReportExtraction("report.pdf", "hash", balance_sheet=active)
+            with patch("extract._find_table_data", side_effect=[[], [], [(table, [grid_row])]]):
+                # Treat this one-row text grid as a page continuation so it clears the grid threshold.
+                active.rows.append(["项目", "附注", "本集团", "本集团", "本行", "本行"])
+                _collect_statement_region(page, 170, lines, active, report, 0, 300, verbose=verbose)
+            return active
+
+        with pymupdf.open() as document:
+            page = document.new_page()
+            page.insert_text((97, 255), "statement clip is not empty")
+            quiet = collect(page, False)
+            with redirect_stdout(StringIO()) as output:
+                verbose = collect(page, True)
+
+        self.assertEqual(verbose, quiet)
+        self.assertIn(grid_row, verbose.rows)
+        source = next(row for row in verbose.source_rows if row["cells"] == grid_row)
+        self.assertIsNotNone(source["bbox"])
+        trace = output.getvalue()
+        self.assertIn("forwarded text table 1 row 1, bbox=(97.72, 259.51, 535.99, 265.15)", trace)
+        self.assertIn("matched scope caption on visual line 1", trace)
+        self.assertIn(f"rejected detached amounts {amounts!r}", trace)
+        self.assertIn("including any note", trace)
+        self.assertIn("accepted grid row amounts (unique matching group/bank visual row had blank amounts)", trace)
+        self.assertIn(f"collected output row: {grid_row!r}", trace)
+
+    def test_group_bank_grid_backfill_skips_populated_or_ambiguous_rows(self):
+        label = "现金及存放中央银行款项"
+        blank = [label, "五、1", "", "", "", ""]
+        grid = [label, "五、1", "133", "136", "132", "135"]
+        cases = (
+            ([[*blank[:-4], "100", "", "", ""]], [grid], 300),
+            ([blank], [grid, grid], 300),
+            ([blank, blank], [grid], 300),
+            ([blank], [[label, "五、2", *grid[-4:]]], 300),
+            ([blank], [[*grid[:-1], ""]], 300),
+            ([blank], [grid], 259),
+        )
+        for visual, detected, bottom in cases:
+            with self.subTest(visual=visual, detected=detected, bottom=bottom):
+                rows = [list(cells) for cells in visual]
+                bbox = (97, 259, 535, 265)
+                table = SimpleNamespace(rows=[SimpleNamespace(bbox=bbox) for _ in detected])
+                self.assertEqual(_fill_group_and_bank_grid_amounts(rows, [(table, detected)], 0, bottom),
+                                 ({}, set()))
+                self.assertEqual(rows, visual)
+
     def test_split_balance_caption_preserves_notes_and_period_amounts(self):
         lines = [
             "2026 年6 月30 日", "金额均以人民币千元列示",
@@ -636,6 +935,22 @@ class PDFExtractTests(unittest.TestCase):
             self.assertEqual(main(), 1)
             storage.store_extracted_report.assert_not_called()
             storage.update_report_digestion_stage.assert_called_once_with("registered", "ExtractErr")
+
+    def test_merge_diagnostic_uses_default_foreground_only_in_color_output(self):
+        family = "cash_flow_statement"
+        statement = Statement("合并现金流量表", rows=[
+            ["项目", "本期", "上期"],
+            ["存放同业及其他金融机构", "", ""],
+            ["收到的税费返还", "100", "90"],
+        ])
+        row_color = "\033[38;2;153;255;153m"
+        plain = _markdown_with_merge_diagnostics(statement, family)
+        colored = _markdown_with_merge_diagnostics(statement, family, row_color=row_color)
+
+        self.assertIn("|\033[39m  [merge diagnostic:", colored)
+        self.assertIn(f"]{row_color}\n| 收到的税费返还", colored)
+        self.assertEqual(colored.replace("\033[39m", "").replace(row_color, ""), plain)
+        self.assertNotIn("merge diagnostic", statement.markdown())
 
     def test_cli_verbose_prints_markdown_for_selected_hash_without_fileok_queue(self):
         with patch("extract.extract_report", return_value=ReportExtraction(
@@ -838,6 +1153,25 @@ class PDFExtractTests(unittest.TestCase):
         self.assertIn("PROFIT", result.income_statement.text)
         self.assertNotIn("CASH", result.income_statement.text)
         self.assertIn("CASH", result.cash_flow_statement.text)
+
+    def test_embedded_consolidated_heading_candidates_require_their_own_evidence(self):
+        for title in ("利润表", "资产负债表", "现金流量表"):
+            with self.subTest(title=title):
+                self.assertIsNotNone(_match_statement_heading(
+                    f"前文合并境内外业务{title}后文", allow_embedded=True,
+                ))
+
+        title = "合并及银行利润表"
+        labels = ["利息收入", "利息支出", "利息净收入", "手续费及佣金收入", "手续费及佣金支出"]
+        text = [f"参见{title}", f"2020 年6 月30 日止上半年度{title}",
+                "金额单位：人民币千元", *(f"{label} 100 90" for label in labels)]
+        lines = [((0, index * 20, 100, index * 20 + 10), line) for index, line in enumerate(text)]
+        with patch("extract._statement_item_names", return_value=labels):
+            headings, winners = _rank_report_headings([lines])
+
+        self.assertIn(0, headings[0])  # Prose is a candidate, not the selected heading.
+        self.assertIs(winners["income_statement"], headings[0][1])
+        self.assertEqual(winners["income_statement"].title, title)
 
     def test_dated_headings_with_chinese_month_count(self):
         headings = (
@@ -1284,7 +1618,7 @@ class PDFExtractTests(unittest.TestCase):
         trace = output.getvalue()
         self.assertIn(f"first-adoption adjustment caption lowers rank: {adjustment!r}", trace)
         self.assertIn(f"comparative columns raise rank: {columns!r}", trace)
-        self.assertIn("ordered match 1; anchor '货币资金' (1 distinct): '货币资金 100 90'", trace)
+        self.assertIn("matched row 1; anchor '货币资金' (1 distinct): '货币资金 100 90'", trace)
         self.assertIn("metadata raises rank (issuer, currency or unit): '单位：元'", trace)
         self.assertIn("takes the lead: not a note table=1 vs 0", trace)
         self.assertIn("equal score; earlier candidate stays ahead", trace)
