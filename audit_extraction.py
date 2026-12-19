@@ -278,6 +278,14 @@ def _raw_caption_key(caption: str) -> str:
     return strip_statement_label_role(strip_statement_label_numbering(clean_cell_text(caption)))
 
 
+def _can_complete_caption(caption, complete_labels, raw_labels, label_key):
+    """Check both spellings because normalization can rewrite complete words."""
+    normalized = label_key(caption)
+    raw = _raw_caption_key(caption)
+    return ((normalized and any(name.startswith(normalized) for name in complete_labels))
+            or (raw and any(name.startswith(raw) for name in raw_labels)))
+
+
 def _following_caption(prefix, lines, index, complete_labels, raw_labels, label_key):
     """Join consecutive label-only fragments if they complete a chart caption."""
     fragments = []
@@ -303,10 +311,7 @@ def _following_caption(prefix, lines, index, complete_labels, raw_labels, label_
         caption = _join_label_across_amounts(prefix, suffix, complete_labels, label_key=label_key)
         if caption and open_parentheses == 0:
             return caption, tuple(fragment_indices)
-        partial_label = label_key(prefix + suffix)
-        # Normalization may rewrite a word only when its last character arrives.
-        if not ((partial_label and any(name.startswith(partial_label) for name in complete_labels))
-                or (raw_label and any(name.startswith(raw_label) for name in raw_labels))):
+        if not _can_complete_caption(prefix + suffix, complete_labels, raw_labels, label_key):
             break
     return None
 
@@ -318,6 +323,7 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
     complete_labels = {label_key(caption) for caption in chart_captions}
     raw_labels = {_raw_caption_key(caption) for caption in chart_captions}
     text_rows: list[_SourceAmountRow] = []
+    used_label_lines: set[int] = set()
     text_lines = statement.text.splitlines()
     for line_index, line in enumerate(text_lines):
         # A footer such as "13 / 18" also ends in a parseable number.
@@ -329,12 +335,14 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
         if fields and all(COMBINED_AMOUNT.fullmatch(field) for field in fields):
             before = next((i for i in range(line_index - 1, -1, -1) if text_lines[i].strip()), None)
             after = next((i for i in range(line_index + 1, len(text_lines)) if text_lines[i].strip()), None)
-            if before is not None and after is not None:
+            if (before is not None and after is not None
+                    and before not in used_label_lines and after not in used_label_lines):
                 prefix, suffix = text_lines[before].strip(), text_lines[after].strip()
                 if not any(re.search(r"\s{2,}", part) for part in (prefix, suffix)):
                     label = _join_label_across_amounts(prefix, suffix, complete_labels, label_key=label_key)
                     if label:
                         text_rows.append(_SourceAmountRow([label, *fields], line_index, (before, after)))
+                        used_label_lines.update((before, after))
             continue
         wrapped_indices = ()
         cells = _split_noted_source_row(line) or [match.group().strip() for match in re.finditer(
@@ -364,6 +372,8 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
         prefix_indices = []
         label = cells[0]
         for previous_index in range(line_index - 1, -1, -1):
+            if previous_index in used_label_lines:
+                break  # This fragment already completed an earlier row.
             previous = text_lines[previous_index].strip()
             if not previous or _is_page_furniture(text_lines, previous_index):
                 continue
@@ -384,13 +394,21 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
                 break
             if _starts_separate_balance_sheet_row(prefix, label, family, complete_labels):
                 break
-            label = prefix + label
             prefix_indices.append(previous_index)
-            if _audit_label(label, family) in complete_labels:
-                cells[0] = label
+            if joined := _join_label_across_amounts(prefix, label, complete_labels, label_key=label_key):
+                cells[0] = joined
                 wrapped_indices = tuple(reversed(prefix_indices))
+            label = prefix + label
             if _audit_label(prefix, family) in complete_labels:
                 break
+            # An amount-bearing line can sit in the middle of its caption.
+            if not wrapped_indices and _can_complete_caption(label, complete_labels, raw_labels, label_key):
+                if following := _following_caption(
+                    label, text_lines, line_index, complete_labels, raw_labels, label_key,
+                ):
+                    cells[0], suffix_indices = following
+                    wrapped_indices = (*reversed(prefix_indices), *suffix_indices)
+                    break
         if (not re.search(r"[\u3400-\u9fff]", cells[0])
                 or re.fullmatch(r"项\s*目|科\s*目|附\s*注", cells[0])
                 or cells[0].startswith(("编制单位", "金额单位", "单位", "币种"))
@@ -424,6 +442,7 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
                         and any(GROUP_AND_BANK_SCOPE.fullmatch(line) for line in between[page_footer + 1:])):
                     continue
             text_rows.append(_SourceAmountRow(cells, line_index, wrapped_indices))
+            used_label_lines.update(wrapped_indices)
     return text_rows
 
 
@@ -924,11 +943,11 @@ def _print_flagged_markdown(report: ReportExtraction,
                 replacement_position = None
                 replacement_label = ""
                 replacement_amounts = Counter()
-                if (split_row.wrapped_label_indices[-1] < split_row.index
-                        or split_row.index < split_row.wrapped_label_indices[0]):
-                    # The amounts line already has the first or last label fragment.
+                spans = cell_spans(values_line)
+                if spans and not COMBINED_AMOUNT.fullmatch(spans[0].group().strip()):
+                    # The amounts line already has a label fragment.
                     # Replace that fragment without shifting the amount columns.
-                    fragment = cell_spans(values_line)[0].group().strip()
+                    fragment = spans[0].group().strip()
                     replacement_position = split_row.index
                     replacement_label = normalize_statement_label(fragment)
                     replacement_amounts = Counter(_amount_values(split_row.cells[1:]))

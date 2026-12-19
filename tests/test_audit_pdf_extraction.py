@@ -493,6 +493,46 @@ class AuditPDFExtractionTests(unittest.TestCase):
         self.assertEqual([row.cells for row in source_rows], [["投资收益", "18"]])
         self.assertEqual(_source_amount_gaps(statement, family, source_rows), [])
 
+    def test_source_matching_does_not_reuse_a_completed_labels_last_fragment(self):
+        parent = "归属母公司所有者的其他综合收益的税后净额"
+        child = "（一）不能重分类进损益的其他综合收益"
+        statement = Statement(
+            "合并利润表",
+            rows=[[parent, "78,121,338.95", "-10,641,826.11"], [child, "75,547,997.62", "-13,552,504.82"]],
+            text=f"{parent[:-2]}\n78,121,338.95  -10,641,826.11\n净额\n\n{child}  75,547,997.62  -13,552,504.82",
+        )
+        source = _statement_source_amount_rows(statement, "income_statement")
+        self.assertEqual([row.cells for row in source], statement.rows)
+        self.assertEqual(_source_amount_gaps(statement, "income_statement", source), [])
+
+    def test_source_matching_does_not_join_totals_when_normalization_discards_one(self):
+        subtotal = "筹资活动现金流出小计"
+        total = "筹资活动产生的现金流量净额"
+        statement = Statement("合并现金流量表", rows=[[subtotal, "", ""], [total, "3,500,000.00", "62,395,846.22"]],
+                              text=f"{subtotal}\n\n{total}  3,500,000.00  62,395,846.22")
+        source = _statement_source_amount_rows(statement, "cash_flow_statement")
+        self.assertEqual([row.cells for row in source], statement.rows[1:])
+        self.assertEqual(_source_amount_gaps(statement, "cash_flow_statement", source), [])
+
+    def test_caption_can_wrap_on_both_sides_of_the_line_with_amounts(self):
+        family = "income_statement"
+        prefix = "1.权益法下在被投资单位"
+        middle = "以后将重分类进损益的其他综合收益"
+        suffix = "中享有的份额"
+        label = prefix + middle + suffix
+        amounts = ["-5,214,396.50", "-2,310,264.48"]
+        statement = Statement("合并利润表", rows=[[f"{prefix} {middle} {suffix}", *amounts]],
+                              text=f"{prefix}\n\n{middle}  {amounts[0]}  {amounts[1]}\n\n{suffix}")
+        source = _statement_source_amount_rows(statement, family)
+        self.assertEqual(source[0].cells, [label, *amounts])
+        self.assertEqual(source[0].wrapped_label_indices, (0, 4))
+        self.assertEqual(_source_amount_gaps(statement, family, source), [])
+        statement.rows[:] = [["项目", "本期", "上期"]]
+        with redirect_stdout(io.StringIO()) as output:
+            _print_flagged_markdown(ReportExtraction("report.pdf", income_statement=statement), {})
+        markdown = output.getvalue().split("Saved PDF text")[0]
+        self.assertIn(f"|{label}  |  {amounts[0]}  |  {amounts[1]}|", markdown)
+
     def test_amounts_between_two_label_fragments_match_markdown(self):
         prefix = "以公允价值计量且其变动"
         fixtures = [

@@ -513,6 +513,7 @@ is.OCI.ParentOwners.WillClassify.Other|其他
 is.OCI.MinorityInterests|归属于少数股东的其他综合收益的税后净额
 is.OCI.MinorityInterests|归属于少数股东的其他综合(损失)/收益的税后净额
 is.OCI.MinorityInterests|归属于少数股东的其他综合损失的税后净额
+is.OCI.MinorityInterests|其他归属于少数股东的其他综合收益的税后净额
 
 is.TCI|综合收益总额
 is.TCI|本年综合收益总额
@@ -690,6 +691,7 @@ cf.investing.Inflow.InvestmentReturns|取得投资收益和利息收入收到的
 
 cf.investing.Inflow.LongTermAssetsDisposal|处置固定资产、无形资产和其他长期资产收到的现金
 cf.investing.Inflow.LongTermAssetsDisposal|处置固定资产、无形资产和其他长期资产收回的现金净额
+cf.investing.Inflow.LongTermAssetsDisposal|处置固定资产、无形资产和其他长期资产收回的现金净
 cf.investing.Inflow.OilLongTermAssetsDisposal|处置固定资产、油气资产、无形资产和其他长期资产收回的现金净额
 
 cf.investing.Inflow.SubsidiariesAcquisition|取得子公司及其他营业单位收到的现金净额

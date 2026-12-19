@@ -19,7 +19,7 @@ from pathlib import Path
 import re
 import sys
 from types import SimpleNamespace
-from typing import ClassVar, get_args
+from typing import get_args
 
 import pymupdf
 
@@ -46,6 +46,7 @@ GROUP_AND_BANK_PAIRED_TITLES = {
 EXPLICIT_BANK_STATEMENT_TITLES = {"合并及银行资产负债表", "合并及银行利润表", "合并及银行现金流量表"}
 GROUP_AND_BANK_SCOPE = re.compile(r"(?P<note>附注\s+)?本集团\s+(?P<bank>本银行|本行)")
 STATEMENT_HEADER_MARKER = re.compile(r"金额单位|人民币(?:元|千元|百万元)|本集团|本银行|本行|本公司|有限公司|20\d{2}年")
+TABLE_CAPTION_LABELS = {"项目", "科目", "报表项目"}
 GENERIC_GROUP_AND_BANK_TITLES = {"资产负债表", "利润表", "现金流量表"}
 SPLIT_BALANCE_YEARS = re.compile(r"(20\d{2})\s*年\s+(20\d{2})\s*年")
 SPLIT_BALANCE_DATES = re.compile(r"附注\s+(\d{1,2}\s*月\s*\d{1,2}\s*日)\s+(\d{1,2}\s*月\s*\d{1,2}\s*日)")
@@ -911,7 +912,6 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
 
 @dataclass
 class Statement:
-    _income_tail_remaining: ClassVar[int | None] = None  # Extraction-only state, not saved with rows.
     title: str
     pages: list[int] = field(default_factory=list)
     rows: list[list[str]] = field(default_factory=list)
@@ -1140,16 +1140,12 @@ def _rank_report_headings(page_lines, *, verbose: bool = False):
 
 
 @lru_cache(maxsize=1)
-def _income_terminal_labels() -> dict[str, frozenset[str]]:
-    item_ids = ("is.TCI", "is.TCI.MinorityInterests")
-    labels = {item_id: set() for item_id in item_ids}
+def _income_total_labels() -> frozenset[str]:
     charts = [_LINE_ITEM_CHART, *(LineItemChart(Path(__file__).with_name("item-charts") / filename)
                                  for filename in ("banking.txt", "insurance.txt"))]
-    for chart in charts:
-        for name, item in chart.item_names("income_statement").items():
-            if item.item_id in labels:
-                labels[item.item_id].add(_heading_item_key(name))
-    return {item_id: frozenset(keys) for item_id, keys in labels.items()}
+    return frozenset(_heading_item_key(name) for chart in charts
+                     for name, item in chart.item_names("income_statement").items()
+                     if item.item_id == "is.TCI")
 
 
 def _income_row_key(line: str) -> str:
@@ -1160,7 +1156,7 @@ def _income_row_key(line: str) -> str:
 
 
 def _matches_total_comprehensive_income(line: str) -> bool:
-    return _income_row_key(line) in _income_terminal_labels()["is.TCI"]
+    return _income_row_key(line) in _income_total_labels()
 
 
 def _matches_diluted_eps(line: str) -> bool:
@@ -1262,53 +1258,6 @@ def _income_statement_ending(active: Statement, lines, top: float, bottom: float
     return max(marker_ends, default=top)
 
 
-def _has_income_minority_total(labels) -> bool:
-    terminal = _income_terminal_labels()
-    tci_seen = False
-    for label in labels:
-        key = _income_row_key(label)
-        tci_seen |= key in terminal["is.TCI"]
-        # Bare 少数股东 also labels net-profit attribution before TCI.
-        if key in terminal["is.TCI.MinorityInterests"] and (tci_seen or "综合收益" in key):
-            return True
-    return False
-
-
-def _extend_income_ending(active: Statement, ending: float | None, lines, top: float, bottom: float) -> float | None:
-    """Keep up to three visual lines after the base ending if minority TCI is absent."""
-    remaining = active._income_tail_remaining
-    if remaining is None and ending is None:
-        return None
-    if remaining == 0:
-        return top
-    groups = _visual_line_groups([(box, text) for box, text in lines if top <= box[1] < bottom])
-    visual_rows = [(min(box[1] for _, box, _ in group), max(box[3] for _, box, _ in group),
-                    " ".join(text for _, _, text in group)) for group in groups]
-    if remaining is None:
-        following_labels = [label for start, _, label in visual_rows if start < ending]
-        if (_has_income_minority_total([*active.text.splitlines(), *following_labels])
-                or _has_income_minority_total([*(row[0] for row in active.rows if row), *following_labels])):
-            return ending
-        remaining = 3
-    for start, end, label in visual_rows:
-        if start < (ending if ending is not None else top):
-            continue
-        if _is_statement_footer(label) or label.startswith(("刊载于", "财务报表由以下人员签署")):
-            active._income_tail_remaining = 0
-            return start
-        if _match_statement_heading(label):
-            continue  # Repeated continuation headings are not statement rows.
-        _, values = _split_trailing_statement_values(label)
-        if not values and STATEMENT_HEADER_MARKER.search(re.sub(r"\s+", "", label)):
-            continue
-        remaining -= 1
-        if remaining == 0:
-            active._income_tail_remaining = 0
-            return min(end, bottom)
-    active._income_tail_remaining = remaining
-    return None
-
-
 def _balance_sheet_caption_date(table_data) -> str | None:
     """Return the current-period date from a balance-sheet table header row."""
     for _, rows in table_data:
@@ -1326,43 +1275,87 @@ def _balance_sheet_caption_date(table_data) -> str | None:
 
 
 def _recover_blank_table_rows(statement: str, strict_data, relaxed_data, *, trace=None):
-    """Recover numeric cells missed by ``lines_strict`` table detection.
-
-    A few PDFs have a row whose label is detected but whose horizontal or
-    vertical rules are slightly different from the rest of the table.  The
-    strict extractor then returns ``[label, "", ""]`` even though the text is
-    visibly present.  The relaxed line strategy can recover those cells; only
-    blank strict rows with the same label and overlapping row bounds are
-    replaced.
-    """
+    """Recover empty or merged strict cells from overlapping relaxed rows."""
     names = _compact_statement_item_names(statement)
     recovered = []
     for strict_table, strict_rows in strict_data:
         relaxed_rows = []
         for relaxed_table, candidate_rows in relaxed_data:
             if not (strict_table.bbox[1] < relaxed_table.bbox[3]
-                    and relaxed_table.bbox[3] > strict_table.bbox[1]):
+                    and relaxed_table.bbox[1] < strict_table.bbox[3]):
                 continue
             relaxed_rows.extend(zip(relaxed_table.rows, candidate_rows))
         merged_rows = []
         for strict_row, strict_cells in zip(strict_table.rows, strict_rows):
             cells = list(strict_cells)
-            if _has_blank_item_cells(cells, names):
+            packed = _split_packed_strict_cell(cells)
+            blank_item = _has_blank_item_cells(cells, names)
+            if packed or blank_item:
+                strict_label = re.sub(r"\s+", "", cells[0])
+                if trace is not None and packed:
+                    label, fields = packed
+                    trace.append(f"strict first cell {cells[0]!r} splits into label={label!r}, "
+                                 f"fields={fields!r}, bbox={_format_bbox(strict_row.bbox)}")
                 for relaxed_row, relaxed_cells in relaxed_rows:
-                    same_row = (strict_row.bbox[1] < relaxed_row.bbox[3]
-                                and relaxed_row.bbox[1] < strict_row.bbox[3])
-                    same_label = (relaxed_cells and relaxed_cells[0]
-                                  and re.sub(r"\s+", "", relaxed_cells[0])
-                                  == re.sub(r"\s+", "", cells[0]))
-                    if same_row and same_label and any(relaxed_cells[1:]):
-                        cells = list(relaxed_cells)
+                    if not (strict_row.bbox[1] < relaxed_row.bbox[3]
+                            and relaxed_row.bbox[1] < strict_row.bbox[3]):
+                        continue
+                    if not relaxed_cells or not relaxed_cells[0] or not any(relaxed_cells[1:]):
                         if trace is not None:
-                            trace.append(f"filled blank strict row bbox={_format_bbox(strict_row.bbox)} "
-                                         f"from same-label overlapping relaxed row bbox={_format_bbox(relaxed_row.bbox)}")
-                        break
+                            trace.append(f"skipped overlapping relaxed row {relaxed_cells!r}: missing label or values")
+                        continue
+                    relaxed_label = re.sub(r"\s+", "", relaxed_cells[0])
+                    if blank_item and relaxed_label == strict_label:
+                        candidate = list(relaxed_cells)
+                        reason = "filled blank strict row from same-label relaxed row"
+                    elif packed:
+                        label, fields = packed
+                        relaxed_fields = [" ".join(cell.split()) for cell in relaxed_cells[1:] if cell and cell.strip()]
+                        if label in TABLE_CAPTION_LABELS:
+                            # Use the relaxed grid to locate caption boundaries, not spaces inside a period name.
+                            relaxed_fields = " ".join(relaxed_fields).split()
+                        if relaxed_label != re.sub(r"\s+", "", label) or fields != relaxed_fields:
+                            if trace is not None:
+                                trace.append(f"rejected overlapping relaxed row {relaxed_cells!r}: "
+                                             f"label or ordered fields do not match {label!r}, {fields!r}")
+                            continue
+                        candidate = list(relaxed_cells)
+                        if len(candidate) > len(cells):
+                            candidate = [cell for cell in candidate if cell is not None]
+                        if len(candidate) != len(cells):
+                            if trace is not None:
+                                trace.append(f"rejected overlapping relaxed row {relaxed_cells!r}: "
+                                             f"{len(candidate)} cells cannot align to the {len(cells)}-cell strict row")
+                            continue
+                        reason = "split packed strict cell using agreeing relaxed row"
+                    else:
+                        if trace is not None:
+                            trace.append(f"rejected overlapping relaxed row {relaxed_cells!r}: "
+                                         f"label differs from strict label {cells[0]!r}")
+                        continue
+                    cells = candidate
+                    if trace is not None:
+                        trace.append(f"{reason}: strict bbox={_format_bbox(strict_row.bbox)}, "
+                                     f"relaxed bbox={_format_bbox(relaxed_row.bbox)}")
+                    break
+                else:
+                    if trace is not None:
+                        trace.append(f"kept strict row {cells!r}: no overlapping relaxed row passed validation")
             merged_rows.append(cells)
         recovered.append((strict_table, merged_rows))
     return recovered
+
+
+def _split_packed_strict_cell(cells) -> tuple[str, list[str]] | None:
+    if len(cells) < 2 or not cells[0] or any(cell and cell.strip() for cell in cells[1:]):
+        return None
+    words = cells[0].split()
+    if len(words) > 1 and words[0] in TABLE_CAPTION_LABELS:
+        return words[0], words[1:]
+    label, values = _split_trailing_statement_values(cells[0])
+    if label and values:
+        return label, values
+    return None
 
 
 def _find_table_data(page, clip, strategy):
@@ -1396,7 +1389,7 @@ def _expand_balance_sheet_text_label_bounds(table_data, lines, top, bottom, *, t
             if len(matching) != 1:
                 continue
             left, label = matching[0]
-            corrected_rows[index] = SimpleNamespace(bbox=(left, y0, x1, y1))
+            corrected_rows[index] = SimpleNamespace(bbox=(left, y0, x1, y1), cells=getattr(row, "cells", ()))
             corrected_cells[index] = [label, *cells[1:]]
             left_edge = min(left_edge, left)
             if trace is not None:
@@ -1521,7 +1514,8 @@ def _trace_rejected_rows(rows, reason: str, *, trace=None, counts=None):
 def _find_statement_tables(page, table_clip, statement: str, top: float, bottom: float,
                            *, rejected_boxes: list[tuple[float, float, float, float]] | None = None,
                            recover_leading_rows: bool = False, continuation_width: int | None = None,
-                           trace: list[str] | None = None, counts: Counter | None = None, lines=()):
+                           trace: list[str] | None = None, counts: Counter | None = None, lines=(),
+                           trace_cell_split: bool = False):
     """Try ruled tables first, then aligned text for sparse or unruled grids."""
     detected = []
     rejected = set()
@@ -1531,6 +1525,9 @@ def _find_statement_tables(page, table_clip, statement: str, top: float, bottom:
             trace.append(f"\033[91m{message}\033[0m" if failed else message)
 
     def detect(strategy):
+        if trace is not None:
+            clip_description = _format_bbox(table_clip) if table_clip is not None else "full page"
+            record(f"running PyMuPDF {strategy} detector in clip={clip_description}")
         candidates = _find_table_data(page, table_clip, strategy)
         if strategy == "text" and statement == "balance_sheet" and lines:
             candidates = _expand_balance_sheet_text_label_bounds(candidates, lines, top, bottom, trace=trace)
@@ -1541,13 +1538,17 @@ def _find_statement_tables(page, table_clip, statement: str, top: float, bottom:
             # PyMuPDF creates fresh row wrappers on each table.rows access.
             # Keep stable, strategy-specific identities for the verbose trace.
             candidates = [(SimpleNamespace(bbox=table.bbox, rows=[
-                SimpleNamespace(bbox=row.bbox) for row in table.rows
+                SimpleNamespace(bbox=row.bbox, cell_boxes=getattr(row, "cells", ()) if trace_cell_split else ())
+                for row in table.rows
             ]), rows) for table, rows in candidates]
             for table_index, (table, rows) in enumerate(candidates, 1):
                 record(f"{strategy}: detected table bbox={_format_bbox(table.bbox)}, {len(rows)} rows")
                 for index, (row, cells) in enumerate(zip(table.rows, rows), 1):
                     if any(cell and cell.strip() for cell in cells):
                         record(f"  detected row {index}, bbox={_format_bbox(row.bbox)}: {cells!r}")
+                        if row.cell_boxes:
+                            boxes = [None if box is None else _format_bbox(box) for box in row.cell_boxes]
+                            record(f"    cell bounds by column (None = no cell): {boxes}")
                         detected.append((f"{strategy} table {table_index} row {index}", row, cells))
         data = without_prose(candidates, strategy)
         record(f"{strategy}: {len(data)} accepted tables, {sum(len(rows) for _, rows in data)} rows", not data)
@@ -1602,6 +1603,8 @@ def _find_statement_tables(page, table_clip, statement: str, top: float, bottom:
             relaxed_reasons.append("no strict grid survived")
         if any(_has_blank_item_cells(cells, item_names) for _, rows in table_data for cells in rows):
             relaxed_reasons.append("recognized strict-grid label has no populated trailing cells")
+        if any(_split_packed_strict_cell(cells) for _, rows in table_data for cells in rows):
+            relaxed_reasons.append("strict grid packed a label and other fields into the first cell")
         if relaxed_reasons:
             record(f"trying relaxed grid: {'; '.join(relaxed_reasons)}")
             relaxed_data = detect("lines")
@@ -1614,10 +1617,13 @@ def _find_statement_tables(page, table_clip, statement: str, top: float, bottom:
             else:
                 table_data = relaxed_data
                 record("using relaxed grid candidates because no strict grid survived")
+        else:
+            record("skipped relaxed grid: strict grid did not trigger recovery")
 
         ruled_count = sum(len(rows) for _, rows in table_data)
         if ruled_count > 4:
             record(f"selected ruled grid: {ruled_count} rows exceeds four-row threshold")
+            record("skipped text-column detector: ruled grid passed selection")
             return finish(table_data, "not used by ruled-grid selection or strict/relaxed recovery")
 
         record(f"ruled grid has {ruled_count} rows (at most four); trying text-column reconstruction")
@@ -1665,6 +1671,9 @@ def _recover_flow_text_tables(statement: str, text_data, *, trace=None, reject_r
         ]
         recognized_count = sum(normalize_statement_label(cells[0]) in names for cells in rows)
         if recognized_count >= 5:
+            if trace is not None:
+                trace.append(f"text flow table accepted: joined columns 1–{label_column + 1} as the label; "
+                             f"{recognized_count} recognized item rows meet the five-row threshold")
             recovered.append((table, rows))
         else:
             reject_rows(zip(table.rows, extracted),
@@ -1722,16 +1731,28 @@ def _recover_balance_sheet_text_tables(text_data, ruled_data, item_names, top: f
     )]
 
 
+def _purple_cell_trace(message: str) -> str:
+    plain = re.sub(r"\033\[[0-9;]*m", "", message)
+    return f"\033[35m{plain}\033[0m"
+
+
 def _collect_statement_region(page, page_number: int, lines, active: Statement | None,
                               result: ReportExtraction, top: float, bottom: float, *, verbose: bool = False,
+                              trace_cell_split: bool = False,
                               continuation_heading_below: bool = False,
                               statement_boundary_below: bool = False) -> Statement | None:
     if active is None or bottom <= top:
         return active
-    trace = [] if verbose else None
-    counts = Counter() if verbose else None
-    if verbose:
-        print(f"Table reconstruction: {active.title}, page {page_number}, y={top:.2f}–{bottom:.2f}")
+    show_decisions = verbose or trace_cell_split
+    trace = [] if show_decisions else None
+
+    def print_decision(message: str, *, flush: bool = False) -> None:
+        print(_purple_cell_trace(message) if trace_cell_split else message, flush=flush)
+
+    counts = Counter() if show_decisions else None
+    if show_decisions:
+        heading = "Cell split trace" if trace_cell_split else "Table reconstruction"
+        print_decision(f"{heading}: {active.title}, page {page_number}, y={top:.2f}–{bottom:.2f}")
     initial_row_count = len(active.rows)
     initial_source_count = len(active.source_rows)
     statement = STATEMENTS[active.title]
@@ -1741,7 +1762,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             return
         collected = sum(any(cell.strip() for cell in row) for row in active.rows[initial_row_count:])
         total = sum(any(cell.strip() for cell in row) for row in active.rows)
-        print(f"  Statement row collection: hash={result.pdf_hash}, file={result.pdf_file!r}, "
+        print_decision(f"  Statement row collection: hash={result.pdf_hash}, file={result.pdf_file!r}, "
               f"statement={statement}, title={active.title!r}, page={page_number}, y={top:.2f}–{bottom:.2f}; "
               f"non-empty rows: detected={counts['detected']} (grid candidates across strategies), "
               f"collected={collected}, rejected={counts['rejected']} (filters and source selection), "
@@ -1755,19 +1776,20 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     # may extend below this statement region; clipping it at ``bottom`` can
     # make PyMuPDF return blank cells for rows near the top of that grid.
     table_clip = pymupdf.Rect(0, max(0, top - 2), page.rect.width, page.rect.height)
-    if verbose:
-        print(f"  table detection clip: {_format_bbox(table_clip)}")
+    if show_decisions:
+        print_decision(f"  table detection clip: {_format_bbox(table_clip)}")
     rejected_boxes = []
     continuation_width = len(active.rows[0]) if active.rows and top == 0 else None
     table_data = _find_statement_tables(page, table_clip, statement, top, bottom,
                                         rejected_boxes=rejected_boxes,
                                         recover_leading_rows=(statement == "balance_sheet"
                                                               and continuation_width is not None),
-                                        continuation_width=continuation_width, trace=trace, counts=counts, lines=lines)
+                                        continuation_width=continuation_width, trace=trace, counts=counts, lines=lines,
+                                        trace_cell_split=trace_cell_split)
     detector_trace_count = len(trace) if trace is not None else 0
     if trace is not None:
         for message in trace:
-            print(f"  {message}")
+            print_decision(f"  {message}")
 
     def outside_rejected_table(bbox):
         x = (bbox[0] + bbox[2]) / 2
@@ -1801,9 +1823,9 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             else:
                 pairs.append((row, cells))
                 continue
-            if verbose and any(cell and cell.strip() for cell in cells):
+            if show_decisions and any(cell and cell.strip() for cell in cells):
                 counts["rejected"] += 1
-                print(f"  rejected grid row ({reason}), bbox={_format_bbox(row.bbox)}: {cells!r}")
+                print_decision(f"  rejected grid row ({reason}), bbox={_format_bbox(row.bbox)}: {cells!r}")
         if pairs:
             region_table_data.append((
                 SimpleNamespace(rows=[row for row, _ in pairs], bbox=table.bbox),
@@ -1811,7 +1833,8 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             ))
     if statement == "income_statement":
         ending = _income_statement_ending(active, lines, top, bottom, region_table_data)
-        ending = _extend_income_ending(active, ending, lines, top, bottom)
+        if ending == top:
+            return None  # Both terminal rows were already found in the previous region.
     else:
         ending = _statement_ending(lambda line: marker.search(re.sub(r"\s+", "", line)) is not None,
                                    lines, top, bottom, region_table_data)
@@ -1826,10 +1849,10 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     comparative_rows = _recover_two_column_statement(statement, visual_lines)
     try_combined_flow = not comparative_rows and bool(visual_lines) and (not region_table_data or post_eps_income)
     combined_flow_rows = _recover_combined_flow_rows(statement, visual_lines) if try_combined_flow else []
-    if verbose:
-        print(f"  comparative visual recovery: {len(comparative_rows)} rows "
+    if show_decisions:
+        print_decision(f"  comparative visual recovery: {len(comparative_rows)} rows "
               "(requires a split comparative caption and a closing row)")
-        print(f"  combined-flow visual recovery: tried={try_combined_flow}, rows={len(combined_flow_rows)}; "
+        print_decision(f"  combined-flow visual recovery: tried={try_combined_flow}, rows={len(combined_flow_rows)}; "
               f"visual lines={len(visual_lines)}, grid available={bool(region_table_data)}, "
               f"comprehensive income after EPS={post_eps_income}, comparative selected={bool(comparative_rows)}")
     bank_rows = []
@@ -1839,8 +1862,8 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                     or active.title in {"合并及公司利润表", "合并及母公司利润表",
                                         "合并及公司现金流量表", "合并及母公司现金流量表"})
     if paired_title or active.title in GENERIC_GROUP_AND_BANK_TITLES:
-        if verbose:
-            print(f"  trying group/bank visual recovery: title {active.title!r} supports paired scopes; "
+        if show_decisions:
+            print_decision(f"  trying group/bank visual recovery: title {active.title!r} supports paired scopes; "
                   f"body rows may establish the layout without a scope caption: {paired_title}")
         previous_header = active.rows[0] if active.rows else []
         previous_note = None
@@ -1885,30 +1908,36 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                 cells = source_row["cells"]
                 if len(cells) == 5:
                     source_row["cells"] = [cells[0], "", *cells[1:]]
-    elif verbose:
-        print(f"  group/bank visual recovery skipped: title {active.title!r} is not a paired-scope title")
+    elif show_decisions:
+        print_decision(f"  group/bank visual recovery skipped: title {active.title!r} is not a paired-scope title")
     if active.title == "合并资产负债表" and not bank_rows:
         bank_source = "split balance-sheet"
         bank_rows = _recover_split_balance_rows(visual_lines, include_header=not active.rows)
-        if verbose:
-            print(f"  split balance-sheet visual recovery: {len(bank_rows)} rows "
+        if show_decisions:
+            print_decision(f"  split balance-sheet visual recovery: {len(bank_rows)} rows "
                   "(requires split year/date caption and at least five amount rows)")
     recovered_rows = bank_rows or comparative_rows or combined_flow_rows
     visual_source = bank_source if bank_rows else "comparative" if comparative_rows else "combined flow"
-    if verbose:
+    if trace_cell_split:
+        for source, candidates in (("comparative visual", comparative_rows),
+                                   ("combined-flow visual", combined_flow_rows),
+                                   (f"{bank_source} visual", bank_rows)):
+            for index, cells in enumerate(candidates, 1):
+                print_decision(f"  {source} candidate row {index}: {cells!r}")
+    if show_decisions:
         boundary = f"y={ending:.2f}" if ending is not None else "not found; keep statement open"
         end_rule = "diluted EPS and total comprehensive income" if statement == "income_statement" else marker.pattern
-        print(f"  statement end ({end_rule}): {boundary}")
+        print_decision(f"  statement end ({end_rule}): {boundary}")
         for message in trace[detector_trace_count:]:
-            print(f"  {message}")
+            print_decision(f"  {message}")
         if recovered_rows:
             grid_policy = ("matching grid rows can still supply missing amounts"
                            if visual_source == "group/bank" else "no per-row grid comparison")
-            print(f"  selected visual text reconstruction: {len(recovered_rows)} rows from {visual_source}; "
+            print_decision(f"  selected visual text reconstruction: {len(recovered_rows)} rows from {visual_source}; "
                   "uses the first nonempty source in priority order (paired/split, comparative, combined flow, grid), "
                   f"{grid_policy}")
         elif not region_table_data:
-            print("  \033[91mNo table rows reconstructed by grid or visual fallback\033[0m")
+            print_decision("  \033[91mNo table rows reconstructed by grid or visual fallback\033[0m")
     if (not region_table_data and not recovered_rows
             and any(top < box[3] and box[1] < bottom for box in rejected_boxes)):
         print_collection_summary()
@@ -1921,13 +1950,13 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         clip.y1 = ending
     text = page.get_text(clip=clip, sort=True).strip()
     if not text:
-        if verbose:
-            print("  statement text clip is empty; no rows collected")
+        if show_decisions:
+            print_decision("  statement text clip is empty; no rows collected")
             before = len(trace)
             for table, rows in region_table_data:
                 _trace_rejected_rows(zip(table.rows, rows), "empty statement text clip", trace=trace, counts=counts)
             for message in trace[before:]:
-                print(f"  {message}")
+                print_decision(f"  {message}")
         print_collection_summary()
         return active
     if page_number not in active.pages:
@@ -1951,7 +1980,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             bank_rows, region_table_data, top, ending if ending is not None else bottom
         )
     visual_by_label = {}
-    if verbose and recovered_rows:
+    if show_decisions and recovered_rows:
         for cells in recovered_rows:
             if cells[0]:
                 visual_by_label.setdefault(re.sub(r"\s+", "", cells[0]), []).append(cells)
@@ -1974,13 +2003,13 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         for row, cells in zip(table.rows, extracted):
             if recovered_rows:
                 if id(cells) in used_grid_rows:
-                    if verbose:
-                        print(f"  accepted grid row amounts (unique matching group/bank visual row had blank amounts), "
+                    if show_decisions:
+                        print_decision(f"  accepted grid row amounts (unique matching group/bank visual row had blank amounts), "
                               f"bbox={_format_bbox(row.bbox)}: {cells!r}")
                     continue
-                if verbose and any(cell and cell.strip() for cell in cells):
+                if show_decisions and any(cell and cell.strip() for cell in cells):
                     counts["rejected"] += 1
-                    print(f"  rejected grid row ({visual_source} visual reconstruction selected instead), "
+                    print_decision(f"  rejected grid row ({visual_source} visual reconstruction selected instead), "
                           f"bbox={_format_bbox(row.bbox)}: {cells!r}")
                     matches = visual_by_label.get(re.sub(r"\s+", "", cells[0] or ""), [])
                     if len(matches) == 1:
@@ -1988,43 +2017,43 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                         present = Counter(cell.strip() for cell in cells[1:] if cell and cell.strip())
                         visual = Counter(cell.strip() for cell in visual_cells[1:] if cell.strip())
                         missing = list((present - visual).elements())
-                        print(f"    same-label visual row before cleanup: {visual_cells!r}; "
+                        print_decision(f"    same-label visual row before cleanup: {visual_cells!r}; "
                               f"grid values absent from visual row: {missing!r}")
                     else:
-                        print(f"    same-label visual row comparison unavailable ({len(matches)} matches)")
+                        print_decision(f"    same-label visual row comparison unavailable ({len(matches)} matches)")
                 continue
             if ending is not None and row.bbox[1] >= ending:
-                if verbose and any(cell and cell.strip() for cell in cells):
+                if show_decisions and any(cell and cell.strip() for cell in cells):
                     counts["rejected"] += 1
-                    print(f"  rejected grid row (at or after statement end), bbox={_format_bbox(row.bbox)}: {cells!r}")
+                    print_decision(f"  rejected grid row (at or after statement end), bbox={_format_bbox(row.bbox)}: {cells!r}")
                 continue
             if (two_amount_cash_flow and header and "附注" in header
                     and [cell.strip() for cell in cells if cell and cell.strip()]
                     == [cell for cell in header if cell]):
                 # A repeated caption can land in extra grid columns on a continuation page.
-                if verbose:
-                    print(f"  ignored repeated cash-flow caption, bbox={_format_bbox(row.bbox)}: {cells!r}")
+                if show_decisions:
+                    print_decision(f"  ignored repeated cash-flow caption, bbox={_format_bbox(row.bbox)}: {cells!r}")
                 continue
-            if verbose and any(cell and cell.strip() for cell in cells):
-                print(f"  accepted grid row (passed region and ending filters; using grid path), "
+            if show_decisions and any(cell and cell.strip() for cell in cells):
+                print_decision(f"  accepted grid row (passed region and ending filters; using grid path), "
                       f"bbox={_format_bbox(row.bbox)}: {cells!r}")
             if two_amount_cash_flow and (source_cells := _prefer_two_amount_cash_flow_text(
                 cells, row.bbox, lines, note_column=two_amount_note_column,
             )):
-                if verbose and source_cells != cells:
-                    print(f"  preferred complete same-row PDF text, bbox={_format_bbox(row.bbox)}: "
+                if show_decisions and source_cells != cells:
+                    print_decision(f"  preferred complete same-row PDF text, bbox={_format_bbox(row.bbox)}: "
                           f"{cells!r} -> {source_cells!r}")
                 cells = source_cells
             elif repaired := _recover_clipped_amount_parenthesis(cells, row.bbox, lines):
-                if verbose:
-                    print(f"  restored incomplete amount from same-row PDF text, "
+                if show_decisions:
+                    print_decision(f"  restored incomplete amount from same-row PDF text, "
                           f"bbox={_format_bbox(row.bbox)}: {cells!r} -> {repaired!r}")
                 cells = repaired
             if text_cash_flow_rows:
                 repaired = _repair_two_amount_cash_flow_grid_row(cells, text_cash_flow_rows)
                 if repaired is not None:
-                    if verbose:
-                        print(f"  repaired split grid cells from statement text, "
+                    if show_decisions:
+                        print_decision(f"  repaired split grid cells from statement text, "
                               f"bbox={_format_bbox(row.bbox)}: {cells!r} -> {repaired!r}")
                     cells = repaired
             retained.append(cells)
@@ -2049,6 +2078,8 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     if recovered_rows:
         for cells in recovered_rows:
             if repaired := _recover_incomplete_amounts(cells, plain_text_lines):
+                if trace_cell_split:
+                    print_decision(f"  restored incomplete {visual_source} amount from PDF text: {cells!r} -> {repaired!r}")
                 cells[:] = repaired
         source_rows = bank_rows if bank_rows else recovered_rows[
             3 if comparative_rows and statement != "balance_sheet" else 2:
@@ -2065,9 +2096,12 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             lines, top, ending if ending is not None else bottom, balance_sheet=statement == "balance_sheet",
             table_width=len(active.rows[0]) if active.rows else None,
         )
-        if verbose:
-            print(f"  plain bank-text fallback: {len(plain_bank_rows)} rows; bank report and supported title, "
+        if show_decisions:
+            print_decision(f"  plain bank-text fallback: {len(plain_bank_rows)} rows; bank report and supported title, "
                   "no usable grid or structured visual rows")
+        if trace_cell_split:
+            for index, cells in enumerate(plain_bank_rows, 1):
+                print_decision(f"  plain bank-text candidate row {index}: {cells!r}")
         active.rows.extend(_recover_incomplete_amounts(cells, plain_text_lines) or cells
                            for cells in plain_bank_rows)
     # Recovered grids still need exact label-only-prefix joins. Restrict
@@ -2092,8 +2126,8 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             if bbox := active.source_rows[-1]["bbox"]:
                 clip.y1 = min(clip.y1, bbox[3] * page.rect.height)
                 active.text = active.text[:-(len(text) + 1)] + page.get_text(clip=clip, sort=True).strip() + "\n"
-        if verbose:
-            print(f"  income statement closed: collected more than {INCOME_ROW_LIMIT} rows")
+        if show_decisions:
+            print_decision(f"  income statement closed: collected more than {INCOME_ROW_LIMIT} rows")
     first_new_row = initial_row_count
     if previous_row is not None and active.rows[initial_row_count - 1] != previous_row:
         first_new_row -= 1  # A wrap can complete the previous region's last row.
@@ -2106,13 +2140,13 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     ):
         warning = f"{statement}, page {page_number}: row reconciliation: {issue}"
         result.warnings.append(warning)
-        if verbose:
-            print(f"  {warning}")
-    if verbose:
+        if show_decisions:
+            print_decision(f"  {warning}")
+    if show_decisions:
         for message in trace[before_join_trace:]:
-            print(f"  {message}")
+            print_decision(f"  {message}")
         for row in active.rows[initial_row_count:]:
-            print(f"  collected output row: {row!r}")
+            print_decision(f"  collected output row: {row!r}")
     print_collection_summary()
     return None if ending is not None or income_row_limit_reached else active
 
@@ -2906,7 +2940,8 @@ def _start_statement(result: ReportExtraction, active: Statement | None, title: 
     return None
 
 
-def _extract_report_impl(pdf_path: str | Path, *, verbose: bool = False) -> ReportExtraction:
+def _extract_report_impl(pdf_path: str | Path, *, verbose: bool = False,
+                         trace_cell_split: bool = False) -> ReportExtraction:
     """Extract the best-supported consolidated statements, including continuations."""
     path = Path(pdf_path).resolve()
     result = ReportExtraction(pdf_file=str(path), pdf_hash=_read_pdf_hash(path))
@@ -2951,6 +2986,13 @@ def _extract_report_impl(pdf_path: str | Path, *, verbose: bool = False) -> Repo
                 if any(COMBINED_ASSET_HEADER.fullmatch(line) for line in asset_lines):
                     recovered = _recover_titleless_balance_sheet(
                         asset_lines, _merge_visual_lines(page_lines[page_number]), page_number)
+                    if trace_cell_split:
+                        print(_purple_cell_trace(f"Cell split trace: titleless balance-sheet visual detector, "
+                                                 f"pages {page_number}–{page_number + 1}: "
+                                                 f"{'selected' if recovered else 'rejected'} split caption recovery"))
+                        if recovered:
+                            for cells in recovered.rows:
+                                print(_purple_cell_trace(f"  titleless balance-sheet candidate row: {cells!r}"))
                     if recovered is not None:
                         result.balance_sheet = recovered
                         result.balance_sheet_table_reporting_date = recovered.rows[0][2].split("（", 1)[0]
@@ -2958,6 +3000,7 @@ def _extract_report_impl(pdf_path: str | Path, *, verbose: bool = False) -> Repo
             for bbox, title in boundaries:
                 active = _collect_statement_region(
                     page, page_number, lines, active, result, top, bbox[1], verbose=verbose,
+                    trace_cell_split=trace_cell_split,
                     continuation_heading_below=active is not None and title == active.title,
                     statement_boundary_below=True,
                 )
@@ -2972,7 +3015,8 @@ def _extract_report_impl(pdf_path: str | Path, *, verbose: bool = False) -> Repo
                         if STATEMENTS[active.title] == "balance_sheet":
                             result.balance_sheet_reporting_date = heading_dates[0]
                 top = bbox[3]
-            active = _collect_statement_region(page, page_number, lines, active, result, top, page.rect.height, verbose=verbose)
+            active = _collect_statement_region(page, page_number, lines, active, result, top, page.rect.height,
+                                               verbose=verbose, trace_cell_split=trace_cell_split)
     _finalize_extraction(result, path)
     return result
 
@@ -3020,14 +3064,15 @@ def _finalize_extraction(result: ReportExtraction, path: Path) -> None:
                 break
 
 
-def extract_report(pdf_path: str | Path, *, verbose: bool = False) -> ReportExtraction:
+def extract_report(pdf_path: str | Path, *, verbose: bool = False,
+                   trace_cell_split: bool = False) -> ReportExtraction:
     """Extract a report while coalescing MuPDF's potentially huge error flood."""
     path = Path(pdf_path).resolve()
     tools = pymupdf.TOOLS
     tools.reset_mupdf_warnings()
     tools.mupdf_display_errors(False)
     try:
-        return _extract_report_impl(path, verbose=verbose)
+        return _extract_report_impl(path, verbose=verbose, trace_cell_split=trace_cell_split)
     finally:
         tools.mupdf_display_errors(True)
         diagnostics = tools.mupdf_warnings()
@@ -3074,6 +3119,8 @@ def _parse_args() -> argparse.Namespace:
                         help="Retry reports currently at the ExtractErr stage")
     parser.add_argument("--verbose", "-v", action="store_true",
                         help="Print heading rankings, table boundaries, row decisions, and extracted Markdown to stdout")
+    parser.add_argument("--trace-cell-split", action="store_true",
+                        help="Print detector cell bounds, row comparisons, and selection decisions to stdout in purple")
     args = parser.parse_args()
     if args.stage and args.retry:
         parser.error("--stage cannot be combined with --retry")
@@ -3151,7 +3198,8 @@ def _skip_exported_extraction(storage: LineItemStorage, report: dict) -> bool:
 
 
 def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool = False,
-                        force_pdf: bool = False, ignore_stock_code: bool = False) -> None:
+                        force_pdf: bool = False, ignore_stock_code: bool = False,
+                        trace_cell_split: bool = False) -> None:
     if not force_pdf and _skip_exported_extraction(storage, report):
         return
     pdf_hash = report["pdf_hash"]
@@ -3160,7 +3208,7 @@ def _extract_one_report(storage: LineItemStorage, report: dict, *, verbose: bool
         raise ValueError(f"Report {pdf_hash} has no local PDF path")
     path = Path(path_value).resolve()
     print(f"Extracting {pdf_hash} {path}")
-    result = extract_report(path, verbose=verbose)
+    result = extract_report(path, verbose=verbose, trace_cell_split=trace_cell_split)
     if result.pdf_hash != pdf_hash:
         raise ValueError(f"PDF hash mismatch: expected {pdf_hash}, got {result.pdf_hash}")
     mismatches = compare_metadata(report, result)
@@ -3280,7 +3328,8 @@ def main() -> int:
                 _extract_one_report(
                     storage, report, verbose=args.verbose,
                     force_pdf=args.pdf_hash is not None,
-                    ignore_stock_code=args.ignore_stock_code)
+                    ignore_stock_code=args.ignore_stock_code,
+                    trace_cell_split=args.trace_cell_split)
                 succeeded += 1
             except Exception as error:
                 failures += 1

@@ -11,7 +11,7 @@ from unittest.mock import call, patch
 
 import pymupdf
 
-from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement_region, _extend_income_ending,
+from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement_region,
                      _income_statement_ending,
                      _markdown_with_merge_diagnostics,
                      _fill_group_and_bank_grid_amounts,
@@ -891,13 +891,14 @@ class PDFExtractTests(unittest.TestCase):
         table = SimpleNamespace(bbox=bbox, rows=[SimpleNamespace(bbox=bbox)])
         title = "合并资产负债表和资产负债表"
 
-        def collect(page, verbose):
+        def collect(page, verbose=False, trace_cell_split=False):
             active = Statement(title)
             report = ReportExtraction("report.pdf", "hash", balance_sheet=active)
             with patch("extract._find_table_data", side_effect=[[], [], [(table, [grid_row])]]):
                 # Treat this one-row text grid as a page continuation so it clears the grid threshold.
                 active.rows.append(["项目", "附注", "本集团", "本集团", "本行", "本行"])
-                _collect_statement_region(page, 170, lines, active, report, 0, 300, verbose=verbose)
+                _collect_statement_region(page, 170, lines, active, report, 0, 300, verbose=verbose,
+                                          trace_cell_split=trace_cell_split)
             return active
 
         with pymupdf.open() as document:
@@ -906,8 +907,17 @@ class PDFExtractTests(unittest.TestCase):
             quiet = collect(page, False)
             with redirect_stdout(StringIO()) as output:
                 verbose = collect(page, True)
+            with redirect_stdout(StringIO()) as split_output:
+                traced = collect(page, trace_cell_split=True)
 
         self.assertEqual(verbose, quiet)
+        self.assertEqual(traced, quiet)
+        split_trace = split_output.getvalue().splitlines()
+        self.assertTrue(all(line.startswith("\033[35m") and line.endswith("\033[0m")
+                            and "\033[91m" not in line for line in split_trace))
+        for message in ("Cell split trace:", "PyMuPDF lines_strict detector", "PyMuPDF lines detector",
+                        "PyMuPDF text detector", "group/bank visual candidate row", "collected output row"):
+            self.assertTrue(any(message in line for line in split_trace), message)
         self.assertIn(grid_row, verbose.rows)
         source = next(row for row in verbose.source_rows if row["cells"] == grid_row)
         self.assertIsNotNone(source["bbox"])
@@ -1027,6 +1037,61 @@ class PDFExtractTests(unittest.TestCase):
         )
         self.assertEqual(result[0][1][0][1:], ["1,752,043,671.89", "1,720,618,162.56"])
 
+    def test_relaxed_grid_wins_when_it_confirms_split_strict_cells(self):
+        strict_rows = [
+            ["项目 2024 年半年度 2023 年半年度", None, None],
+            ["自定义 收益 1,200.00 -850.00", None, None],
+            ["自定义支出 500.00 300.00", None, None],
+            ["自定义费用 80.00 60.00", None, None],
+            ["自定义成本 20.00 10.00", None, None],
+        ]
+        relaxed_rows = [
+            ["项目", "2024 年半年度", None, "2023 年半年度", None],
+            ["自定义收益", "1,200.00", None, "-850.00", None],
+            ["自定义支出", "300.00", None, "500.00", None],
+            ["自定义费用", "80.00", None, "61.00", None],
+            ["自定义成本", "20.00", None, "10.00", None],
+        ]
+        row_bounds = [SimpleNamespace(bbox=(0, y, 100, y + 10)) for y in range(0, 50, 10)]
+        strict = SimpleNamespace(bbox=(0, 0, 100, 50), rows=row_bounds, extract=lambda: strict_rows)
+        relaxed = SimpleNamespace(bbox=(0, 0, 100, 70), rows=[
+            *row_bounds[:-1], SimpleNamespace(bbox=(0, 60, 100, 70)),
+        ], extract=lambda: relaxed_rows)
+        clip = pymupdf.Rect(0, 0, 100, 100)
+        with patch("pymupdf.Page.find_tables", side_effect=[
+            SimpleNamespace(tables=[strict]), SimpleNamespace(tables=[relaxed]),
+        ]) as find_tables, pymupdf.open() as document:
+            result = _find_statement_tables(document.new_page(), clip, "income_statement", 0, 100)
+        self.assertEqual(result, [(strict, [
+            ["项目", "2024 年半年度", "2023 年半年度"],
+            ["自定义收益", "1,200.00", "-850.00"],
+            *strict_rows[2:],
+        ])])
+        self.assertEqual(find_tables.call_args_list, [
+            call(clip=clip, strategy="lines_strict"), call(clip=clip, strategy="lines"),
+        ])
+
+    def test_packed_statement_caption_triggers_relaxed_grid_and_requires_ordered_agreement(self):
+        bounds = (0, 0, 100, 50)
+        geometry = [SimpleNamespace(bbox=(0, y, 100, y + 10)) for y in range(0, 50, 10)]
+        body = [["货币资金", "100.00", "90.00"]] * 4
+        for label, periods, agrees in (
+            ("项目", ["期末余额", "期初余额"], True),
+            ("科目", ["期末余额", "期初余额"], True),
+            ("项目", ["期初余额", "期末余额"], False),
+        ):
+            with self.subTest(label=label, periods=periods):
+                strict_caption = [f"{label} 期末余额 期初余额", None, None]
+                relaxed_caption = [label, *periods]
+                strict = SimpleNamespace(bbox=bounds, rows=geometry)
+                relaxed = SimpleNamespace(bbox=bounds, rows=geometry)
+                with patch("extract._find_table_data", side_effect=[
+                    [(strict, [strict_caption, *body])], [(relaxed, [relaxed_caption, *body])],
+                ]) as detect:
+                    result = _find_statement_tables(None, None, "balance_sheet", 0, 50)
+                self.assertEqual([args[-1] for args, _ in detect.call_args_list], ["lines_strict", "lines"])
+                self.assertEqual(result[0][1][0], relaxed_caption if agrees else strict_caption)
+
     def test_relaxed_grid_is_used_before_text_when_strict_grid_is_missing(self):
         rows = [["项目", "附注", "2023年12月31日", "2022年12月31日"],
                 ["流动资产", "", "", ""],
@@ -1062,7 +1127,7 @@ class PDFExtractTests(unittest.TestCase):
                  "stock_code": "600519", "reporting_date": "2025-12-31"}]
             self.assertEqual(main(), 0)
             storage.get_reports_at_FileOK.assert_called_once_with()
-            extract.assert_called_once_with(Path("reports/report.pdf").resolve(), verbose=False)
+            extract.assert_called_once_with(Path("reports/report.pdf").resolve(), verbose=False, trace_cell_split=False)
             storage.get_report_digestion_stage.assert_not_called()
             self.assertEqual(storage.store_extracted_report.call_args.args[0], "registered")
 
@@ -1113,7 +1178,7 @@ class PDFExtractTests(unittest.TestCase):
                 cash_flow_statement=Statement("合并现金流量表", text="Cash"))) as extract, \
                 patch("extract.has_exported_markdown", return_value=False), \
                 patch("extract.LineItemStorage") as factory, patch("builtins.print") as output, \
-                patch("sys.argv", ["extract.py", "--hash", "registered", "-v"]):
+                patch("sys.argv", ["extract.py", "--hash", "registered", "-v", "--trace-cell-split"]):
             storage = factory.return_value.__enter__.return_value
             storage.get_report_by_hash.return_value = {
                 "pdf_hash": "registered", "local_path": "report.pdf",
@@ -1121,7 +1186,7 @@ class PDFExtractTests(unittest.TestCase):
             }
             with patch("sys.stdout.isatty", return_value=False):
                 self.assertEqual(main(), 0)
-            extract.assert_called_once_with(Path("report.pdf").resolve(), verbose=True)
+            extract.assert_called_once_with(Path("report.pdf").resolve(), verbose=True, trace_cell_split=True)
             storage.get_report_by_hash.assert_called_once_with("registered")
             storage.get_reports_at_FileOK.assert_not_called()
             storage.store_extracted_report.assert_called_once()
@@ -1937,25 +2002,25 @@ class PDFExtractTests(unittest.TestCase):
                     self.assertEqual(active.rows[-1][0], "自定义项目120")
                     self.assertEqual(active.source_rows[-1]["cells"], active.rows[-1])
 
-    def test_income_tail_uses_chart_total_and_keeps_three_visual_lines(self):
-        active = Statement("合并利润表", text="稀释每股收益 1.23 1.12\n")
-        total = ((0, 10, 150, 20), "本期综合收益总额 100 90")
-        minority = ((0, 54, 100, 64), "归属于少数股东的综合收益总额 10 9")
-        self.assertIsNone(_income_statement_ending(active, [minority], 0, 100, []))
-        first_page = [total, ((0, 25, 80, 35), "归属于："), ((0, 39, 80, 49), "母公司股东"),
-                      ((90, 39, 150, 49), "90 81")]
-        end = _income_statement_ending(active, first_page, 0, 100, [])
-        self.assertEqual(end, 20)
-        self.assertIsNone(_extend_income_ending(active, end, first_page, 0, 100))
-        self.assertEqual(_extend_income_ending(active, None, [minority, ((0, 70, 100, 80), "UNRELATED")],
-                                               0, 100), 64)
-
-        active = Statement("合并利润表", text="稀释每股收益\n")
-        self.assertEqual(_extend_income_ending(active, 64, [total, minority], 0, 100), 64)
-        active = Statement("合并利润表")
-        self.assertEqual(_extend_income_ending(
-            active, 20, [total, ((0, 25, 100, 35), "后附财务报表附注为财务报表的组成部分")], 0, 100,
-        ), 25)
+    def test_income_collection_stops_at_second_marker_without_minority_total(self):
+        total = ["本期综合收益总额", "100", "90"]
+        diluted = ["稀释每股收益", "1.23", "1.12"]
+        following = ["本期发生同一控制下企业合并的，被合并方在合并前实现的净利润为：元。", "", ""]
+        for previous, final in ((total, diluted), (diluted, total)):
+            with self.subTest(final=final[0]), pymupdf.open() as document:
+                active = Statement("合并利润表", rows=[["项目", "本期", "上期"], previous])
+                report = ReportExtraction("report.pdf", income_statement=active)
+                page = document.new_page()
+                boxes = [(10, 10, 220, 20), (10, 30, 220, 40)]
+                lines = [(bbox, " ".join(cells)) for bbox, cells in zip(boxes, [final, following])]
+                table = SimpleNamespace(bbox=(10, 10, 220, 40), rows=[SimpleNamespace(bbox=box) for box in boxes])
+                with patch("extract._find_statement_tables", return_value=[(table, [final, following])]), \
+                        patch.object(page, "get_text", return_value=lines[0][1]) as get_text:
+                    self.assertIsNone(_collect_statement_region(page, 2, lines, active, report, 0, 100))
+                self.assertEqual(get_text.call_args.kwargs["clip"].y1, 20)
+                self.assertEqual(active.rows[-1], final)
+                self.assertEqual(active.source_rows[-1]["cells"], final)
+                self.assertNotIn(following[0], active.markdown())
 
     def test_statement_endings_keep_final_table_row_and_exclude_following_content(self):
         for heading, field, ending_label in (
