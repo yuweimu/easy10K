@@ -27,6 +27,8 @@ class LineItemChart:
     def __init__(
         self,
         source_path: str | Path | None = None,
+        *,
+        fallback: "LineItemChart | None" = None,
     ) -> None:
         if source_path is None:
             source_path = Path(__file__).with_name(
@@ -40,6 +42,17 @@ class LineItemChart:
         self._candidate_indexes: dict[str, dict[str, list[str]]] = {}
         self.source_path = Path(source_path)
         self._load(self.source_path)
+        self._fallback = fallback
+        self._primary_items_by_id = self._items_by_id
+        if fallback is not None:
+            # Downstream validation and serialization need names for matched IDs.
+            self._items_by_id = self._items_by_id.copy()
+            for item_id, item in fallback._items_by_id.items():
+                self._items_by_id.setdefault(item_id, item)
+
+    def defines_item(self, item_id: str) -> bool:
+        """Check whether the primary chart defines an ID, not just the fallback."""
+        return item_id in self._primary_items_by_id
 
     def _load(self, source_path: Path) -> None:
         if not source_path.is_file():
@@ -102,10 +115,16 @@ class LineItemChart:
                     self.item_ids[name] = item_id
 
     def get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
-        """Return every candidate with the same normalized label in this family."""
-        if self.ignored_item(name, statement_type=statement) is not None:
+        """Return exact candidates from the first chart matching this family."""
+        if self._ignored_item(name, statement_type=statement) is not None:
             return ()
+        candidates = self._get_candidates(name, statement)
+        if candidates or self._fallback is None:
+            return candidates
+        return tuple(self._items_by_id[item.item_id]
+                     for item in self._fallback.get_candidates(name, statement))
 
+    def _get_candidates(self, name: str, statement: str) -> tuple[LineItem, ...]:
         def matching_key(label):
             return normalize_statement_label(
                 label, balance_sheet=statement == "balance_sheet",
@@ -153,16 +172,34 @@ class LineItemChart:
             if statement_type != "balance_sheet":
                 return None
         else:
-            normalized_name = normalize_statement_label(name)
-            ids = {item_id for alias, item_ids in self._alias_item_ids.items()
-                   if normalize_statement_label(alias) == normalized_name for item_id in item_ids}
+            ids = self._matching_ids(name)
             if ids:
                 return self._items_by_id[next(iter(ids))] if len(ids) == 1 else None
+            if self._fallback is not None and self._ignored_item(name) is None:
+                item = self._fallback.get(name)
+                if item is not None:
+                    return self._items_by_id.get(item.item_id, item)
 
         return self.ignored_item(name, statement_type=statement_type)
 
     def ignored_item(self, name: str, *, statement_type: str | None = None) -> LineItem | None:
         """Look up explicit ID-0 rules using the same normalization as the chart."""
+        item = self._ignored_item(name, statement_type=statement_type)
+        if item is not None or self._fallback is None:
+            return item
+        item = self._fallback.ignored_item(name, statement_type=statement_type)
+        if item is None:
+            return None
+        primary_matches = (self._matching_ids(name) if statement_type is None
+                           else self._get_candidates(name, statement_type))
+        return None if primary_matches else item
+
+    def _matching_ids(self, name: str) -> set[str]:
+        normalized_name = normalize_statement_label(name)
+        return {item_id for alias, item_ids in self._alias_item_ids.items()
+                if normalize_statement_label(alias) == normalized_name for item_id in item_ids}
+
+    def _ignored_item(self, name: str, *, statement_type: str | None = None) -> LineItem | None:
         balance_sheet = statement_type == "balance_sheet"
         normalized_name = normalize_statement_label(name, balance_sheet=balance_sheet)
         return next((item for alias, item in self.items.items()
@@ -216,7 +253,7 @@ class LineItemChart:
             }
 
         canonical_items = [
-            item for item in self._items_by_id.values()
+            item for item in self._primary_items_by_id.values()
             if belongs_to_statement(item.item_id)
         ]
         alias_items = [

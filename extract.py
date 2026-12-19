@@ -19,7 +19,7 @@ from pathlib import Path
 import re
 import sys
 from types import SimpleNamespace
-from typing import get_args
+from typing import ClassVar, get_args
 
 import pymupdf
 
@@ -96,10 +96,9 @@ MINIMUM_STATEMENT_CANDIDATE_SCORE = 3
 STATEMENT_END_PATTERNS = {
     "balance_sheet": re.compile(r"负债[和及].{0,12}权益.{0,12}总计"),
     "income_statement": re.compile(r"稀释每股(?:[（(]亏损[）)]/)?收益"),
-    "cash_flow_statement": re.compile(r"[期年].{0,3}末现金[及和]现金等价物余额"),
+    "cash_flow_statement": re.compile(r"[期年].{0,3}末现金[及和]现金等价物(?:余额|(?=$|[\d(（]))"),
 }
-# Even a generic 每股收益 heading can be followed by a sign-off block.
-SIGNOFF_END_PATTERNS = {**STATEMENT_END_PATTERNS, "income_statement": re.compile(r"每股收益")}
+INCOME_ROW_LIMIT = 120
 SIGNOFF_MARKERS = ("法定代表人", "公司负责人", "会计工作负责人", "会计机构负责人")
 # The Hengli 2021 annual report's opening balance-sheet page lacks ToUnicode
 # maps. The other subsets of these same fonts in this PDF use the same glyph
@@ -300,9 +299,11 @@ def _format_bbox(bbox) -> str:
 
 
 def _combine_continuation_rows(rows: list[list[str]], statement: str, *,
-                               label_only_prefix: bool = False, trace: list[str] | None = None) -> list[list[str]]:
+                               label_only_prefix: bool = False, trace: list[str] | None = None,
+                               item_names: list[str] | None = None) -> list[list[str]]:
     """Merge nonnumeric label fragments without replacing the source wording."""
-    item_names = _statement_item_names(statement)
+    if item_names is None:
+        item_names = _statement_item_names(statement)
     compact_label = lambda value: re.sub(r"\s+", "", normalize_statement_label(value))
     # Keep brackets and wording intact for the primary match. Normalization
     # intentionally removes parenthetical qualifiers, which can hide that a
@@ -375,6 +376,8 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str, *,
                 raw_merged = compact_raw_label(merged_label)
                 normalized = compact_label(merged_label)
                 raw_match = raw_merged in raw_names
+                if not raw_match and normalized == compact_label(label):
+                    break  # Normalization discarded the suffix; it did not confirm a join.
                 if not raw_match and normalized not in names and not (
                         can_be_raw_item_name(label) and can_be_raw_item_name(merged_label)
                         or can_be_item_name(label) and can_be_item_name(merged_label)):
@@ -453,9 +456,9 @@ def _ordered_statement_evidence(
 ) -> tuple[bool, int]:
     """Score chart matches in source row order, regardless of chart ordering."""
     names = _statement_item_names(title)
-    if (STATEMENTS.get(title) == "cash_flow_statement"
-            and any(GROUP_AND_BANK_SCOPE.fullmatch(line.strip()) for line in blocks[:10])):
-        names = list(dict.fromkeys((*_bank_statement_item_names("cash_flow_statement"), *names)))
+    family = STATEMENTS.get(title, title)
+    if family in STATEMENT_FIELDS:
+        names = list(dict.fromkeys((*names, *_bank_statement_item_names(family))))
     if not names:
         if trace is not None:
             trace.append("row matching: no chart labels for this heading")
@@ -875,6 +878,7 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
 
 @dataclass
 class Statement:
+    _income_tail_remaining: ClassVar[int | None] = None  # Extraction-only state, not saved with rows.
     title: str
     pages: list[int] = field(default_factory=list)
     rows: list[list[str]] = field(default_factory=list)
@@ -991,6 +995,18 @@ def _merge_visual_lines(lines, *, trace: list[str] | None = None) -> list[str]:
     those fragments as independent lookahead rows makes statement-title
     validation stop before it has seen enough item labels.
     """
+    merged = []
+    for index, group in enumerate(_visual_line_groups(lines), 1):
+        line = " ".join(text for _, _, text in group)
+        merged.append(line)
+        if trace is not None:
+            fragments = ", ".join(f"{_format_bbox(bbox)} (mid-y={y:.2f})" for y, bbox, _ in group)
+            trace.append(f"group/bank visual line {index}: anchor mid-y={group[0][0]:.2f}, "
+                         f"3.50 pt tolerance; fragments={fragments}: {line!r}")
+    return merged
+
+
+def _visual_line_groups(lines):
     grouped = []
     for bbox, text in sorted(lines, key=lambda item: (item[0][1], item[0][0])):
         if not text.strip():
@@ -1000,16 +1016,7 @@ def _merge_visual_lines(lines, *, trace: list[str] | None = None) -> list[str]:
             grouped.append([(y, bbox, text.strip())])
         else:
             grouped[-1].append((y, bbox, text.strip()))
-    merged = []
-    for index, group in enumerate(grouped, 1):
-        ordered = sorted(group, key=lambda part: part[1][0])
-        line = " ".join(text for _, _, text in ordered)
-        merged.append(line)
-        if trace is not None:
-            fragments = ", ".join(f"{_format_bbox(bbox)} (mid-y={y:.2f})" for y, bbox, _ in ordered)
-            trace.append(f"group/bank visual line {index}: anchor mid-y={group[0][0]:.2f}, "
-                         f"3.50 pt tolerance; fragments={fragments}: {line!r}")
-    return merged
+    return [sorted(group, key=lambda part: part[1][0]) for group in grouped]
 
 
 def _read_pdf_hash(path: Path) -> str:
@@ -1098,19 +1105,60 @@ def _rank_report_headings(page_lines, *, verbose: bool = False):
     return headings, winners
 
 
+@lru_cache(maxsize=1)
+def _income_terminal_labels() -> dict[str, frozenset[str]]:
+    item_ids = ("is.TCI", "is.TCI.MinorityInterests")
+    labels = {item_id: set() for item_id in item_ids}
+    charts = [_LINE_ITEM_CHART, *(LineItemChart(Path(__file__).with_name("item-charts") / filename)
+                                 for filename in ("banking.txt", "insurance.txt"))]
+    for chart in charts:
+        for name, item in chart.item_names("income_statement").items():
+            if item.item_id in labels:
+                labels[item.item_id].add(_heading_item_key(name))
+    return {item_id: frozenset(keys) for item_id, keys in labels.items()}
+
+
+def _income_row_key(line: str) -> str:
+    label, _ = _split_trailing_statement_values(line)
+    if note := CHINESE_NOTE_SUFFIX.search(label):
+        label = label[:note.start()]
+    return _heading_item_key(label)
+
+
+def _matches_total_comprehensive_income(line: str) -> bool:
+    return _income_row_key(line) in _income_terminal_labels()["is.TCI"]
+
+
+def _matches_diluted_eps(line: str) -> bool:
+    return STATEMENT_END_PATTERNS["income_statement"].search(re.sub(r"\s+", "", line)) is not None
+
+
+INCOME_END_MARKERS = (_matches_diluted_eps, _matches_total_comprehensive_income)
+
+
+def _previous_income_end_markers(active: Statement) -> set[Callable[[str], bool]]:
+    labels = [*active.text.splitlines(), *(row[0] for row in active.rows if row)]
+    return {marker for marker in INCOME_END_MARKERS if any(marker(label) for label in labels)}
+
+
 def _find_page_boundaries(lines, headings, winners, active: Statement | None, *, trace=None):
     boundaries = []
     current_title = active.title if active else None
     current_statement = STATEMENTS.get(current_title)
-    statement_end_seen = bool(
-        current_statement
-        and SIGNOFF_END_PATTERNS[current_statement].search(
-            re.sub(r"\s+", "", active.text)
-        )
+    previous_text = re.sub(r"\s+", "", active.text) if active else ""
+    income_markers_seen = (
+        _previous_income_end_markers(active) if active and current_statement == "income_statement" else set()
     )
+    statement_end_seen = bool(current_statement and (
+        len(income_markers_seen) == len(INCOME_END_MARKERS) if current_statement == "income_statement"
+        else STATEMENT_END_PATTERNS[current_statement].search(previous_text)
+    ))
     for index, (bbox, text) in enumerate(lines):
         compact = re.sub(r"\s+", "", text)
-        if current_statement and SIGNOFF_END_PATTERNS[current_statement].search(compact):
+        if current_statement == "income_statement":
+            income_markers_seen.update(marker for marker in INCOME_END_MARKERS if marker(text))
+            statement_end_seen = len(income_markers_seen) == len(INCOME_END_MARKERS)
+        elif current_statement and STATEMENT_END_PATTERNS[current_statement].search(compact):
             statement_end_seen = True
         if statement_end_seen and any(marker in compact for marker in SIGNOFF_MARKERS):
             if trace is not None:
@@ -1134,7 +1182,9 @@ def _find_page_boundaries(lines, headings, winners, active: Statement | None, *,
             boundaries.append((bbox, heading.title))
             current_title, current_statement = heading.title, statement
             statement_end_seen = False
-        elif (current_title == heading.title and heading.continuation and not statement_end_seen
+            income_markers_seen.clear()
+        elif (current_title == heading.title and heading.continuation
+              and (not statement_end_seen or current_statement == "income_statement")
               and (heading.standalone or heading.metadata)):
             if trace is not None:
                 trace.append(f"continue at heading {heading.title!r}, bbox={_format_bbox(bbox)}")
@@ -1152,16 +1202,77 @@ def _find_page_boundaries(lines, headings, winners, active: Statement | None, *,
     return boundaries
 
 
-def _statement_ending(marker: re.Pattern[str], lines, top: float, bottom: float, table_data):
+def _statement_ending(matches: Callable[[str], bool], lines, top: float, bottom: float, table_data):
     ending = min((bbox[3] for bbox, line in lines
                   if top <= bbox[1] and bbox[3] <= bottom
-                  and marker.search(re.sub(r"\s+", "", line))), default=None)
+                  and matches(line)), default=None)
     for table, extracted in table_data:
         for row, cells in zip(table.rows, extracted):
-            if marker.search(re.sub(r"\s+", "", "".join(cell or "" for cell in cells))):
+            if top <= row.bbox[1] < bottom and matches(" ".join(cell or "" for cell in cells)):
                 if ending is None or row.bbox[1] <= ending <= row.bbox[3]:
                     ending = row.bbox[3]
     return ending
+
+
+def _income_statement_ending(active: Statement, lines, top: float, bottom: float, table_data) -> float | None:
+    """Return the bottom of the row that completes the income statement."""
+    earlier_markers = _previous_income_end_markers(active)
+    marker_ends = []
+    for marker in INCOME_END_MARKERS:
+        if marker in earlier_markers:
+            continue
+        end = _statement_ending(marker, lines, top, bottom, table_data)
+        if end is None:
+            return None
+        marker_ends.append(end)
+    return max(marker_ends, default=top)
+
+
+def _has_income_minority_total(labels) -> bool:
+    terminal = _income_terminal_labels()
+    tci_seen = False
+    for label in labels:
+        key = _income_row_key(label)
+        tci_seen |= key in terminal["is.TCI"]
+        # Bare 少数股东 also labels net-profit attribution before TCI.
+        if key in terminal["is.TCI.MinorityInterests"] and (tci_seen or "综合收益" in key):
+            return True
+    return False
+
+
+def _extend_income_ending(active: Statement, ending: float | None, lines, top: float, bottom: float) -> float | None:
+    """Keep up to three visual lines after the base ending if minority TCI is absent."""
+    remaining = active._income_tail_remaining
+    if remaining is None and ending is None:
+        return None
+    if remaining == 0:
+        return top
+    groups = _visual_line_groups([(box, text) for box, text in lines if top <= box[1] < bottom])
+    visual_rows = [(min(box[1] for _, box, _ in group), max(box[3] for _, box, _ in group),
+                    " ".join(text for _, _, text in group)) for group in groups]
+    if remaining is None:
+        following_labels = [label for start, _, label in visual_rows if start < ending]
+        if (_has_income_minority_total([*active.text.splitlines(), *following_labels])
+                or _has_income_minority_total([*(row[0] for row in active.rows if row), *following_labels])):
+            return ending
+        remaining = 3
+    for start, end, label in visual_rows:
+        if start < (ending if ending is not None else top):
+            continue
+        if _is_statement_footer(label) or label.startswith(("刊载于", "财务报表由以下人员签署")):
+            active._income_tail_remaining = 0
+            return start
+        if _match_statement_heading(label):
+            continue  # Repeated continuation headings are not statement rows.
+        _, values = _split_trailing_statement_values(label)
+        if not values and STATEMENT_HEADER_MARKER.search(re.sub(r"\s+", "", label)):
+            continue
+        remaining -= 1
+        if remaining == 0:
+            active._income_tail_remaining = 0
+            return min(end, bottom)
+    active._income_tail_remaining = remaining
+    return None
 
 
 def _balance_sheet_caption_date(table_data) -> str | None:
@@ -1579,7 +1690,8 @@ def _recover_balance_sheet_text_tables(text_data, ruled_data, item_names, top: f
 
 def _collect_statement_region(page, page_number: int, lines, active: Statement | None,
                               result: ReportExtraction, top: float, bottom: float, *, verbose: bool = False,
-                              continuation_heading_below: bool = False) -> Statement | None:
+                              continuation_heading_below: bool = False,
+                              statement_boundary_below: bool = False) -> Statement | None:
     if active is None or bottom <= top:
         return active
     trace = [] if verbose else None
@@ -1587,6 +1699,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     if verbose:
         print(f"Table reconstruction: {active.title}, page {page_number}, y={top:.2f}–{bottom:.2f}")
     initial_row_count = len(active.rows)
+    initial_source_count = len(active.source_rows)
     statement = STATEMENTS[active.title]
 
     def print_collection_summary():
@@ -1639,9 +1752,8 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         for index, (row, cells) in enumerate(zip(table.rows, extracted)):
             if not outside_rejected_table(row.bbox):
                 reason = "inside rejected table"
-            elif continuation_heading_below and row.bbox[1] >= bottom:
-                # The next region will collect rows under this repeated heading.
-                reason = f"row starts at or below the continuation heading y={bottom:.2f}"
+            elif (statement_boundary_below or continuation_heading_below) and row.bbox[1] >= bottom:
+                reason = f"row starts at or below the statement boundary y={bottom:.2f}"
             elif (continuation_heading_below and top == 0 and cells
                   and re.fullmatch(r".+(?:股份有限公司|集团有限公司)", (cells[0] or "").strip())
                   and not any((cell or "").strip() for cell in cells[1:])):
@@ -1663,19 +1775,21 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                 SimpleNamespace(rows=[row for row, _ in pairs], bbox=table.bbox),
                 [cells for _, cells in pairs],
             ))
-    ending = _statement_ending(marker, lines, top, bottom, region_table_data)
+    if statement == "income_statement":
+        ending = _income_statement_ending(active, lines, top, bottom, region_table_data)
+        ending = _extend_income_ending(active, ending, lines, top, bottom)
+    else:
+        ending = _statement_ending(lambda line: marker.search(re.sub(r"\s+", "", line)) is not None,
+                                   lines, top, bottom, region_table_data)
     visual_lines = _merge_visual_lines([
         (bbox, line) for bbox, line in lines if top <= bbox[1] < bottom
     ])
-    comparative_rows = _recover_two_column_statement(statement, visual_lines)
     post_eps_income = statement == "income_statement" and _has_comprehensive_income_after_eps(visual_lines)
-    if post_eps_income:
-        # Some annual reports put comprehensive income after EPS. Keep its
-        # attribution rows too, stopping at the footer or region boundary.
-        eps_end = ending if ending is not None else top
-        ending = min((bbox[1] for bbox, line in lines
-                      if eps_end <= bbox[1] < bottom
-                      and _is_statement_footer(line)), default=bottom)
+    if statement == "income_statement" and ending is not None:
+        visual_lines = _merge_visual_lines([
+            (bbox, line) for bbox, line in lines if top <= bbox[1] < ending
+        ])
+    comparative_rows = _recover_two_column_statement(statement, visual_lines)
     try_combined_flow = not comparative_rows and bool(visual_lines) and (not region_table_data or post_eps_income)
     combined_flow_rows = _recover_combined_flow_rows(statement, visual_lines) if try_combined_flow else []
     if verbose:
@@ -1749,7 +1863,8 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     visual_source = bank_source if bank_rows else "comparative" if comparative_rows else "combined flow"
     if verbose:
         boundary = f"y={ending:.2f}" if ending is not None else "not found; keep statement open"
-        print(f"  statement end ({marker.pattern}): {boundary}")
+        end_rule = "diluted EPS and total comprehensive income" if statement == "income_statement" else marker.pattern
+        print(f"  statement end ({end_rule}): {boundary}")
         for message in trace[detector_trace_count:]:
             print(f"  {message}")
         if recovered_rows:
@@ -1784,6 +1899,7 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
     if page_number not in active.pages:
         active.pages.append(page_number)
     active.text += text + "\n"
+    plain_text_lines = text.splitlines()
     if statement == "balance_sheet" and not result.balance_sheet_reporting_date:
         dates = match_reporting_dates(text)
         if dates:
@@ -1806,10 +1922,18 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
             if cells[0]:
                 visual_by_label.setdefault(re.sub(r"\s+", "", cells[0]), []).append(cells)
     text_cash_flow_rows = {}
-    if (statement == "cash_flow_statement" and not recovered_rows and region_table_data
-            and active.rows and len(active.rows[0]) == 3
-            and any(len(row) == 3 and all(STATEMENT_VALUE.fullmatch(cell) for cell in row[1:])
-                    for row in active.rows)):
+    header = active.rows[0] if active.rows else []
+    two_amount_note_column = len(header) == 4 and header[1] == "附注"
+    two_amount_cash_flow = statement == "cash_flow_statement" and (
+        two_amount_note_column
+        or (len(header) == 3 and any(
+            len(row) == 3 and all(STATEMENT_VALUE.fullmatch(cell) for cell in row[1:])
+            for row in active.rows
+        ))
+        or any(re.fullmatch(r"(?:项目|科目)?(?:附注)?20\d{2}年20\d{2}年", re.sub(r"\s+", "", line))
+               for line in visual_lines[:10])
+    )
+    if two_amount_cash_flow and not recovered_rows and region_table_data and not two_amount_note_column:
         text_cash_flow_rows = _two_amount_cash_flow_text_rows(text)
     for table, extracted in region_table_data:
         retained = []
@@ -1840,9 +1964,28 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
                     counts["rejected"] += 1
                     print(f"  rejected grid row (at or after statement end), bbox={_format_bbox(row.bbox)}: {cells!r}")
                 continue
+            if (two_amount_cash_flow and header and "附注" in header
+                    and [cell.strip() for cell in cells if cell and cell.strip()]
+                    == [cell for cell in header if cell]):
+                # A repeated caption can land in extra grid columns on a continuation page.
+                if verbose:
+                    print(f"  ignored repeated cash-flow caption, bbox={_format_bbox(row.bbox)}: {cells!r}")
+                continue
             if verbose and any(cell and cell.strip() for cell in cells):
                 print(f"  accepted grid row (passed region and ending filters; using grid path), "
                       f"bbox={_format_bbox(row.bbox)}: {cells!r}")
+            if two_amount_cash_flow and (source_cells := _prefer_two_amount_cash_flow_text(
+                cells, row.bbox, lines, note_column=two_amount_note_column,
+            )):
+                if verbose and source_cells != cells:
+                    print(f"  preferred complete same-row PDF text, bbox={_format_bbox(row.bbox)}: "
+                          f"{cells!r} -> {source_cells!r}")
+                cells = source_cells
+            elif repaired := _recover_clipped_amount_parenthesis(cells, row.bbox, lines):
+                if verbose:
+                    print(f"  restored incomplete amount from same-row PDF text, "
+                          f"bbox={_format_bbox(row.bbox)}: {cells!r} -> {repaired!r}")
+                cells = repaired
             if text_cash_flow_rows:
                 repaired = _repair_two_amount_cash_flow_grid_row(cells, text_cash_flow_rows)
                 if repaired is not None:
@@ -1870,6 +2013,9 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         "合并及银行资产负债表", "合并及银行利润表", "合并及银行现金流量表",
     }
     if recovered_rows:
+        for cells in recovered_rows:
+            if repaired := _recover_incomplete_amounts(cells, plain_text_lines):
+                cells[:] = repaired
         source_rows = bank_rows if bank_rows else recovered_rows[
             3 if comparative_rows and statement != "balance_sheet" else 2:
         ]
@@ -1882,29 +2028,59 @@ def _collect_statement_region(page, page_number: int, lines, active: Statement |
         )
     if bank_report and bank_statement_title and not region_table_data and not recovered_rows:
         plain_bank_rows = _bank_statement_text_rows(
-            lines, top, bottom, balance_sheet=statement == "balance_sheet",
+            lines, top, ending if ending is not None else bottom, balance_sheet=statement == "balance_sheet",
             table_width=len(active.rows[0]) if active.rows else None,
         )
         if verbose:
             print(f"  plain bank-text fallback: {len(plain_bank_rows)} rows; bank report and supported title, "
                   "no usable grid or structured visual rows")
-        active.rows.extend(plain_bank_rows)
+        active.rows.extend(_recover_incomplete_amounts(cells, plain_text_lines) or cells
+                           for cells in plain_bank_rows)
     # Recovered grids still need exact label-only-prefix joins. Restrict
     # broader merging so attribution headings cannot join a numeric row.
     before_join_trace = len(trace) if trace is not None else 0
+    previous_row = active.rows[initial_row_count - 1] if initial_row_count else None
     if len(active.rows) > initial_row_count:
         active.rows = _combine_continuation_rows(
             active.rows, statement,
             label_only_prefix=bool(bank_rows or comparative_rows or (post_eps_income and recovered_rows)),
             trace=trace,
         )
+    income_row_limit_reached = statement == "income_statement" and len(active.rows) > INCOME_ROW_LIMIT
+    if income_row_limit_reached:
+        del active.rows[INCOME_ROW_LIMIT + 1:]
+        last_row_matches = [
+            index for index in range(initial_source_count, len(active.source_rows))
+            if active.source_rows[index]["cells"] == active.rows[-1]
+        ]
+        if len(last_row_matches) == 1:
+            del active.source_rows[last_row_matches[0] + 1:]
+            if bbox := active.source_rows[-1]["bbox"]:
+                clip.y1 = min(clip.y1, bbox[3] * page.rect.height)
+                active.text = active.text[:-(len(text) + 1)] + page.get_text(clip=clip, sort=True).strip() + "\n"
+        if verbose:
+            print(f"  income statement closed: collected more than {INCOME_ROW_LIMIT} rows")
+    first_new_row = initial_row_count
+    if previous_row is not None and active.rows[initial_row_count - 1] != previous_row:
+        first_new_row -= 1  # A wrap can complete the previous region's last row.
+    source_lines = _merge_visual_lines([
+        (bbox, line) for bbox, line in lines if top <= (bbox[1] + bbox[3]) / 2 < clip.y1
+    ])
+    for issue in _reconcile_statement_rows(
+        statement, source_lines, active.rows[first_new_row:], active.rows[:4],
+        first_row_number=first_new_row + 1,
+    ):
+        warning = f"{statement}, page {page_number}: row reconciliation: {issue}"
+        result.warnings.append(warning)
+        if verbose:
+            print(f"  {warning}")
     if verbose:
         for message in trace[before_join_trace:]:
             print(f"  {message}")
         for row in active.rows[initial_row_count:]:
             print(f"  collected output row: {row!r}")
     print_collection_summary()
-    return None if ending is not None else active
+    return None if ending is not None or income_row_limit_reached else active
 
 
 def _statement_title_priority(title: str) -> int:
@@ -1920,6 +2096,43 @@ COMBINED_ASSET_HEADER = re.compile(r"^资产\s+附注(?:\s+合并){2,3}(?:\s+公
 COMBINED_LIABILITY_HEADER = re.compile(r"^负债[和及].*权益\s+附注(?:\s+合并){2,3}(?:\s+公司){2,3}$")
 COMBINED_AMOUNT = re.compile(r"(?:[-—–－]|\(?[+\-−]?\d[\d,]*(?:\.\d+)?\)?)")
 STATEMENT_VALUE = re.compile(rf"(?:{COMBINED_AMOUNT.pattern}|不适用)")
+AMOUNT_DIGITS = r"[+\-−]?\d[\d,]*(?:\.\d+)?"
+PARENTHESIZED_AMOUNT = rf"\({AMOUNT_DIGITS}\)"
+INCOMPLETE_PARENTHESIZED_AMOUNT = re.compile(rf"\((?:{AMOUNT_DIGITS})?|(?:{AMOUNT_DIGITS})?\)")
+
+
+def _recover_clipped_amount_parenthesis(cells: list[str | None], bbox, lines) -> list[str | None] | None:
+    """Check malformed grid cells against the PDF text at the same height."""
+    if not any(INCOMPLETE_PARENTHESIZED_AMOUNT.fullmatch((cell or "").strip()) for cell in cells[1:]):
+        return None
+    same_row = _merge_visual_lines([
+        (box, line) for box, line in lines if bbox[1] <= (box[1] + box[3]) / 2 < bbox[3]
+    ])
+    return _recover_incomplete_amounts(cells, same_row) if len(same_row) == 1 else None
+
+
+def _recover_incomplete_amounts(cells, source_lines):
+    """Replace only malformed fragments; require a unique match for the whole row."""
+    if not cells or not cells[0]:
+        return None
+    compact = [re.sub(r"\s+", "", cell or "") for cell in cells]
+    incomplete = {i: cell for i, cell in enumerate(compact) if i and INCOMPLETE_PARENTHESIZED_AMOUNT.fullmatch(cell)}
+    if not incomplete:
+        return None
+    pattern = re.compile("".join(f"({PARENTHESIZED_AMOUNT})" if i in incomplete else re.escape(cell)
+                                 for i, cell in enumerate(compact)))
+    matches = []
+    for line in source_lines:
+        match = pattern.fullmatch(re.sub(r"\s+", "", line))
+        if match and all(value.startswith(fragment) if fragment.startswith("(") else value.endswith(fragment)
+                         for fragment, value in zip(incomplete.values(), match.groups())):
+            matches.append(match.groups())
+    if len(matches) != 1:
+        return None
+    repaired = list(cells)
+    for index, value in zip(incomplete, matches[0]):
+        repaired[index] = value
+    return repaired
 
 
 def _split_trailing_statement_values(line: str) -> tuple[str, list[str]]:
@@ -1934,6 +2147,158 @@ def _split_trailing_statement_values(line: str) -> tuple[str, list[str]]:
     if start == len(fields):
         return line.strip(), []
     return line[:fields[start].start()].strip(), [field.group() for field in fields[start:]]
+
+
+def _reconcile_statement_rows(statement: str, source_lines: list[str], rows: list[list[str]],
+                              caption: list[list[str]], *, first_row_number: int) -> list[str]:
+    """Compare source and collected data rows one-to-one, without guessing missing cells."""
+    names = [*_statement_item_names(statement), *_bank_statement_item_names(statement)]
+    known_labels = {_heading_item_key(name) for name in names}
+    note_caption = next((row for row in caption if len(row) > 1 and row[1].strip() == "附注"), None)
+    amount_columns = len(note_caption) - 2 if note_caption else None
+    source_rows = []
+    for line in source_lines:
+        label, amounts = _split_trailing_statement_values(line)
+        if (_is_statement_footer(line)
+                or (not amounts and STATEMENT_HEADER_MARKER.search(re.sub(r"\s+", "", line)))
+                or line.startswith(("刊载于", "后附财务报表附注"))
+                or re.fullmatch(r"第\s*\d+\s*页|[-—–－\s]+", line)
+                or _match_statement_heading(line)):
+            source_rows.append([])  # Do not join labels across captions or footers.
+            continue
+        note = CHINESE_NOTE_SUFFIX.search(label) or (
+            re.search(r"\s+(\d+[（(][\dA-Za-z]+[）)])$", label) if note_caption and amounts else None
+        )
+        if note:
+            label, note_text = label[:note.start()], note[1]
+        elif (label and amount_columns is not None and len(amounts) == amount_columns + 1
+              and amounts[0].isdigit()):
+            note_text, *amounts = amounts
+        else:
+            note_text = ""
+        if label and source_rows and source_rows[-1] and source_rows[-1][0]:
+            previous = source_rows[-1]
+            # One side must be label-only, and the joined chart label must
+            # differ from both parts. Never join two populated data rows.
+            if (not any(previous[1:]) or not (note_text or amounts)) and (
+                joined := _join_label_across_amounts(previous[0], label, known_labels)
+            ):
+                source_rows[-1] = [joined, note_text, *amounts] if not any(previous[1:]) else [joined, *previous[1:]]
+                continue
+        source_rows.append([label, note_text, *amounts])
+    source_rows = _combine_continuation_rows(
+        source_rows, statement, label_only_prefix=True, item_names=names,
+    )
+
+    def compact(value: str) -> str:
+        return re.sub(r"\s+", "", value)
+
+    def is_item(label: str) -> bool:
+        return (_heading_item_key(label) in known_labels
+                or label.rstrip("：:") in BALANCE_SHEET_SECTION_LABELS)
+
+    # A recognized note caption establishes the note column. Otherwise only
+    # an actual matching note token is evidence that a note column is present.
+    source_by_label = {}
+    issues = []
+    for cells in source_rows:
+        if not cells or not (cells[2:] or is_item(cells[0])):
+            continue
+        label, note, *amounts = cells
+        if not label and any(re.search(r"\d", amount) for amount in amounts):
+            issues.append(f"PDF amount line has no confirmed label: {amounts!r}")
+            continue
+        if not re.search(r"[\u3400-\u9fff]", label):
+            continue
+        source_by_label.setdefault(compact(label), []).append((compact(note), tuple(map(compact, amounts))))
+
+    collected_by_label = {}
+    for row_number, cells in enumerate(rows, first_row_number):
+        if not cells or cells[0].strip() in {"项目", "科目", "报表项目"}:
+            continue
+        label = cells[0].strip()
+        trailing = [compact(cell) for cell in cells[1:]]
+        for column, cell in enumerate(trailing, 2):
+            if INCOMPLETE_PARENTHESIZED_AMOUNT.fullmatch(cell):
+                issues.append(f"collected row {row_number}, column {column}: "
+                              f"incomplete amount {cell!r} could not be confirmed from PDF text")
+        if not label:
+            if any(STATEMENT_VALUE.fullmatch(cell) and re.search(r"\d", cell) for cell in trailing):
+                issues.append(f"collected row {row_number} has amounts but no label: {tuple(trailing)!r}")
+            continue
+        key = compact(label)
+        if (key not in source_by_label and not is_item(label)
+                and not any(STATEMENT_VALUE.fullmatch(cell) for cell in trailing)
+                and not _split_trailing_statement_values(label)[1]):
+            continue
+        explicit_notes = {note for note, _ in source_by_label.get(key, ()) if note}
+        note = trailing.pop(0) if trailing and (note_caption or trailing[0] in explicit_notes) else ""
+        collected_by_label.setdefault(key, []).append((row_number, note, tuple(trailing)))
+
+    for label in dict.fromkeys((*source_by_label, *collected_by_label)):
+        pending_source = source_by_label.get(label, []).copy()
+        collected = collected_by_label.get(label, ())
+        if len(pending_source) == len(collected):
+            # Repeated captions (for example, opening and closing subtotals)
+            # must compare in source order, not against any row with the same label.
+            for expected, (number, note, amounts) in zip(pending_source, collected):
+                actual = (note, amounts if any(amounts) else ())
+                if actual != expected:
+                    issues.append(f"collected row {number} {label!r} could not be reconciled: "
+                                  f"collected note/amounts={actual!r}; PDF note/amounts={expected!r}")
+            continue
+        pending_output = []
+        for row_number, note, amounts in collected:
+            candidate = (note, amounts)
+            if candidate not in pending_source and not any(amounts):
+                candidate = (note, ())  # Padding on a label-only row has no data.
+            if candidate in pending_source:
+                pending_source.remove(candidate)
+            else:
+                pending_output.append((row_number, note, amounts))
+        for note, amounts in pending_source:
+            issues.append(f"PDF row {label!r} has no confirmed collected counterpart: "
+                          f"note/amounts={(note, amounts)!r}")
+        for number, note, amounts in pending_output:
+            issues.append(f"collected row {number} {label!r} has no confirmed PDF counterpart: "
+                          f"note/amounts={(note, amounts)!r}")
+    return issues
+
+
+def _prefer_two_amount_cash_flow_text(cells, bbox, lines, *, note_column: bool = False) -> list[str] | None:
+    """Use complete values from the same PDF baseline, with the established two-period layout."""
+    if not cells or not cells[0]:
+        return None
+
+    def compact_row_start(value: str) -> str:
+        compact = re.sub(r"\s+", "", value)
+        # Text tables sometimes clip the section numeral off the left edge.
+        return re.sub(r"^[一二三四五六七八九十\d]+[、.．]", "", compact)
+
+    grid_label = compact_row_start(cells[0])
+    same_row = _merge_visual_lines([
+        (box, line) for box, line in lines if bbox[1] <= (box[1] + box[3]) / 2 < bbox[3]
+    ])
+    if len(same_row) != 1:
+        return None
+    line = same_row[0]
+    prefix, amounts = _split_trailing_statement_values(line)
+    if len(amounts) != 2 or any(value.startswith("(") != value.endswith(")") for value in amounts):
+        return None
+    note = CHINESE_NOTE_SUFFIX.search(prefix) or re.search(r"\s+(\d+(?:[A-Za-z]|\([\dA-Za-z]+\)))$", prefix)
+    label = prefix[:note.start()] if note else prefix
+    if not label or not re.search(r"[\u3400-\u9fff]", label):
+        return None
+    compact_label = compact_row_start(label)
+    compact_prefix = compact_row_start(prefix)
+    if grid_label not in (compact_label, compact_prefix):
+        # Some text grids attach the first characters of an amount to the label.
+        source_row = compact_row_start(line)
+        amount_fragment = grid_label.removeprefix(compact_prefix)
+        if not (source_row.startswith(grid_label) and grid_label.startswith(compact_prefix)
+                and re.fullmatch(r"[\d,.()+\-−]+", amount_fragment)):
+            return None
+    return [label, note[1] if note else "", *amounts] if note_column else [prefix, *amounts]
 
 
 def _two_amount_cash_flow_text_rows(text: str) -> dict[str, list[str]]:
@@ -2389,8 +2754,6 @@ def _recover_combined_flow_rows(statement: str, lines: list[str]) -> list[list[s
         if is_cash_flow and STATEMENT_END_PATTERNS[statement].fullmatch(re.sub(r"\s+", "", row[0])):
             recovered_closing_cash = True
             break
-        if not is_cash_flow and not post_eps_income and label == "稀释每股收益":
-            break
     if len(recognized) < 5:
         return []
     if is_cash_flow:
@@ -2562,6 +2925,7 @@ def _extract_report_impl(pdf_path: str | Path, *, verbose: bool = False) -> Repo
                 active = _collect_statement_region(
                     page, page_number, lines, active, result, top, bbox[1], verbose=verbose,
                     continuation_heading_below=active is not None and title == active.title,
+                    statement_boundary_below=True,
                 )
                 active = _start_statement(result, active, title)
                 if active is not None and not active.text:

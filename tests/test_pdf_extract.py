@@ -11,11 +11,13 @@ from unittest.mock import call, patch
 
 import pymupdf
 
-from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement_region,
+from extract import (STATEMENTS, Statement, ReportExtraction, _collect_statement_region, _extend_income_ending,
+                     _income_statement_ending,
                      _markdown_with_merge_diagnostics,
                      _fill_group_and_bank_grid_amounts,
                      _bank_statement_text_rows, _find_statement_tables,
                      _match_statement_heading, _ordered_statement_evidence, _rank_report_headings, _score_statement_heading,
+                     _reconcile_statement_rows, _recover_clipped_amount_parenthesis, _recover_incomplete_amounts,
                      _recover_group_and_bank_rows, _recover_split_balance_rows,
                      _recover_combined_flow_rows, _recover_flow_text_tables, _split_combined_row,
                      _recover_blank_table_rows, _recover_titleless_balance_sheet, clean_rows,
@@ -156,6 +158,33 @@ class PDFExtractTests(unittest.TestCase):
         self.assertFalse(any("unmatched label (-1)" in line for line in trace))
         self.assertTrue(any("normalized postfix match" in line for line in trace))
         self.assertEqual(sum(line.startswith("matched row") for line in trace), 5)
+
+    def test_cash_flow_heading_counts_banking_rows_without_paired_caption(self):
+        lines = [
+            "项目 附注 2026年 2025年",
+            "存放中央银行款项减少额 – 46,081",
+            "存放同业和其他金融机构款项净减少额 – 9,327",
+            "拆出资金及买入返售金融资产净减少额 14,118 –",
+            "拆入资金及卖出回购金融资产款净增加额 – 54,999",
+            "同业和其他金融机构存放款项净增加额 281,177 45,528",
+        ]
+        trace = []
+        self.assertEqual(_ordered_statement_evidence(
+            lines, "合并现金流量表", minimum_balance_sheet_anchors=3, trace=trace,
+        ), (True, 5))
+        self.assertFalse(any("unmatched label (-1)" in line for line in trace))
+
+    def test_balance_and_income_headings_consult_banking_labels_without_paired_caption(self):
+        for title, family, label in (
+            ("合并资产负债表", "balance_sheet", "存放同业及其他金融机构款项"),
+            ("合并利润表", "income_statement", "手续费及佣金净收入"),
+        ):
+            with self.subTest(family=family), patch("extract._statement_item_names", return_value=[]), \
+                    patch("extract._bank_statement_item_names", return_value=(label,)) as bank_names:
+                self.assertEqual(_ordered_statement_evidence(
+                    [f"{label} 100 90"], title, minimum_balance_sheet_anchors=3,
+                ), (False, 1))
+                bank_names.assert_called_once_with(family)
 
     def test_bank_balance_sheet_fallback_keeps_liability_heading_and_note_separate(self):
         borrowing = ["向中央银行借款", "四、18", "31,120,000", "4,250,000", "31,000,000", "4,100,000"]
@@ -606,6 +635,96 @@ class PDFExtractTests(unittest.TestCase):
             ["存放同业及其他金融机构款项净减少额", "", "2,826,365", "-", "2,179,486", "-"],
             ["存放中央银行款项净减少额", "", *amounts],
         ])
+
+    def test_statement_reconciliation_checks_both_directions_and_column_values(self):
+        source = [
+            "金额单位：人民币千元", "存放同业及其他金融机构", "款项净减少额 五、13 (7,246) –",
+            "利息收入 3 100 90", "客户存款净增加额 20 19", "客户存款净增加额 20 19",
+        ]
+        collected = [
+            ["存放同业及其他金融机构款项净减少额", "五、13", "–", "(7,246)"],
+            ["利息收入", "3", "100", "90"],
+            ["客户存款净增加额", "", "20", "19"],
+            ["拆入资金净增加额", "", "30", "29"],
+        ]
+        issues = _reconcile_statement_rows(
+            "cash_flow_statement", source, collected, [["项目", "附注", "本期", "上期"]],
+            first_row_number=8,
+        )
+        self.assertEqual(len(issues), 3)
+        self.assertIn("collected row 8 '存放同业及其他金融机构款项净减少额' could not be reconciled", issues[0])
+        self.assertIn("PDF row '客户存款净增加额' has no confirmed collected counterpart", issues[1])
+        self.assertIn("collected row 11 '拆入资金净增加额' has no confirmed PDF counterpart", issues[2])
+
+        duplicates = _reconcile_statement_rows(
+            "cash_flow_statement", ["客户存款净增加额 20 19", "客户存款净增加额 30 29"],
+            [["客户存款净增加额", "30", "29"], ["客户存款净增加额", "20", "19"]],
+            [["项目", "本期", "上期"]], first_row_number=1,
+        )
+        self.assertEqual(len(duplicates), 2)
+        self.assertTrue(all("could not be reconciled" in issue for issue in duplicates))
+
+    def test_clipped_amount_parenthesis_requires_matching_source_row(self):
+        label = "筹资活动产生的现金流量净额"
+        cells = [label, "", "", "", "(7,246)", "(21,365"]
+        bbox = (75, 369, 533, 380)
+        lines = [
+            ((56, 369, 195, 380), label),
+            ((435, 369, 465, 380), "(7,246)"),
+            ((501, 369, 536, 380), "(21,365)"),
+        ]
+        self.assertEqual(_recover_clipped_amount_parenthesis(cells, bbox, lines), [*cells[:-1], "(21,365)"])
+        for replacement in (((501, 369, 536, 380), "(21,365"),
+                            ((501, 369, 536, 380), "(21,366)"),
+                            ((501, 390, 536, 401), "(21,365)")):
+            with self.subTest(replacement=replacement):
+                self.assertIsNone(_recover_clipped_amount_parenthesis(cells, bbox, [*lines[:-1], replacement]))
+
+    def test_incomplete_parenthesized_amounts_require_unique_pdf_confirmation(self):
+        label = "筹资活动产生的现金流量净额"
+        source = f"{label} (12,345) (3,456) (789) (42)"
+        cells = [label, "12,345)", "3,456)", "(", ")"]
+        self.assertEqual(_recover_incomplete_amounts(cells, [source]),
+                         [label, "(12,345)", "(3,456)", "(789)", "(42)"])
+        self.assertIsNone(_recover_incomplete_amounts(cells, [source, source.replace("(42)", "(43)")]))
+        self.assertIsNone(_recover_incomplete_amounts(cells, [source.replace("(12,345)", "12,345")]))
+        issues = _reconcile_statement_rows(
+            "cash_flow_statement", [], [cells], [], first_row_number=3,
+        )
+        self.assertEqual(sum("incomplete amount" in issue for issue in issues), 4)
+
+    def test_cash_flow_prefers_intact_pdf_values_and_respects_company_boundary(self):
+        title = "合并现金流量表"
+        header = ["附注", "2025年", "2024年"]
+        active = Statement(title, rows=[header, ["收到的税费返还", "1", "2"]])
+        report = ReportExtraction("report.pdf", cash_flow_statement=active)
+        grid_rows = [
+            ["", "", "附注", "2025年", "2024年"],
+            ["经营活动现金流出小计", "(566,560) (", "642,635"],
+            ["投资活动产生的现金流量", "", ""],
+            ["收回投资收到的现金", "911", "900"],
+            ["客户存款净增加额", "999", "888"],
+        ]
+        boxes = [(75, y, 535, y + 10) for y in (20, 40, 60, 80, 120)]
+        table = SimpleNamespace(bbox=(75, 20, 535, 130), rows=[SimpleNamespace(bbox=box) for box in boxes])
+        lines = list(zip(boxes, [
+            "附注 2025年 2024年",
+            "经营活动现金流出小计 (566,560) (642,635)",
+            "投资活动产生的现金流量",
+            "收回投资收到的现金 910 900",
+            "客户存款净增加额 999 888",
+        ]))
+        with pymupdf.open() as document, patch("extract._find_statement_tables", return_value=[(table, grid_rows)]):
+            page = document.new_page()
+            with patch.object(page, "get_text", return_value="cash flow source"):
+                _collect_statement_region(page, 1, lines, active, report, 10, 100, statement_boundary_below=True)
+
+        self.assertEqual(active.rows[2:], [
+            ["经营活动现金流出小计", "(566,560)", "(642,635)"],
+            ["投资活动产生的现金流量", "", ""],
+            ["收回投资收到的现金", "910", "900"],
+        ])
+        self.assertEqual([entry["cells"] for entry in active.source_rows], active.rows[2:])
 
     def test_two_amount_cash_flow_grid_repairs_only_proven_splits(self):
         title = "合并现金流量表"
@@ -1742,10 +1861,62 @@ class PDFExtractTests(unittest.TestCase):
         self.assertEqual(statement_title("6 、母公司年初至报告期末利润表", ["单位：元"]),
                          "母公司年初至报告期末利润表")
 
+    def test_income_ending_requires_both_markers_in_either_order(self):
+        first_box, second_box = (0, 10, 100, 20), (0, 30, 100, 40)
+        for first, second in (("稀释每股收益", "综合收益总额"), ("综合收益总额", "稀释每股（亏损）/收益")):
+            with self.subTest(first=first):
+                active = Statement("合并利润表")
+                self.assertIsNone(_income_statement_ending(active, [(first_box, first)], 0, 100, []))
+                self.assertEqual(_income_statement_ending(
+                    active, [(first_box, first), (second_box, second)], 0, 100, [],
+                ), 40)
+                active.text = first + "\n"
+                self.assertEqual(_income_statement_ending(active, [(second_box, second)], 0, 100, []), 40)
+
+    def test_income_collection_closes_after_row_121_without_end_markers(self):
+        active = Statement("合并利润表", rows=[["项目", "本期", "上期"]])
+        report = ReportExtraction("report.pdf", income_statement=active)
+        with pymupdf.open() as document:
+            page = document.new_page()
+            for first, stop in ((1, 120), (120, 123)):
+                rows = [[f"自定义项目{index}", "100", "90"] for index in range(first, stop)]
+                boxes = [SimpleNamespace(bbox=(20, y, 500, y + 3)) for y in range(10, 10 + 5 * len(rows), 5)]
+                table = SimpleNamespace(bbox=(20, 10, 500, 700), rows=boxes)
+                with patch("extract._find_statement_tables", return_value=[(table, rows)]), \
+                        patch.object(page, "get_text", return_value="statement text"):
+                    remaining = _collect_statement_region(page, 1 if first == 1 else 2, [], active, report, 0, 700)
+                if stop == 120:
+                    self.assertIs(remaining, active)
+                    self.assertEqual(len(active.rows), 120)
+                else:
+                    self.assertIsNone(remaining)
+                    self.assertEqual(len(active.rows), 121)
+                    self.assertEqual(active.rows[-1][0], "自定义项目120")
+                    self.assertEqual(active.source_rows[-1]["cells"], active.rows[-1])
+
+    def test_income_tail_uses_chart_total_and_keeps_three_visual_lines(self):
+        active = Statement("合并利润表", text="稀释每股收益 1.23 1.12\n")
+        total = ((0, 10, 150, 20), "本期综合收益总额 100 90")
+        minority = ((0, 54, 100, 64), "归属于少数股东的综合收益总额 10 9")
+        self.assertIsNone(_income_statement_ending(active, [minority], 0, 100, []))
+        first_page = [total, ((0, 25, 80, 35), "归属于："), ((0, 39, 80, 49), "母公司股东"),
+                      ((90, 39, 150, 49), "90 81")]
+        end = _income_statement_ending(active, first_page, 0, 100, [])
+        self.assertEqual(end, 20)
+        self.assertIsNone(_extend_income_ending(active, end, first_page, 0, 100))
+        self.assertEqual(_extend_income_ending(active, None, [minority, ((0, 70, 100, 80), "UNRELATED")],
+                                               0, 100), 64)
+
+        active = Statement("合并利润表", text="稀释每股收益\n")
+        self.assertEqual(_extend_income_ending(active, 64, [total, minority], 0, 100), 64)
+        active = Statement("合并利润表")
+        self.assertEqual(_extend_income_ending(
+            active, 20, [total, ((0, 25, 100, 35), "后附财务报表附注为财务报表的组成部分")], 0, 100,
+        ), 25)
+
     def test_statement_endings_keep_final_table_row_and_exclude_following_content(self):
         for heading, field, ending_label in (
             ("合并现金流量表", "cash_flow_statement", "六、期末现金及现金等价物余额"),
-            ("合并利润表", "income_statement", "（二）稀释每股收益"),
             ("合并资产负债表", "balance_sheet", "负债和所有者权益总计"),
             ("合并资产负债表", "balance_sheet", "负债和股东权益总计"),
             ("合并资产负债表", "balance_sheet", "负债及所有者权益总计"),
@@ -1790,10 +1961,14 @@ class PDFExtractTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 page = doc.new_page()
                 for index, text in enumerate((
-                    "合并利润表", "单位：元", "（二）稀释每股收益 0.0123 0.1847", "UNRELATED",
-                    "合并现金流量表", "单位：元", "CASH_CONTINUED",
+                    "合并利润表", "单位：元", "营业收入 100 90", "净利润 40 30",
+                    "综合收益总额 50 45", "归属于少数股东的综合收益总额 5 4",
+                    "（二）稀释每股收益 0.0123 0.1847", "UNRELATED",
+                    "合并现金流量表", "单位：元", "经营活动产生的现金流量净额 100 90",
+                    "投资活动产生的现金流量净额 50 40", "筹资活动产生的现金流量净额 30 20",
+                    "CASH_CONTINUED",
                 )):
-                    page.insert_text(('50', '50' + index * 30), text, fontname="china-s")
+                    page.insert_text((50, 50 + index * 30), text, fontname="china-s")
                 doc.save(path)
             result = extract_report(path)
             self.assertIn("稀释每股收益", result.income_statement.text)

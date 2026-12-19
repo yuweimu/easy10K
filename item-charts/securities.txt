@@ -1,0 +1,4 @@
+
+bs.Asset|资产总计
+bs.Asset|资产合计
+bs.Asset.Cash|现金

@@ -502,6 +502,8 @@ is.OCI.ParentOwners.WillClassify.CurrentAssetCreditLosses|其他流动资产信�
 is.OCI.ParentOwners.WillClassify.FairValueChangeFVOCI|可供出售的证券
 is.OCI.ParentOwners.WillClassify.FairValueChangeFVOCI|以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动
 is.OCI.ParentOwners.WillClassify.FairValueChangeFVOCI|分类为以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动
+is.OCI.ParentOwners.WillClassify.FairValueChangeFVOCI|分类为以公允价值计量且其变动计入其他综合收益的金融资产公允价值净变动
+is.OCI.ParentOwners.WillClassify.FVChangeDebtLosssAllowance|分类为以公允价值计量且其变动计入其他综合收益的金融资产信用损失准备净变动
 is.OCI.ParentOwners.WillClassify.FairValueChangeFVOCI|以公允价值计量且其变动计入其他综合收益的金融资产公允价值变动损益
 is.OCI.ParentOwners.WillClassify.InsuranceFinanceChanges|影子会计调整
 

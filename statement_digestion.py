@@ -27,6 +27,7 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
                     else IncomeCashFlowParsingPolicy)
     policy = policy_class(state, chart, statement_type, pdf_hash=pdf_hash, stock_code=stock_code)
     in_statement_body = False
+    matched_rows = {}
     for row in policy.rows(markdown, reporting_date):
         amount_column = select_amount_column(row.cells, row.amount_column)
         if not in_statement_body:
@@ -36,6 +37,9 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
             if in_statement_body:
                 policy.handle_unmapped(row)
             continue
+        # Section headings may resolve to the same ID as their numeric subtotal.
+        if any(clean_cell_text(cell) for cell in row.cells[amount_column:]):
+            matched_rows.setdefault(item_id, []).append((row.line, row.original_label))
         if len(row.cells) <= amount_column:
             state.issues.append(f"Line {row.line}: missing {policy.missing_amount_description} for {row.label}")
             # Preserve the old balance-sheet behavior for a malformed final row.
@@ -53,6 +57,10 @@ def parse_statement(markdown, chart, statement_type, reporting_date=None, *, pdf
         if (amount is not None and row.amount_column == amount_column == 2 and len(row.cells) >= 4
                 and not clean_cell_text(row.cells[1]) and not clean_cell_text(row.cells[-1])):
             state.ambiguous_rows[item_id] = row.line
+    for item_id, matches in matched_rows.items():
+        if len(matches) > 1:
+            locations = ", ".join(f"line {line} ({label})" for line, label in matches)
+            state.issues.append(f"Multiple rows match item ID {item_id}: {locations}")
     return state
 
 

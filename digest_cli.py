@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from traceback import extract_tb
 
 from exported_markdown import load_exported_statement_markdown
 
@@ -187,17 +188,25 @@ def is_banking_company(code: str) -> bool:
         "601166", "600000", "601998", "601818",
     }
 
+def is_security_company(code: str) -> bool:
+    return code in {"600030", "601688", "601901"}
+
 
 def select_item_chart(stock_code):
-    """Load the insurance, banking, or default item chart for a stock code."""
+    """Prefer the stock's industry chart, then match missing labels in the default."""
     from line_item_chart import LineItemChart
 
     stock_code = str(stock_code)
     if is_insurance_company(stock_code):
-        return LineItemChart(Path(__file__).with_name("item-charts") / "insurance.txt")
-    if is_banking_company(stock_code):
-        return LineItemChart(Path(__file__).with_name("item-charts") / "banking.txt")
-    return LineItemChart()
+        filename = "insurance.txt"
+    elif is_banking_company(stock_code):
+        filename = "banking.txt"
+    elif is_security_company(stock_code):
+        filename = "securities.txt"
+    else:
+        return LineItemChart()
+    return LineItemChart(Path(__file__).with_name("item-charts") / filename,
+                         fallback=LineItemChart())
 
 
 def print_equation(pdf_hash: str, item_id: str, item_name: str,
@@ -317,8 +326,12 @@ def run_digest_cli(statement: str, check_report, load_rows, save_row, argv=None,
                     emit_equations=args.equation,
                 )
             except Exception as error:
+                origin = " <- ".join(
+                    f"{frame.filename}:{frame.lineno} ({frame.name})"
+                    for frame in reversed(extract_tb(error.__traceback__, limit=-2))
+                )
                 result = {"pdf_hash": row["pdf_hash"], "statement": statement,
-                          "passed": False, "issues": [f"Unable to check report: {error}"],
+                          "passed": False, "issues": [f"Unable to check report: {error} [{origin}]"],
                           "checks": [], "items": [], "unmapped_rows": []}
 
             if not dry_run:

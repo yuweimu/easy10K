@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from decimal import Decimal
 
+from digest_cli import select_item_chart
 from line_item_chart import LineItemChart
 from statement_serialization import serialize_items
 
@@ -112,6 +113,38 @@ class LineItemChartItemNamesTests(unittest.TestCase):
         self.assertEqual(chart.get("同名项目", statement_type="cash_flow_statement").item_id, 'cf.operating.Inflow.CentralBankInterbankDeposits')
         self.assertIsNone(chart.get("利息收入", statement_type="income_statement"))
         self.assertIsNone(chart.get("同名项目", statement_type="income_statement"))
+
+    def test_fallback_does_not_override_primary_ambiguity_or_ignore_rules(self):
+        primary = Path(self.temp_dir.name, "industry.txt")
+        primary.write_text(
+            "is.TotalRevenue|营业收入\n"
+            "is.TotalRevenue.OperatingRevenue|营业收入\n"
+            "0|现金\n"
+            "bs.Equity|负债和股东权益总计\n",
+            encoding="utf-8",
+        )
+        chart = LineItemChart(primary, fallback=self.chart)
+        self.assertEqual(len(chart.get_candidates("营业收入", "income_statement")), 2)
+        self.assertIsNone(chart.get("营业收入", statement_type="income_statement"))
+        self.assertIsNone(chart.get("营业收入"))
+        self.assertEqual(chart.get("现金", statement_type="balance_sheet").item_id, "0")
+        self.assertIsNone(chart.ignored_item("负债和股东权益总计", statement_type="balance_sheet"))
+        self.assertEqual(chart.get("负债和股东权益总计", statement_type="balance_sheet").item_id,
+                         "bs.Equity")
+        self.assertIsNone(chart.get("现金", statement_type="income_statement"))
+
+    def test_industry_chart_selection_preserves_primary_ids(self):
+        for stock_code, filename, statement, label, item_id in (
+            ("601318", "insurance.txt", "income_statement", "营业收入", "is.TotalRevenue"),
+            ("601229", "banking.txt", "income_statement", "营业收入", "is.TotalRevenue"),
+            ("600030", "securities.txt", "balance_sheet", "现金", "bs.Asset.Cash"),
+            ("600519", "line-item-chart.txt", "income_statement", "营业收入",
+             "is.TotalRevenue.OperatingRevenue"),
+        ):
+            with self.subTest(stock_code=stock_code):
+                chart = select_item_chart(stock_code)
+                self.assertEqual(chart.source_path.name, filename)
+                self.assertEqual(chart.get(label, statement_type=statement).item_id, item_id)
 
     def test_explicit_aliases_and_normalized_captions_still_match(self):
         self.assertEqual(self.chart.get("现金", statement_type="balance_sheet").item_id, 'bs.Asset.Current.Cash')

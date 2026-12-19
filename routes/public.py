@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 from item_id_utils import canonical_item_id, item_id_parent, item_id_sort_key
 from line_item_chart import LineItemChart
-from digest_cli import is_banking_company, is_insurance_company
+from digest_cli import is_banking_company, is_insurance_company, is_security_company
 from line_item_storage import LineItemStorage
 from ratio_analysis import ratio_rows
 from report_sources import locate_source, render_page
@@ -24,8 +24,12 @@ router = APIRouter(tags=["public"])
 logger = logging.getLogger(__name__)
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 line_item_chart = LineItemChart()
-insurance_line_item_chart = LineItemChart(PROJECT_DIR / "item-charts" / "insurance.txt")
-banking_line_item_chart = LineItemChart(PROJECT_DIR / "item-charts" / "banking.txt")
+insurance_line_item_chart = LineItemChart(PROJECT_DIR / "item-charts" / "insurance.txt",
+                                         fallback=line_item_chart)
+banking_line_item_chart = LineItemChart(PROJECT_DIR / "item-charts" / "banking.txt",
+                                       fallback=line_item_chart)
+securities_line_item_chart = LineItemChart(PROJECT_DIR / "item-charts" / "securities.txt",
+                                          fallback=line_item_chart)
 stock_search_engine = StockSearchEngine(
     PROJECT_DIR / "suggest" / "stock_list.txt",
     PROJECT_DIR / "suggest" / "pinyin_dict.txt",
@@ -50,6 +54,8 @@ def _line_item_chart_for_stock(stock_code: str) -> LineItemChart:
         return insurance_line_item_chart
     if is_banking_company(stock_code):
         return banking_line_item_chart
+    if is_security_company(stock_code):
+        return securities_line_item_chart
     return line_item_chart
 
 

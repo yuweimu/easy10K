@@ -50,7 +50,7 @@ def check_required_items(result, state, stock_code, required_ids,
     excluded = set(excluded_ids) | set(source_exceptions)
     required_ids = tuple(item_id for item_id in required_ids
                          if item_id not in excluded
-                         and (chart is None or item_id in chart._items_by_id))
+                         and (chart is None or chart.defines_item(item_id)))
     if source_exceptions:
         result["checks"].append({
             "check": "source_report_required_item_exception", "pdf_hash": result["pdf_hash"],

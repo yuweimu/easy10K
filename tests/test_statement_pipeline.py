@@ -7,6 +7,7 @@ import digest_bs
 import digest_cf
 import digest_is
 from balance_sheet_item_resolver import BalanceSheetItemResolver
+from digest_cli import select_item_chart
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
 from statement_models import Equation, ParsedStatement
@@ -332,7 +333,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
                     "| 资产总计 | 2312908859.91 | |",
                     "| 资产总计 | 402102001.51 | |",
                 )),
-                ("income_statement", 'is.TotalCosts.FinancialExpenses.03', (
+                ("income_statement", 'is.TotalCosts.FinancialExpenses.InterestIncome', (
                     "| 财务费用 | 1 | |",
                     "| 利息收入 | 2312908859.91 | |",
                     "| 利息收入 | 402102001.51 | |",
@@ -342,7 +343,29 @@ class SharedStatementPipelineTests(unittest.TestCase):
                     "\n".join(("| 项目 | 本期 | 上期 |", *rows)), self.chart, statement,
                 )
                 item_name = self.chart._items_by_id[item_id].name
+                first_line = 2 if statement == "balance_sheet" else 3
                 self.assertEqual(state.issues, [
                     f"Conflicting amounts for item {item_id}({item_name}): 2312908859.91 and 402102001.51",
+                    f"Multiple rows match item ID {item_id}: "
+                    f"line {first_line} ({rows[-2].split('|')[1].strip()}), "
+                    f"line {first_line + 1} ({rows[-1].split('|')[1].strip()})",
                 ])
                 self.assertEqual(state.amounts[item_id], Decimal("2312908859.91"))
+
+    def test_cash_flow_reports_duplicate_matches_even_with_equal_amounts(self):
+        markdown = "\n".join((
+            "| 项目 | 附注 | 本期 | 上期 |",
+            "| --- | --- | --- | --- |",
+            "| 筹资活动产生的现金流量 | | | |",
+            "| 保险业务拆入资金净增加额 | | 4,199 | |",
+            "| 发行债券收到的现金 | | 878,243 | |",
+            "| 保险业务卖出回购业务资金净增加额 | | 4,199 | |",
+            "| 筹资活动产生的现金流量净额 | | 882,442 | |",
+        ))
+        item_id = "cf.financing.Inflow.InsuranceSaleAndRepurchase"
+        state = parse_statement(markdown, select_item_chart("601318"), "cash_flow_statement")
+        self.assertEqual(state.issues, [
+            f"Multiple rows match item ID {item_id}: "
+            "line 4 (保险业务拆入资金净增加额), line 6 (保险业务卖出回购业务资金净增加额)",
+        ])
+        self.assertEqual(state.amounts[item_id], Decimal("4199"))

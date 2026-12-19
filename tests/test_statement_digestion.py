@@ -14,6 +14,8 @@ from digest_bs import normalize_statement_label
 from digest_cli import _print_failed_statement_markdown, _print_result, run_digest_cli, select_item_chart
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
+from statement_item_resolver import _dynamic_other_item
+from statement_serialization import serialize_statement_items
 
 
 class StatementDigestionTests(unittest.TestCase):
@@ -132,6 +134,23 @@ class StatementDigestionTests(unittest.TestCase):
         state = parse_statement(markdown, chart, "income_statement", stock_code="601229")
         self.assertEqual(state.unmapped_rows, [])
         self.assertEqual(state.amounts[item_id], Decimal("4718"))
+
+    def test_industry_statements_parse_and_serialize_default_only_labels(self):
+        for stock_code in ("601318", "601229", "600030"):
+            chart = select_item_chart(stock_code)
+            primary = LineItemChart(chart.source_path)
+            for statement, label, item_id in (
+                ("balance_sheet", "存货", "bs.Asset.Current.Inventories"),
+                ("cash_flow_statement", "销售商品、提供劳务收到的现金", "cf.operating.Inflow.01"),
+            ):
+                with self.subTest(stock_code=stock_code, statement=statement):
+                    self.assertIsNone(primary.get(label, statement_type=statement))
+                    markdown = f"| 项目 | 本期 | 上期 |\n| --- | --- | --- |\n| {label} | 12 | 10 |"
+                    state = parse_statement(markdown, chart, statement, stock_code=stock_code)
+                    self.assertEqual(state.unmapped_rows, [])
+                    self.assertEqual(state.amounts[item_id], Decimal("12"))
+                    items = serialize_statement_items(state, chart, statement, Decimal("1"))
+                    self.assertEqual(items[0]["matched_name"], label)
 
     def test_nonreclassifiable_oci_tax_effect_uses_its_section_context(self):
         markdown = "\n".join((
@@ -617,6 +636,29 @@ class StatementDigestionTests(unittest.TestCase):
 
         self.assertEqual(output.getvalue().count("Markdown source: manual-edited"), 1)
         self.assertEqual(output.getvalue().count("Markdown source: in-database"), 2)
+
+    @patch("statement_digestion.LineItemStorage")
+    def test_cli_reports_where_check_error_was_raised(self, factory):
+        row = {"pdf_hash": "a" * 32, "stock_code": "600036", "reporting_date": "2025-06-30"}
+
+        def check_report(row, chart, **kwargs):
+            _dynamic_other_item(chart, "is.OCI.ParentOwners.NotClassify")
+
+        with patch("digest_cli.load_exported_statement_markdown", return_value={}), \
+                redirect_stdout(io.StringIO()) as output:
+            status = run_digest_cli(
+                "income_statement", check_report, lambda *_: [row], None, ["--dry-run"],
+                description="income statement", absolute_tolerance=Decimal(0),
+                relative_tolerance=Decimal(0), retry_help="", storage_class=factory,
+            )
+
+        self.assertEqual(status, 1)
+        report = next(json.loads(line) for line in output.getvalue().splitlines() if line.startswith("{"))
+        self.assertFalse(report["passed"])
+        issue, = report["issues"]
+        self.assertIn("Invalid statement item ID segment: 'Other'", issue)
+        self.assertRegex(issue, r"item_id_utils\.py:\d+ \(item_id_child\)")
+        self.assertRegex(issue, r"statement_item_resolver\.py:\d+ \(_dynamic_other_item\)")
 
     @patch("statement_digestion.LineItemStorage")
     def test_cli_saves_failure_and_continues_after_storage_error(self, factory):
