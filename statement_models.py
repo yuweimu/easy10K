@@ -11,6 +11,8 @@ class ParsedStatement:
     amounts: dict[str, Decimal | None] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     original_names: dict[str, str] = field(default_factory=dict)
+    # Aggregated items retain the first contributing Markdown row.
+    markdown_sources: dict[str, tuple[int, str | None]] = field(default_factory=dict)
     ambiguous_rows: dict[str, int] = field(default_factory=dict)
     shifted_items: set[str] = field(default_factory=set)
     derived_items: set[str] = field(default_factory=set)

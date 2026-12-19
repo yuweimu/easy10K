@@ -268,6 +268,7 @@ is.TotalRevenue|营业总收入
 is.TotalRevenue.OperatingRevenue|营业收入
 is.TotalRevenue.InterestIncome|利息收入
 is.TotalRevenue.NetInterestIncome|利息净收入
+is.TotalRevenue.EarnedEremiums|已赚保费
 
 
 is.TotalRevenue.FeeIncome|手续费及佣金收入

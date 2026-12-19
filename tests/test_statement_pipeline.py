@@ -11,6 +11,7 @@ from digest_cli import select_item_chart
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
 from statement_models import Equation, ParsedStatement
+from statement_serialization import serialize_statement_items
 from statement_validation import check_parent_totals, check_required_items
 from statement_parsing import clean_cell_text, normalize_statement_label, parse_cell_amount
 
@@ -18,6 +19,34 @@ from statement_parsing import clean_cell_text, normalize_statement_label, parse_
 class SharedStatementPipelineTests(unittest.TestCase):
     def setUp(self):
         self.chart = LineItemChart()
+
+    def test_serialized_items_keep_markdown_line_and_caption_for_all_statements(self):
+        for statement, caption in (
+            ("balance_sheet", "货币资金"),
+            ("income_statement", "三、营业利润"),
+            ("cash_flow_statement", "一、经营活动产生的现金流量净额"),
+        ):
+            with self.subTest(statement=statement):
+                markdown = f"# 报表\n\n| 项目 | 本期 | 上期 |\n| --- | --- | --- |\n| {caption} | 12 | 10 |"
+                state = parse_statement(markdown, self.chart, statement)
+                item, = serialize_statement_items(state, self.chart, statement, Decimal(1))
+                self.assertEqual((item["md_line"], item["md_item_name"]), (5, caption))
+
+    def test_markdown_source_follows_replacement_and_is_unset_for_derived_amounts(self):
+        markdown = (
+            "| 项目 | 本期 | 上期 |\n| --- | --- | --- |\n"
+            "| 发放贷款及垫款净减少额 | 0 | |\n"
+            "| 发放贷款及垫款净减少额 | 12 | |"
+        )
+        statement = "cash_flow_statement"
+        state = parse_statement(markdown, self.chart, statement,
+                                pdf_hash="e9a18038b660f40e14f65d1a9a404831")
+        item, = serialize_statement_items(state, self.chart, statement, Decimal(1))
+        self.assertEqual((item["amount"], item["md_line"], item["md_item_name"]),
+                         ("12", 4, "发放贷款及垫款净减少额"))
+        state.derived_items.add(item["item_id"])
+        item, = serialize_statement_items(state, self.chart, statement, Decimal(1))
+        self.assertEqual((item["md_line"], item["md_item_name"]), (0, None))
 
     def test_cash_flow_net_subtotals_are_not_mistaken_for_empty_headings(self):
         for activity, item_id, amount in (("经营", 'cf.operating', "100"), ("投资", 'cf.investing', "-20"),

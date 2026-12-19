@@ -115,6 +115,7 @@ class IncomeCashFlowParsingPolicy:
         added = self.accumulator.add(
             item_id, amount, row.label, row.original_label,
             in_financing_cash_flow_section=self.resolver.in_financing_cash_flow_section,
+            markdown_source=row.markdown_source,
         )
         return added
 
@@ -158,4 +159,5 @@ class BalanceSheetParsingPolicy:
         return parse_cell_amount(row.cells[column])
 
     def accumulate(self, row, item_id, amount):
-        return self.accumulator.add(item_id, amount, row.label, row.original_label)
+        return self.accumulator.add(item_id, amount, row.label, row.original_label,
+                                    markdown_source=row.markdown_source)

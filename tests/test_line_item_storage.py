@@ -100,7 +100,10 @@ class LineItemStorageTests(unittest.TestCase):
                     storage._report_digestion_ready = True
                     self.cursor.fetchone.return_value = (queued,)
                     row = {"pdf_hash": "hash", "stock_code": "600519", "reporting_date": "2025-12-31", "pdf_creation_date": "created"}
-                    report = {"passed": passed, "issues": [], "items": [{"item_id": 'is.EPS.Basic', "amount": "0.1256", "amount_unit": "元/股"}]}
+                    report = {"passed": passed, "issues": [], "items": [
+                        {"item_id": 'is.EPS.Basic', "amount": "0.1256", "amount_unit": "元/股",
+                         "md_line": 18, "md_item_name": "（一）基本每股收益"},
+                    ]}
                     storage.store_statement_digestion(statement, row, report)
                     self.assertIn("FOR UPDATE", self.cursor.execute.call_args_list[0].args[0])
                     query, parameters = self.cursor.execute.call_args.args
@@ -114,7 +117,9 @@ class LineItemStorageTests(unittest.TestCase):
                         insert, values = self.cursor.executemany.call_args.args
                         self.assertIn(f"INSERT INTO {table}", insert)
                         self.assertNotIn("amount_unit", insert)
-                        self.assertEqual(values[0][-1], "0.1256")
+                        self.assertIn("md_line = EXCLUDED.md_line", insert)
+                        self.assertIn("md_item_name = EXCLUDED.md_item_name", insert)
+                        self.assertEqual(values[0][-3:], (18, "（一）基本每股收益", "0.1256"))
                     else:
                         self.cursor.executemany.assert_not_called()
 
@@ -318,7 +323,7 @@ class LineItemStorageTests(unittest.TestCase):
         query, parameters = self.cursor.executemany.call_args.args
         self.assertIn("INSERT INTO balance_sheet_items", query)
         self.assertNotIn("item_english_name", query)
-        self.assertEqual(parameters, [("600519", "2025-12-31", 'bs.Asset.Current.Cash', "123.45")])
+        self.assertEqual(parameters, [("600519", "2025-12-31", 'bs.Asset.Current.Cash', 0, None, "123.45")])
         query, parameters = self.cursor.execute.call_args.args
         self.assertIn("bs_digestion_report = %s, digestion_stage = %s", query)
         self.assertEqual(json.loads(parameters[0]), {"passed": True, "issues": []})

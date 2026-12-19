@@ -250,6 +250,7 @@ def repair_comprehensive_income(state):
     values['is.TCI'] = (
         values['is.NetProfit'] + (values.get('is.OCI') or Decimal(0))
     )
+    state.derived_items.update(('is.TCI', 'is.TCI.ParentOwners', 'is.TCI.MinorityInterests'))
 
 
 def accounting_equations(state, result):
@@ -384,6 +385,10 @@ def accounting_equations(state, result):
     if not costs:
         result["issues"].append("Missing operating cost or expense items")
     adjustment_ids = ('is.OtherIncome', 'is.InvestmentIncome', 'is.ExchangeGains', 'is.NetExposureHedgingGains', 'is.FairValueChangeGains', 'is.CreditImpairmentLosses', 'is.AssetImpairmentLosses', 'is.AssetDisposalGains')
+    if 'is.OtherAssetImpairmentLosses' in values:
+        # The top-level row is outside operating expenses. The TotalCosts
+        # child with the same caption is already accounted for in costs.
+        adjustment_ids += ('is.OtherAssetImpairmentLosses',)
     if credit_impairment_is_cost_child:
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != 'is.CreditImpairmentLosses')
     elif ('is.CreditImpairmentLosses' in state.labels and 'is.OperatingProfit' in state.labels
@@ -391,8 +396,11 @@ def accounting_equations(state, result):
         # A post-subtotal disclosure is not an input to the operating-profit
         # subtotal when its placement makes the top-level interpretation clear.
         adjustment_ids = tuple(item_id for item_id in adjustment_ids if item_id != 'is.CreditImpairmentLosses')
-    adjustments = [(item_id, state.signs.get(item_id, -1 if item_id in ('is.CreditImpairmentLosses', 'is.AssetImpairmentLosses') else 1))
-                   for item_id in adjustment_ids]
+    impairment_ids = {'is.CreditImpairmentLosses', 'is.AssetImpairmentLosses', 'is.OtherAssetImpairmentLosses'}
+    adjustments = [
+        (item_id, state.signs.get(item_id, -1 if item_id in impairment_ids else 1))
+        for item_id in adjustment_ids
+    ]
     if finance_net_income:
         # The source's negative amount denotes income, so invert its sign in
         # the operating-profit equation while preserving the reported amount.

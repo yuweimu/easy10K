@@ -2,9 +2,15 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 from statement_parsing import normalize_statement_label
-from item_id_utils import canonical_item_id, item_id_family
+from item_id_utils import canonical_item_id
 
 
+
+STATEMENT_PREFIXES = {
+    "balance_sheet": "bs.",
+    "income_statement": "is.",
+    "cash_flow_statement": "cf.",
+}
 
 CASH_RECEIPT_PATTERNS = {
     'cf.investing.Inflow.11': re.compile(
@@ -130,29 +136,16 @@ class LineItemChart:
                 label, balance_sheet=statement == "balance_sheet",
             )
 
-        ranges = {"balance_sheet": None, "income_statement": None,
-                  "cash_flow_statement": None}
-        if statement not in ranges:
+        prefix = STATEMENT_PREFIXES.get(statement)
+        if prefix is None:
             return ()
         if statement not in self._candidate_indexes:
-            start, end = ranges[statement] or ("", "")
             index: dict[str, list[str]] = {}
             for alias, item_ids in self._alias_item_ids.items():
                 normalized = matching_key(alias)
                 candidates = index.setdefault(normalized, [])
                 for item_id in item_ids:
-                    family = item_id_family(item_id)
-                    if statement == "balance_sheet":
-                        in_family = family.startswith("bs.")
-                    elif statement == "cash_flow_statement":
-                        in_family = family in {
-                            "cf.operating", "cf.investing", "cf.financing",
-                            "cf.ExchangeRateOnCashEquivalents", "cf.CashEquivalentsNetIncrease",
-                            "cf.BeginingCashEquivalents", "cf.EndingCashEquivalents",
-                        }
-                    else:
-                        in_family = self._is_income_family(family)
-                    if in_family and item_id not in candidates:
+                    if item_id.startswith(prefix) and item_id not in candidates:
                         candidates.append(item_id)
             self._candidate_indexes[statement] = index
         normalized = matching_key(name)
@@ -206,11 +199,6 @@ class LineItemChart:
                      if item.item_id == "0"
                      and normalize_statement_label(alias, balance_sheet=balance_sheet) == normalized_name), None)
 
-    @staticmethod
-    def _is_income_family(family: str) -> bool:
-        # Families have already been validated by item_id_family().
-        return family.startswith("is.")
-
     def __getitem__(self, name: str) -> LineItem:
         item = self.get(name)
         if item is None:
@@ -229,36 +217,21 @@ class LineItemChart:
         """Return ordered aliases and canonical names for a statement family."""
         if statement == "balance_sheet" or "资产负债表" in statement:
             statement = "balance_sheet"
-            start = end = ""
         elif statement == "income_statement" or "利润表" in statement:
             statement = "income_statement"
-            start, end = "is.TotalCosts", item_id_family('is.EPS')
         elif statement == "cash_flow_statement" or "现金流量表" in statement:
             statement = "cash_flow_statement"
-            start = item_id_family('cf.operating')
-            end = item_id_family('cf.EndingCashEquivalents')
         else:
             return {}
-
-        def belongs_to_statement(item_id: str) -> bool:
-            family = item_id_family(item_id)
-            if statement == "balance_sheet":
-                return family.startswith("bs.")
-            if statement == "income_statement":
-                return self._is_income_family(family)
-            return family in {
-                "cf.operating", "cf.investing", "cf.financing",
-                "cf.ExchangeRateOnCashEquivalents", "cf.CashEquivalentsNetIncrease",
-                "cf.BeginingCashEquivalents", "cf.EndingCashEquivalents",
-            }
+        prefix = STATEMENT_PREFIXES[statement]
 
         canonical_items = [
             item for item in self._primary_items_by_id.values()
-            if belongs_to_statement(item.item_id)
+            if item.item_id.startswith(prefix)
         ]
         alias_items = [
             (name, item) for name, item in self.items.items()
-            if belongs_to_statement(item.item_id)
+            if item.item_id.startswith(prefix)
         ]
         entries = (
             [(item.name, item) for item in canonical_items] + alias_items

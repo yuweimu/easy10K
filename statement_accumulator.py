@@ -8,7 +8,7 @@ from statement_report_rules import SOURCE_CASH_FLOW_ROWS, SOURCE_INCOME_SIGNS
 
 def _resolve_duplicate_item(
         item_id, amount, label, raw, state, cash_receipt_labels,
-        pdf_hash, statement, in_financing_cash_flow_section, item_name):
+        pdf_hash, statement, in_financing_cash_flow_section, item_name, markdown_source):
     """Resolve repeated mapped rows and report-specific amount conflicts."""
     if item_id not in state.amounts or state.amounts[item_id] is None:
         return False
@@ -70,6 +70,7 @@ def _resolve_duplicate_item(
                 and item_id == 'cf.operating.Inflow.LoansAndAdvances' and state.amounts[item_id] == 0):
             state.amounts[item_id], state.labels[item_id] = amount, label
             state.original_names[item_id] = raw
+            state.markdown_sources[item_id] = markdown_source
             return True
         # A dash/blank duplicate presentation is zero, not a competing
         # amount. Ignore it if the same mapped item already has value.
@@ -88,6 +89,7 @@ def _resolve_duplicate_item(
         } and state.amounts[item_id] == 0 and amount != 0):
             state.amounts[item_id], state.labels[item_id] = amount, label
             state.original_names[item_id] = raw
+            state.markdown_sources[item_id] = markdown_source
             return True
         if (pdf_hash == "e9d5799e4d801e8715e1b7d30bc26aca"
                 and item_id == 'bs.Asset.Current.07' and amount == 0):
@@ -99,6 +101,7 @@ def _resolve_duplicate_item(
         if item_id in ('cf.investing.Inflow.07', 'cf.investing.Outflow.SubsidiariesAcquisition', 'cf.financing.Inflow.ShareIssuanceProceeds') and state.amounts[item_id] == 0:
             state.amounts[item_id], state.labels[item_id] = amount, label
             state.original_names[item_id] = raw
+            state.markdown_sources[item_id] = markdown_source
             if item_id in cash_receipt_labels:
                 cash_receipt_labels[item_id] = {label}
             return True
@@ -115,6 +118,7 @@ def _resolve_duplicate_item(
         if item_id == 'is.OCI.ParentOwners.NotClassify.EquityFairValueChanges' and state.amounts[item_id] == 0:
             state.amounts[item_id], state.labels[item_id] = amount, label
             state.original_names[item_id] = raw
+            state.markdown_sources[item_id] = markdown_source
             return True
         if (pdf_hash == "721cf2bf3ebc5dbff53650dd00b98e48"
                 and item_id == 'cf.investing.Outflow.LongTermAssetsPurchase' and "在建工程" in label):
@@ -244,19 +248,27 @@ class StatementAccumulator:
         self.chart = chart
         self.cash_receipt_labels = {item_id: set() for item_id in CASH_RECEIPT_PATTERNS}
 
-    def add(self, item_id, amount, label, raw, *, in_financing_cash_flow_section=False):
+    def add(self, item_id, amount, label, raw, *, in_financing_cash_flow_section=False,
+            markdown_source=(0, None)):
         """Return whether a new row was stored rather than handled as a duplicate."""
         item = self.chart._items_by_id.get(item_id) if self.chart is not None else None
         item_name = item.name if item is not None else label
         if _resolve_duplicate_item(
                 item_id, amount, label, raw, self.state, self.cash_receipt_labels,
-                self.pdf_hash, self.statement_type, in_financing_cash_flow_section, item_name):
+                self.pdf_hash, self.statement_type, in_financing_cash_flow_section, item_name,
+                markdown_source):
             return False
         self.state.amounts[item_id], self.state.labels[item_id] = amount, label
         self.state.original_names[item_id] = raw
+        if amount is not None:
+            self.state.markdown_sources[item_id] = markdown_source
         if item_id in self.cash_receipt_labels:
             self.cash_receipt_labels[item_id] = {label}
-        if item_id in ('is.OtherIncome', 'is.InvestmentIncome', 'is.ExchangeGains', 'is.NetExposureHedgingGains', 'is.FairValueChangeGains', 'is.CreditImpairmentLosses', 'is.AssetImpairmentLosses', 'is.AssetDisposalGains'):
+        if item_id in {
+            'is.OtherIncome', 'is.InvestmentIncome', 'is.ExchangeGains', 'is.NetExposureHedgingGains',
+            'is.FairValueChangeGains', 'is.CreditImpairmentLosses', 'is.AssetImpairmentLosses',
+            'is.OtherAssetImpairmentLosses', 'is.AssetDisposalGains',
+        }:
             self.state.signs[item_id] = (-1 if item_id == 'is.CreditImpairmentLosses'
                                     and raw.startswith(("减：", "减:")) else
                                     1 if item_id == 'is.CreditImpairmentLosses' else
@@ -290,7 +302,7 @@ class BalanceSheetAccumulator:
         self.state = state
         self.chart = chart
 
-    def add(self, item_id, amount, label, raw):
+    def add(self, item_id, amount, label, raw, *, markdown_source=(0, None)):
         previous = self.state.amounts.get(item_id)
         if previous is not None:
             if item_id in ('bs.Asset.Current.07', 'bs.Asset.NonCurrent.OtherNoncurrentFinancialAssets'):
@@ -300,6 +312,7 @@ class BalanceSheetAccumulator:
                 if previous == 0 and amount not in (None, 0):
                     self.state.amounts[item_id] = amount
                     self.state.original_names[item_id] = raw
+                    self.state.markdown_sources[item_id] = markdown_source
                     return False
             if (amount is not None
                     and abs(previous - amount) >= BALANCE_SHEET_DUPLICATE_AMOUNT_TOLERANCE):
@@ -309,4 +322,6 @@ class BalanceSheetAccumulator:
         self.state.amounts[item_id] = amount
         self.state.labels[item_id] = self.chart._items_by_id[item_id].name
         self.state.original_names[item_id] = raw
+        if amount is not None:
+            self.state.markdown_sources[item_id] = markdown_source
         return True

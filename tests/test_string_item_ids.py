@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from item_id_utils import stringify_item_ids
+from item_id_utils import canonical_item_id, item_id_child, item_id_parent, item_id_sort_key, stringify_item_ids
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
 from statement_models import Equation, ParsedStatement
@@ -12,6 +12,31 @@ from statement_resolution_context import AccountingSections
 
 
 class StringItemIdTests(unittest.TestCase):
+    def test_custom_item_names_parse_in_all_statement_families(self):
+        cases = (
+            ("balance_sheet", "bs.自定义资产.长期-item", "专项资产（调整后）"),
+            ("income_statement", "is.Profit before losses", "专项利润"),
+            ("cash_flow_statement", "cf.Asset.特殊_现金流", "专项现金流"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "chart.txt"
+            path.write_text("\n".join(f"{item_id}|{label}" for _, item_id, label in cases), encoding="utf-8")
+            chart = LineItemChart(path)
+            for statement, item_id, label in cases:
+                with self.subTest(statement=statement):
+                    self.assertEqual(chart.item_names(statement)[label].item_id, item_id)
+                    markdown = f"| 项目 | 本期 | 上期 |\n| {label} | 12.50 | |"
+                    state = parse_statement(markdown, chart, statement)
+                    self.assertEqual(state.amounts, {item_id: Decimal("12.50")})
+                    self.assertEqual(stringify_item_ids({"amounts": state.amounts}), {"amounts": state.amounts})
+
+    def test_custom_id_hierarchy_and_legacy_ids(self):
+        child = item_id_child("is.新项目", "Other adjustments-02")
+        self.assertEqual(child, "is.新项目.Other adjustments-02")
+        self.assertEqual(item_id_parent(child), "is.新项目")
+        self.assertLess(item_id_sort_key("is.新项目"), item_id_sort_key(child))
+        self.assertEqual(canonical_item_id("Asset.Current.01"), "bs.Asset.Current.01")
+
     def test_chart_accepts_named_statement_prefixed_ids(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "chart.txt"

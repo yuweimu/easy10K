@@ -12,9 +12,9 @@ import digest_is as income
 import digest_cf as cash
 from digest_bs import normalize_statement_label
 from digest_cli import _print_failed_statement_markdown, _print_result, run_digest_cli, select_item_chart
+from item_id_utils import item_id_child, item_id_sort_key
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
-from statement_item_resolver import _dynamic_other_item
 from statement_serialization import serialize_statement_items
 
 
@@ -114,6 +114,21 @@ class StatementDigestionTests(unittest.TestCase):
         self.assertEqual(state.amounts['is.OCI.ParentOwners.NotClassify'], Decimal("1"))
         self.assertEqual(state.amounts['is.OCI.ParentOwners.NotClassify.EquityMethodIncome'], Decimal("2"))
         self.assertEqual(state.unmapped_rows, [])
+
+    def test_banking_operating_profit_before_impairment_is_a_distinct_subtotal(self):
+        chart = select_item_chart("000001")
+        markdown = "\n".join((
+            "| 项目 | 本期 | 上期 |",
+            "| 三、减值损失前营业利润 | 100 | 95 |",
+            "| 四、营业利润 | 85 | 80 |",
+        ))
+        state = parse_statement(markdown, chart, "income_statement", stock_code="000001")
+        self.assertEqual(state.unmapped_rows, [])
+        self.assertEqual(state.amounts, {
+            "is.OperatingProfitBIL": Decimal("100"),
+            "is.OperatingProfit": Decimal("85"),
+        })
+        self.assertLess(item_id_sort_key("is.OperatingProfitBIL"), item_id_sort_key("is.OperatingProfit"))
 
     def test_unmapped_bank_fair_value_row_is_not_ignored_as_an_oci_suffix(self):
         chart = select_item_chart("601229")
@@ -642,7 +657,7 @@ class StatementDigestionTests(unittest.TestCase):
         row = {"pdf_hash": "a" * 32, "stock_code": "600036", "reporting_date": "2025-06-30"}
 
         def check_report(row, chart, **kwargs):
-            _dynamic_other_item(chart, "is.OCI.ParentOwners.NotClassify")
+            item_id_child("is.OCI.ParentOwners.NotClassify", "")
 
         with patch("digest_cli.load_exported_statement_markdown", return_value={}), \
                 redirect_stdout(io.StringIO()) as output:
@@ -656,9 +671,9 @@ class StatementDigestionTests(unittest.TestCase):
         report = next(json.loads(line) for line in output.getvalue().splitlines() if line.startswith("{"))
         self.assertFalse(report["passed"])
         issue, = report["issues"]
-        self.assertIn("Invalid statement item ID segment: 'Other'", issue)
+        self.assertIn("Invalid statement item ID segment: ''", issue)
         self.assertRegex(issue, r"item_id_utils\.py:\d+ \(item_id_child\)")
-        self.assertRegex(issue, r"statement_item_resolver\.py:\d+ \(_dynamic_other_item\)")
+        self.assertRegex(issue, r"test_statement_digestion\.py:\d+ \(check_report\)")
 
     @patch("statement_digestion.LineItemStorage")
     def test_cli_saves_failure_and_continues_after_storage_error(self, factory):

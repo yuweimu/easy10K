@@ -529,12 +529,14 @@ class LineItemStorage:
                     if not all(row.get(field) for field in ("stock_code", "reporting_date")):
                         raise ValueError("Missing metadata for statement item storage")
                     cursor.executemany(
-                        f"INSERT INTO {table} (stock_code, reporting_date, item_id, amount) "
-                        "VALUES (%s, %s, %s, %s) "
+                        f"INSERT INTO {table} (stock_code, reporting_date, item_id, md_line, md_item_name, amount) "
+                        "VALUES (%s, %s, %s, %s, %s, %s) "
                         "ON CONFLICT (stock_code, reporting_date, item_id) "
-                        "DO UPDATE SET amount = EXCLUDED.amount",
+                        "DO UPDATE SET amount = EXCLUDED.amount, "
+                        "md_line = EXCLUDED.md_line, md_item_name = EXCLUDED.md_item_name",
                         [(row["stock_code"], row["reporting_date"], item["item_id"],
-                          item["amount"]) for item in report["items"]],
+                          item.get("md_line", 0), item.get("md_item_name"), item["amount"])
+                         for item in report["items"]],
                     )
                 cursor.execute(f"UPDATE report_digestion SET {report_field} = %s, digestion_stage = %s, "
                                "updated_at = CURRENT_TIMESTAMP WHERE pdf_hash = %s", (payload, success if passed else failure, pdf_hash))

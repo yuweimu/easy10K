@@ -14,6 +14,29 @@ class CoefficientResolutionTests(unittest.TestCase):
         return evaluate_equation(equation, ParsedStatement(amounts=values),
                                  Decimal("0"), Decimal("0"))
 
+    def test_operating_profit_counts_other_asset_impairment_once(self):
+        top_level = "is.OtherAssetImpairmentLosses"
+        cost_detail = "is.TotalCosts.OtherAssetImpairmentLosses"
+        for item_id, total_costs, impairment in (
+            (top_level, 30, 4), (top_level, -30, -4), (cost_detail, 34, 4),
+        ):
+            with self.subTest(item_id=item_id, impairment=impairment):
+                values = {
+                    "is.TotalRevenue": Decimal(100),
+                    "is.TotalCosts": Decimal(total_costs),
+                    item_id: Decimal(impairment),
+                    "is.OperatingProfit": Decimal(66),
+                }
+                equations = income_equations(ParsedStatement(amounts=values), {"pdf_hash": "test", "issues": []})
+                equation = next(equation for equation in equations if equation.name == "operating_profit")
+                check = self.check(equation, values)
+                self.assertTrue(check["passed"])
+                self.assertNotIn(cost_detail, check["coefficients"])
+                if item_id == top_level:
+                    self.assertEqual(check["coefficients"][top_level], -1 if impairment > 0 else 1)
+                else:
+                    self.assertNotIn(top_level, check["coefficients"])
+
     def test_joint_changes_reconcile_without_changing_fixed_terms_or_amounts(self):
         equation = Equation("subtotal", "is.OperatingProfit", (("is.OtherIncome", 1), ("is.AssetImpairmentLosses", -1), ("is.AssetDisposalGains", -1)),
                             coefficient_options=(("is.AssetImpairmentLosses", (-1, 1)), ("is.AssetDisposalGains", (-1, 1))))

@@ -132,12 +132,19 @@ is.TotalRevenue|营业收入合计
 is.TotalCosts|营业支出
 is.TotalCosts.TaxesAndSurcharges|税金及附加
 is.TotalCosts.BusinessAndAdministrationCosts|业务及管理费
+
+is.OperatingProfitBIL|减值损失前营业利润
+
 is.TotalCosts.CreditImpairmentLosses|信用减值损失
 is.TotalCosts.AssetImpairmentLosses|资产减值损失
 is.TotalCosts.OtherAssetImpairmentLosses|其他资产减值损失
 
 is.TotalCosts.OtherBusinessCosts|其他业务成本
 is.TotalCosts.OtherBusinessCosts|其他业务支出
+
+is.OperatingProfitBIL|减值损失前营业利润
+is.CreditImpairmentLosses|信用减值损失
+is.OtherAssetImpairmentLosses|其他资产减值损失
 
 is.TotalCosts|营业支出合计
 is.OperatingProfit|营业利润

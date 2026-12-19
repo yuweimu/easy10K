@@ -81,6 +81,8 @@ CREATE TABLE IF NOT EXISTS balance_sheet_items (
     stock_code VARCHAR(12) NOT NULL,
     reporting_date DATE NOT NULL,
     item_id TEXT NOT NULL,
+    md_line INT NOT NULL DEFAULT 0,
+    md_item_name TEXT,
     amount NUMERIC(20, 2) NOT NULL,
     CONSTRAINT balance_sheet_items_stock_date_item_key
         UNIQUE (stock_code, reporting_date, item_id)
@@ -109,6 +111,8 @@ CREATE TABLE IF NOT EXISTS income_statement_items (
     stock_code VARCHAR(12) NOT NULL,
     reporting_date DATE NOT NULL,
     item_id TEXT NOT NULL,
+    md_line INT NOT NULL DEFAULT 0,
+    md_item_name TEXT,
     amount NUMERIC(28, 8) NOT NULL,
     CONSTRAINT income_statement_items_stock_date_item_key
         UNIQUE (stock_code, reporting_date, item_id)
@@ -135,10 +139,23 @@ CREATE TABLE IF NOT EXISTS cash_flow_statement_items (
     stock_code VARCHAR(12) NOT NULL,
     reporting_date DATE NOT NULL,
     item_id TEXT NOT NULL,
+    md_line INT NOT NULL DEFAULT 0,
+    md_item_name TEXT,
     amount NUMERIC(28, 8) NOT NULL,
     CONSTRAINT cash_flow_statement_items_stock_date_item_key
         UNIQUE (stock_code, reporting_date, item_id)
 );
+
+-- Older databases may not yet have Markdown source positions.
+ALTER TABLE balance_sheet_items
+    ADD COLUMN IF NOT EXISTS md_line INT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS md_item_name TEXT;
+ALTER TABLE income_statement_items
+    ADD COLUMN IF NOT EXISTS md_line INT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS md_item_name TEXT;
+ALTER TABLE cash_flow_statement_items
+    ADD COLUMN IF NOT EXISTS md_line INT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS md_item_name TEXT;
 
 -- Item IDs are opaque identifiers, not numbers; store them as text.
 DO $$

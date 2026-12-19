@@ -101,6 +101,14 @@ class StatementRow:
     amount_column: int
     is_final_total: bool = False
 
+    @property
+    def markdown_source(self) -> tuple[int, str]:
+        caption = self.cells[0]
+        if clean_cell_text(caption) != self.original_label:
+            # The reader may have joined a caption wrapped over multiple rows.
+            caption = self.original_label
+        return self.line, caption
+
 
 def read_statement_rows(markdown, resolver, issues, reporting_date=None):
     """Yield normalized rows while retaining layout evidence and source positions."""
