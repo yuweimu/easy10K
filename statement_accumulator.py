@@ -304,21 +304,15 @@ class BalanceSheetAccumulator:
 
     def add(self, item_id, amount, label, raw, *, markdown_source=(0, None)):
         previous = self.state.amounts.get(item_id)
-        if previous is not None:
-            if item_id in ('bs.Asset.Current.07', 'bs.Asset.NonCurrent.OtherNoncurrentFinancialAssets'):
-                # Legacy asset captions may repeat a populated row with a zero placeholder.
-                if amount == 0 and previous != 0:
-                    return False
-                if previous == 0 and amount not in (None, 0):
-                    self.state.amounts[item_id] = amount
-                    self.state.original_names[item_id] = raw
-                    self.state.markdown_sources[item_id] = markdown_source
-                    return False
-            if (amount is not None
+        if previous is not None and (previous != 0 or not amount):
+            if (amount
                     and abs(previous - amount) >= BALANCE_SHEET_DUPLICATE_AMOUNT_TOLERANCE):
                 item_name = self.chart._items_by_id[item_id].name
                 self.state.issues.append(f"Conflicting amounts for item {item_id}({item_name}): {previous} and {amount}")
             return False
+        if previous == 0:
+            self.state.shifted_items.discard(item_id)
+            self.state.ambiguous_rows.pop(item_id, None)
         self.state.amounts[item_id] = amount
         self.state.labels[item_id] = self.chart._items_by_id[item_id].name
         self.state.original_names[item_id] = raw

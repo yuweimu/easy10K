@@ -93,6 +93,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
             self.assertEqual(storage.store_extraction_audit.call_count, len(results))
             for call, entry in zip(storage.store_extraction_audit.call_args_list, results):
                 self.assertEqual(call.args, (entry["pdf_hash"], entry["issues"], entry["statements"]))
+                self.assertEqual(call.kwargs, {"warnings": entry.get("warnings")})
             storage_class.return_value.__exit__.assert_called_once()
             extract.assert_not_called()
 
@@ -295,7 +296,8 @@ class AuditPDFExtractionTests(unittest.TestCase):
                                          text="货币资金  1.00  1.00  1.00  1.00")
         result = audit_report(report, Path("2025.pdf"))
         self.assertEqual(result["statements"]["balance_sheet"]["missing_decimal_sum"], 3)
-        self.assertEqual(len(result["issues"]), 3)
+        self.assertEqual(len(result["issues"]), 2)
+        self.assertEqual(len(result["warnings"]), 1)
 
     def test_amount_warning_suggests_markdown_labels_without_clearing_the_gap(self):
         amounts = ["11,215,775,785.85", "9,650,002,513.09", "32,412,303,335.96", "26,571,354,958.67"]
@@ -307,13 +309,38 @@ class AuditPDFExtractionTests(unittest.TestCase):
         )
         report = ReportExtraction("report.pdf", income_statement=statement)
         result = audit_report(report, Path(report.pdf_file))
-        issue = next(issue for issue in result["issues"] if "numeric amounts missing" in issue)
+        issue = next(issue for issue in result["warnings"] if "numeric amounts missing" in issue)
         self.assertIn(f"— 1.持续经 [Markdown: {continuing}] (.text line 1): Counter(", issue)
         self.assertEqual(result["statements"]["income_statement"]["missing_numeric_amount_sum"], 4)
 
         statement.text = "  ".join(["未匹配项目", *amounts])
-        issues = audit_report(report, Path(report.pdf_file))["issues"]
-        self.assertTrue(any(f"未匹配项目 [Markdown: 五、净利润; {continuing}]" in issue for issue in issues))
+        warnings = audit_report(report, Path(report.pdf_file))["warnings"]
+        self.assertTrue(any(f"未匹配项目 [Markdown: 五、净利润; {continuing}]" in warning
+                            for warning in warnings))
+
+    def test_amount_gap_threshold_counts_source_lines_across_statements(self):
+        report = sample_report()
+        income_line = "营业收入  1.00  2.00  3.00  4.00"
+        balance_line = "货币资金  5.00  6.00  7.00  8.00"
+        for key, label in (("income_statement", "营业收入"), ("balance_sheet", "货币资金")):
+            getattr(report, key).rows[1:3] = [[label, "", ""], [label, "", ""]]
+
+        report.income_statement.text = "\n".join([income_line] * 2)
+        report.balance_sheet.text = balance_line
+        flagged = {}
+        result = audit_report(report, Path(report.pdf_file), flagged=flagged)
+        self.assertEqual(result["issues"], [])
+        self.assertEqual(len(result["warnings"]), 3)
+        self.assertEqual(flagged, {})
+        self.assertEqual(result["statements"]["income_statement"]["missing_numeric_amount_sum"], 8)
+        self.assertIn("PASS with warnings\n  - WARNING:",
+                      _format_audit_issues(result["issues"], warnings=result["warnings"]))
+
+        report.balance_sheet.text = "\n".join([balance_line] * 2)
+        result = audit_report(report, Path(report.pdf_file), flagged=flagged)
+        self.assertEqual(len(result["issues"]), 4)
+        self.assertEqual(result["warnings"], [])
+        self.assertEqual(set(flagged), {"income_statement", "balance_sheet"})
 
     def test_caption_fragment_matches_only_a_unique_unused_row_with_ordered_amounts(self):
         short = "（一）归属于母公司所有者的"
@@ -430,7 +457,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
         )
         report = ReportExtraction("report.pdf", income_statement=statement)
         result = audit_report(report, Path(report.pdf_file))
-        issue = next(issue for issue in result["issues"] if "numeric amounts missing" in issue)
+        issue = next(issue for issue in result["warnings"] if "numeric amounts missing" in issue)
         self.assertIn(f"— {label} (.text line 1): Counter({dict.fromkeys(amounts, 1)})", issue)
         with redirect_stdout(io.StringIO()) as output:
             _print_flagged_markdown(report, {})
@@ -443,7 +470,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
         label = '1.持续经营净利润（净亏损以“－”号填列）'
         statement = Statement("合并利润表", text=f'{values_line}\n净利润（净亏损以\n“－”号填列）\n营业收入')
         report = ReportExtraction("report.pdf", income_statement=statement)
-        issue = next(issue for issue in audit_report(report, Path(report.pdf_file))["issues"]
+        issue = next(issue for issue in audit_report(report, Path(report.pdf_file))["warnings"]
                      if "numeric amounts missing" in issue)
         self.assertIn(f"— {label} (.text line 1): Counter({dict.fromkeys(amounts, 1)})", issue)
 
@@ -560,6 +587,21 @@ class AuditPDFExtractionTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output, patch("sys.stdout.isatty", return_value=True):
             _print_flagged_markdown(report, {})
         self.assertIn(f"\033[38;5;208m|{prefix}{suffix}  |  {amount}  |  {amount}|\033[0m", output.getvalue())
+
+    def test_note_only_source_caption_does_not_require_matching_amounts(self):
+        report = sample_report()
+        report.income_statement = Statement(
+            "合并利润表",
+            rows=[["项目", "本期", "上期"], ["公允价值变动收益", "136,803,316.00", "105,233,320.00"],
+                  ["投资收益", "20.00", ""]],
+            text="七、70  136,803,316.00  105,233,320.00\n投资收益  20.00  10.00",
+        )
+
+        result = audit_report(report, Path(report.pdf_file))
+
+        amounts = result["statements"]["income_statement"]
+        self.assertEqual(amounts["missing_numeric_amount_examples"], ["10.00"])
+        self.assertFalse(any("七、70" in issue for issue in result["issues"]))
 
     def test_empty_duplicate_label_does_not_consume_populated_source_row(self):
         report = sample_report()
@@ -887,7 +929,7 @@ class AuditPDFExtractionTests(unittest.TestCase):
         self.assertEqual(_source_amount_gaps(statement, family, source), [])
         statement.rows[:] = [[prefix, *amounts]]
         entry = audit_report(ReportExtraction("report.pdf", balance_sheet=statement), Path("report.pdf"))
-        issue = next(issue for issue in entry["issues"] if "numeric amounts missing" in issue)
+        issue = next(issue for issue in entry["warnings"] if "numeric amounts missing" in issue)
         self.assertIn(f"— {prefix + suffix} [Markdown: {prefix}] (.text line 1): Counter(", issue)
 
     def test_label_without_amounts_can_wrap_over_multiple_continuation_lines(self):

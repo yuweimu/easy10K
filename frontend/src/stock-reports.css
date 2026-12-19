@@ -102,6 +102,17 @@ td { color: #505a70; font-size: .84rem; }
 td:first-child, code { font-variant-numeric: tabular-nums; }
 code { color: #51488e; }
 .copyable-cell { white-space: nowrap; }
+.markdown-cell { min-width: 340px; }
+.stock-md-export-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stock-md-export-button, .stock-md-remove-button { padding: 4px 8px; font-size: .7rem; white-space: nowrap; }
+.stock-md-export-button.is-exported { border-color: #f2b765; background: #fff3df; color: #a85b00; }
+.stock-md-remove-button { display: inline-flex; align-items: center; justify-content: center; width: 29px; height: 27px; padding: 4px; color: #9b3030; border-color: #f0caca; background: #fff; }
+.stock-md-remove-button:hover:not(:disabled) { color: #fff; border-color: #b42318; background: #b42318; }
+.stock-md-remove-button:focus-visible { outline: 2px solid #b42318; outline-offset: 2px; }
+.stock-md-remove-button:disabled { opacity: .55; }
+.stock-md-remove-button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
+.stock-md-remove-button[hidden] { display: none; }
+.stock-md-feedback { flex-basis: 100%; font-size: .72rem; }
 .copy-button { margin-left: 8px; padding: 4px 7px; background: #eeecf8; color: #51488e; font-size: .72rem; }
 .copy-button:disabled { background: #f4f5f8; color: #9aa1b0; }
 .stage-select { max-width: 150px; padding: 5px 24px 5px 8px; border: 1px solid transparent; border-radius: 7px; font: inherit; font-size: .76rem; font-weight: 650; cursor: pointer; }

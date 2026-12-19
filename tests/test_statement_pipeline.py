@@ -394,6 +394,19 @@ class SharedStatementPipelineTests(unittest.TestCase):
         self.assertEqual(state.amounts[item_id], Decimal("100"))
         self.assertEqual(state.issues, [])
 
+    def test_balance_sheet_duplicates_keep_the_nonzero_amount_without_double_counting(self):
+        item_id = 'bs.Asset.NonCurrent'
+        for first, second, line in (("100", "100.00", 2), ("0", "100", 3), ("100", "0", 2),
+                                    ("", "100", 3), ("100", "", 2)):
+            with self.subTest(first=first, second=second):
+                markdown = ("| 项目 | 期末余额 | 期初余额 |\n"
+                            f"| 非流动资产: | {first} | 10 |\n"
+                            f"| 非流动资产合计 | {second} | 10 |")
+                state = parse_statement(markdown, self.chart, "balance_sheet")
+                self.assertEqual(state.issues, [])
+                self.assertEqual(state.amounts[item_id], Decimal(100))
+                self.assertEqual(state.markdown_sources[item_id][0], line)
+
     def test_duplicate_amount_issues_include_the_chart_item_name(self):
         for statement, item_id, rows in (
                 ("balance_sheet", 'bs.Asset', (

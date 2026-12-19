@@ -655,11 +655,15 @@ class LineItemStorage:
             raise
         self._report_digestion_ready = True
 
-    def store_extraction_audit(self, pdf_hash: str, issues: list[str], statements: dict) -> None:
+    def store_extraction_audit(self, pdf_hash: str, issues: list[str], statements: dict, *,
+                               warnings: list[str] | None = None) -> None:
         """Save audit details and the resulting stage together for one report."""
         if not isinstance(pdf_hash, str) or not pdf_hash.strip():
             raise ValueError("PDF hash must be a nonblank string")
-        payload = json.dumps({"issues": issues, "statements": statements}, ensure_ascii=False)
+        audit = {"issues": issues, "statements": statements}
+        if warnings:
+            audit["warnings"] = warnings
+        payload = json.dumps(audit, ensure_ascii=False)
         stage = "AuditErr" if issues else "AuditOK"
         connection = self._connect()
         with connection.cursor() as cursor:
@@ -738,21 +742,25 @@ class LineItemStorage:
         return dict(items=items, total=total, page=page, page_size=page_size, total_pages=total_pages)
 
     def get_balance_sheet_stock_codes(self) -> list[dict]:
-        """List stocks with the minimum reporting-date count across all statements."""
+        """List balance-sheet stocks with their distinct cross-statement date counts."""
         with self._connect().cursor() as cursor:
             cursor.execute(
-                "SELECT bs.stock_code, LEAST(bs.report_count, COALESCE(inc.report_count, 0), "
-                "COALESCE(cf.report_count, 0)), metadata.stock_name, metadata.enrollment, "
+                "SELECT bs.stock_code, COALESCE(all_reports.report_count, 0), "
+                "metadata.stock_name, metadata.enrollment, "
                 "bs.reporting_dates FROM ("
-                "SELECT stock_code, COUNT(DISTINCT reporting_date) AS report_count, "
-                "ARRAY_AGG(DISTINCT reporting_date) AS reporting_dates FROM balance_sheet_items "
+                "SELECT stock_code, ARRAY_AGG(DISTINCT reporting_date) AS reporting_dates "
+                "FROM balance_sheet_items "
                 "WHERE stock_code IS NOT NULL AND stock_code <> '' GROUP BY stock_code) AS bs "
-                "LEFT JOIN (SELECT stock_code, COUNT(DISTINCT reporting_date) AS report_count "
-                "FROM income_statement_items WHERE stock_code IS NOT NULL AND stock_code <> '' "
-                "GROUP BY stock_code) AS inc ON inc.stock_code = bs.stock_code "
-                "LEFT JOIN (SELECT stock_code, COUNT(DISTINCT reporting_date) AS report_count "
-                "FROM cash_flow_statement_items WHERE stock_code IS NOT NULL AND stock_code <> '' "
-                "GROUP BY stock_code) AS cf ON cf.stock_code = bs.stock_code "
+                "LEFT JOIN (SELECT statement_reports.stock_code, "
+                "COUNT(DISTINCT statement_reports.reporting_date) AS report_count FROM ("
+                "SELECT stock_code, reporting_date FROM balance_sheet_items "
+                "WHERE stock_code IS NOT NULL AND stock_code <> '' UNION ALL "
+                "SELECT stock_code, reporting_date FROM income_statement_items "
+                "WHERE stock_code IS NOT NULL AND stock_code <> '' UNION ALL "
+                "SELECT stock_code, reporting_date FROM cash_flow_statement_items "
+                "WHERE stock_code IS NOT NULL AND stock_code <> ''"
+                ") AS statement_reports GROUP BY statement_reports.stock_code"
+                ") AS all_reports ON all_reports.stock_code = bs.stock_code "
                 "LEFT JOIN stock_metadata AS metadata ON metadata.stock_code = bs.stock_code "
                 "ORDER BY bs.stock_code"
             )

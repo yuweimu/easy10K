@@ -515,6 +515,15 @@ class LineItemStorageTests(unittest.TestCase):
             self.assertEqual(values[1:], (stage, pdf_hash))
         self.assertEqual(self.connection.commit.call_count, 2)
 
+    def test_store_extraction_audit_saves_warnings_without_failing(self):
+        with LineItemStorage("postgresql://test") as storage:
+            storage._report_digestion_ready = True
+            storage.store_extraction_audit("hash", [], {}, warnings=["amount gap"])
+        _, values = self.cursor.execute.call_args.args
+        self.assertEqual(json.loads(values[0]),
+                         {"issues": [], "statements": {}, "warnings": ["amount gap"]})
+        self.assertEqual(values[1:], ("AuditOK", "hash"))
+
     def test_store_extraction_audit_does_not_commit_failed_update(self):
         storage = LineItemStorage("postgresql://test")
         storage._report_digestion_ready = True

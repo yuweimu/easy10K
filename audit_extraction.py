@@ -32,6 +32,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 NUMBER = re.compile(r"(?<![\d.])[-−]?\d[\d,]*\.\d{2,}(?!\d)")
 PAGE_REPORT_HEADER = re.compile(r"(?:[^\d]*公司\s*)?20\d{2}\s*年.*报告(?:全文)?")
 PAGE_FRACTION = re.compile(r"\d+\s*[/／]\s*\d+")
+MAX_AMOUNT_WARNING_LINES = 3
 
 
 def _is_page_furniture(lines: list[str], index: int) -> bool:
@@ -51,7 +52,10 @@ def _is_page_furniture(lines: list[str], index: int) -> bool:
 def audit_report(report: ReportExtraction, pdf_path: Path, *,
                  flagged: dict[str, tuple[set[int], Counter[str]]] | None = None) -> dict:
     """Check metadata, statement structure, boundaries, and amount coverage."""
-    entry = {"file": str(pdf_path), "issues": [], "statements": {}}
+    entry = {"file": str(pdf_path), "issues": [], "warnings": [], "statements": {}}
+    amount_diagnostics: list[str] = []
+    amount_gap_lines: set[tuple[str, int]] = set()
+    amount_flags: dict[str, tuple[set[int], Counter[str]]] = {}
     for key in ("stock_code", "reporting_date"):
         entry[key] = getattr(report, key)
         if not entry[key]:
@@ -97,16 +101,17 @@ def audit_report(report: ReportExtraction, pdf_path: Path, *,
             entry["issues"].append(f"{key}{statement.pages}: too few rows ({len(statement.rows)})")
         if len(statement.pages) > 10:
             entry["issues"].append(f"{key}{statement.pages}: unusually long")
+        width_issues = table_width_issues(statement.rows)
         for gap in amount_gaps:
             if gap.missing and gap.source_index is not None:
+                amount_gap_lines.add((key, gap.source_index))
                 labels = _markdown_amount_candidates(statement, key, gap)
                 markdown_hint = f" [Markdown: {'; '.join(labels)}]" if labels else ""
-                entry["issues"].append(
+                amount_diagnostics.append(
                     f"{key}{statement.pages}: source numeric amounts missing or out of order in Markdown "
                     f"({len(gap.missing)}) — {gap.label}{markdown_hint} (.text line {gap.source_index + 1}): "
                     f"{Counter(gap.missing)}"
                 )
-        width_issues = table_width_issues(statement.rows)
         for row_number, expected_width, actual_width in width_issues:
             row = format_statement_markdown_row(statement.rows[row_number - 1])
             entry["issues"].append(
@@ -130,9 +135,19 @@ def audit_report(report: ReportExtraction, pdf_path: Path, *,
                 f"{key}{statement.pages}: source labels missing from Markdown: "
                 f"{examples}{suffix}"
             )
-        if flagged is not None and len(entry["issues"]) > issue_count:
-            flagged[key] = ({number for number, _, _ in width_issues},
-                            missing_source_amounts)
+        if flagged is not None:
+            evidence = ({number for number, _, _ in width_issues}, missing_source_amounts)
+            if len(entry["issues"]) > issue_count:
+                flagged[key] = evidence
+            if missing_source_amounts:
+                amount_flags[key] = evidence
+    # Count affected source lines across the report, not individual amount cells.
+    if len(amount_gap_lines) <= MAX_AMOUNT_WARNING_LINES:
+        entry["warnings"].extend(amount_diagnostics)
+    else:
+        entry["issues"].extend(amount_diagnostics)
+        if flagged is not None:
+            flagged.update(amount_flags)
     return entry
 
 
@@ -447,6 +462,10 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
 
 
 def _audit_label(value: str, family: str) -> str:
+    # A standalone note reference has no item label, even if stripping its
+    # section marker would leave a number that looks like a caption.
+    if CHINESE_NOTE_SUFFIX.fullmatch(" " + clean_cell_text(value)):
+        return ""
     label = normalize_statement_label(value.replace("＊", "*"))
     raw = re.sub(r"\s+", "", value).rstrip("*＊:：")
     # Source column annotations may be appended repeatedly to a caption.
@@ -1183,11 +1202,10 @@ def write_json(path: Path, data: object) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def _format_audit_issues(issues: list[str], *, width: int = 100) -> str:
+def _format_audit_issues(issues: list[str], *, warnings: list[str] | None = None,
+                         width: int = 100) -> str:
     """Render audit issues as compact, readable per-line diagnostics."""
-    if not issues:
-        return "PASS"
-    lines = []
+    lines = [] if issues else ["PASS with warnings" if warnings else "PASS"]
     missing_prefix = ": source labels missing from Markdown: "
     for issue in issues:
         if missing_prefix in issue:
@@ -1217,6 +1235,11 @@ def _format_audit_issues(issues: list[str], *, width: int = 100) -> str:
             continue
         lines.extend(textwrap.wrap(
             f"  - {issue}", width=width, subsequent_indent="    ",
+            break_long_words=False, break_on_hyphens=False,
+        ))
+    for warning in warnings or []:
+        lines.extend(textwrap.wrap(
+            f"  - WARNING: {warning}", width=width, subsequent_indent="    ",
             break_long_words=False, break_on_hyphens=False,
         ))
     return "\n".join(lines)
@@ -1342,9 +1365,10 @@ def audit_extracted_reports(output_dir: Path, pdf_hash: str | None = None,
                 entry["issues"].append(message)
             results.append(entry)
             write_json(output_dir / "audit.json", results)
-            storage.store_extraction_audit(row["pdf_hash"], entry["issues"], entry["statements"])
+            storage.store_extraction_audit(row["pdf_hash"], entry["issues"], entry["statements"],
+                                           warnings=entry.get("warnings"))
             print(f"{index}/{len(rows)} {row['pdf_hash']} {row['local_path']}:\n"
-                  f"{_format_audit_issues(entry['issues'])}", flush=True)
+                  f"{_format_audit_issues(entry['issues'], warnings=entry.get('warnings'))}", flush=True)
             if report is not None:
                 _print_flagged_markdown(report, flagged, verbose=verbose)
             _print_statement_audit_summary(
@@ -1401,7 +1425,7 @@ def audit_reports(input_dir: Path, output_dir: Path, *, cached: bool = False,
             entry["issues"].append("extraction exception")
         results.append(entry)
         print(f"{index}/{len(files)} {path.name}:\n"
-              f"{_format_audit_issues(entry['issues'])}", flush=True)
+              f"{_format_audit_issues(entry['issues'], warnings=entry.get('warnings'))}", flush=True)
         if report is not None:
             _print_flagged_markdown(report, flagged, verbose=verbose)
         _print_statement_audit_summary(
