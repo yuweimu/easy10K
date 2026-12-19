@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import re
 from statement_parsing import clean_cell_text, normalize_statement_label
-from statement_parsing import split_cells
+from statement_parsing import remove_chinese_caption_spacing, split_cells
 from statement_report_rules import SOURCE_INCOME_IGNORED_ROWS
 
 
@@ -107,7 +107,7 @@ class StatementRow:
         if clean_cell_text(caption) != self.original_label:
             # The reader may have joined a caption wrapped over multiple rows.
             caption = self.original_label
-        return self.line, caption
+        return self.line, remove_chinese_caption_spacing(caption)
 
 
 def read_statement_rows(markdown, resolver, issues, reporting_date=None):

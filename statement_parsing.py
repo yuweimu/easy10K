@@ -40,6 +40,26 @@ def table_width_issues(rows: list[list[str]]) -> list[tuple[int, int, int]]:
 
 NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 
+
+def remove_chinese_caption_spacing(caption: str) -> str:
+    """Remove PDF layout whitespace between Chinese characters in a caption."""
+    han = r"[\u3400-\u9fff\uf900-\ufaff]"
+    return re.sub(rf"(?<={han})\s+(?={han})", "", caption)
+
+
+def normalize_markdown_row_caption(line: str) -> str:
+    """Clean only a Markdown row's label, leaving columns and layout intact."""
+    if line.lstrip().startswith("|") and (cells := split_cells(line)) and cells[0]:
+        return line.replace(cells[0], remove_chinese_caption_spacing(cells[0]), 1)
+    return line
+
+
+def format_statement_markdown_row(row: list[str]) -> str:
+    """Render the given cells without adding or dropping columns."""
+    cells = [remove_chinese_caption_spacing(row[0]), *row[1:]] if row else []
+    return "| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |"
+
+
 def clean_cell_text(text: str) -> str:
     """Remove cell formatting and normalize punctuation and trailing formula markers."""
     text = re.sub(r"<br\s*/?>", "", text, flags=re.I)
@@ -101,17 +121,25 @@ def remove_bracket_content(text):
     pattern = r"\(.*?\)|（.*?）|\[.*?\]|【.*?】|\{.*?\}|｛.*?｝|《.*?》"
     return re.sub(pattern, "", text)
 
+def strip_statement_label_numbering(label: str) -> str:
+    return re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|\([一二三四五六七八九十\d]+\))+", "", label)
+
+
+def strip_statement_label_role(label: str) -> str:
+    return re.sub(r"^(?:其中|加|减):", "", label)
+
+
 def normalize_statement_label(text: str, *, balance_sheet: bool = False) -> str:
     """Normalize a source row label so every statement matches chart items.
     """
     label = replace_raw_aliases(re.sub(r"^\s*[-−－–—]+\s*", "", text))
     label = clean_cell_text(re.sub(r"【[^】]*(?:】|$)", "", label))
     label = re.sub(r"^[☆★]+", "", label)
-    label = re.sub(r"^(?:[一二三四五六七八九十\d]+[、.．]|\([一二三四五六七八九十\d]+\))+", "", label)
+    label = strip_statement_label_numbering(label)
     label = remove_bracket_content(label)
     label = label.replace("的", "")
     label = re.sub(r"^[=.．、]+", "", label)
-    label = re.sub(r"^(?:其中|加|减):", "", label)
+    label = strip_statement_label_role(label)
     label = re.sub(r"\([^()]*减少[^()]*\)", "", label)
     label = re.sub(r"\([^)]*(?:亏损|损失)[^)]*\)?$", "", label)
     label = re.sub(r"/?\([亏损]$", "", label)

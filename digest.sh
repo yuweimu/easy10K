@@ -9,6 +9,7 @@ EQUATION=""
 EQUATION="--equation"
 
 if [[ "$hash" =~ ^[0-9]{6}$ ]]; then
+    # python line_item_remove.py $hash
     python digest_bs.py $DRY_RUN $EQUATION --stock_code "$hash"
     # python digest_is.py $DRY_RUN $EQUATION --stock_code "$hash"
     # python digest_cf.py $DRY_RUN $EQUATION --stock_code "$hash"

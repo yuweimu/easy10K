@@ -119,7 +119,7 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict, ch
     if not isinstance(markdown, str) or not markdown.strip():
         return
 
-    from statement_parsing import clean_cell_text, parse_cell_amount, split_cells
+    from statement_parsing import clean_cell_text, normalize_markdown_row_caption, parse_cell_amount, split_cells
 
     issue_lines = {entry["line"] for entry in result.get("unmapped_rows", [])}
     failed_item_ids = set()
@@ -162,6 +162,7 @@ def _print_failed_statement_markdown(statement: str, row: dict, result: dict, ch
     chart_prefix = f"{chart.source_path.stem}." if chart is not None else ""
     for line_number, line in enumerate(lines, start=1):
         cells = split_cells(line) if line.strip().startswith("|") else []
+        line = normalize_markdown_row_caption(line)
         item = matching_item(cells) if cells else None
         item_id = item["item_id"] if item is not None else None
         if item_id is None and len(cells) >= 2 and chart is not None:

@@ -7,7 +7,7 @@ import digest_bs
 import digest_cf
 import digest_is
 from balance_sheet_item_resolver import BalanceSheetItemResolver
-from digest_cli import select_item_chart
+from digest_cli import _print_failed_statement_markdown, select_item_chart
 from line_item_chart import LineItemChart
 from statement_digestion import parse_statement
 from statement_models import Equation, ParsedStatement
@@ -31,6 +31,24 @@ class SharedStatementPipelineTests(unittest.TestCase):
                 state = parse_statement(markdown, self.chart, statement)
                 item, = serialize_statement_items(state, self.chart, statement, Decimal(1))
                 self.assertEqual((item["md_line"], item["md_item_name"]), (5, caption))
+
+    def test_digestion_removes_layout_spaces_from_chinese_captions(self):
+        statement = "cash_flow_statement"
+        spaced_caption = "支付其他与经营活动有关的 现金"
+        caption = "支付其他与经营活动有关的现金"
+        markdown = ("| 项目 | 附注 | 本期 | 上期 |\n"
+                    f"| {spaced_caption} | 60(1) | 9,012,158,197.61 | 9,015,412,761.18 |")
+        state = parse_statement(markdown, self.chart, statement)
+        items = serialize_statement_items(state, self.chart, statement, Decimal(1))
+        item, = items
+        self.assertEqual(item["item_id"], "cf.operating.Outflow.OtherCashPaid")
+        self.assertEqual((item["md_line"], item["md_item_name"]), (2, caption))
+        self.assertEqual(item["statement_amount"], "9012158197.61")
+
+        with redirect_stdout(io.StringIO()) as output:
+            _print_failed_statement_markdown(statement, {statement: markdown}, {"passed": False, "items": items})
+        self.assertIn(f"| {caption} | 60(1) | 9,012,158,197.61 | 9,015,412,761.18 |", output.getvalue())
+        self.assertNotIn(spaced_caption, output.getvalue())
 
     def test_markdown_source_follows_replacement_and_is_unset_for_derived_amounts(self):
         markdown = (

@@ -29,6 +29,40 @@ def heading_evidence(title, lines=()):
 
 
 class PDFExtractTests(unittest.TestCase):
+    def test_continuation_grid_ignores_only_missing_cell_positions(self):
+        rows = [
+            ["资产处置收益", "55", "3,106,625.19", "388,852.05", None],
+            ["六、其他综合收益的税后净额", "59", "-74,127.66", None, "-3,854,497.18"],
+            ["（一）按经营持续性分类", None, None, None, None],
+        ]
+        self.assertEqual(clean_rows(rows, table_width=4), [
+            ["资产处置收益", "55", "3,106,625.19", "388,852.05"],
+            ["六、其他综合收益的税后净额", "59", "-74,127.66", "-3,854,497.18"],
+            ["（一）按经营持续性分类", "", "", ""],
+        ])
+
+    def test_continuation_grid_keeps_an_actual_extra_column(self):
+        rows = [["项目甲", "1", "2", None, "3"], ["项目乙", "4", "5", "6", "7"]]
+        self.assertEqual(clean_rows(rows, table_width=4), [
+            ["项目甲", "1", "2", "", "3"], ["项目乙", "4", "5", "6", "7"],
+        ])
+
+    def test_continuation_joins_a_wrapped_parenthetical_caption_without_moving_values(self):
+        from extract import _combine_continuation_rows
+
+        prefix = '信用减值损失（损失以“-”'
+        values = ["54", "17,234,379.37", "-23,248,436.03"]
+        suffix = ["号填列）", "", "", ""]
+        self.assertEqual(_combine_continuation_rows([[prefix, *values], suffix], "income_statement"),
+                         [[prefix + suffix[0], *values]])
+        completed = [prefix + suffix[0], *values]
+        self.assertEqual(_combine_continuation_rows([completed, suffix], "income_statement"),
+                         [completed, suffix])
+        self.assertEqual(_combine_continuation_rows(
+            [["固定资产（仅含", "", "100", "80"], ["自用部分）", "", "", ""]],
+            "balance_sheet",
+        ), [["固定资产（仅含自用部分）", "", "100", "80"]])
+
     def test_short_balance_sheet_text_continuation_uses_existing_statement_context(self):
         from extract import _recover_balance_sheet_text_tables
 
@@ -1204,6 +1238,15 @@ class PDFExtractTests(unittest.TestCase):
         self.assertEqual(markdown.count("123.45"), 1)
         self.assertIn("单位：元", markdown)
         self.assertNotIn("编制单位", markdown)
+
+    def test_markdown_removes_pdf_layout_spaces_from_chinese_captions_only(self):
+        row = ["收到其他与经营活动有关的 现金", "60 (1)", "4,712,295,194.89", "3,258,097,705.14"]
+        statement = Statement("合并现金流量表", rows=[["项目", "附注", "本期", "上期"], row])
+        self.assertIn(
+            "| 收到其他与经营活动有关的现金 | 60 (1) | 4,712,295,194.89 | 3,258,097,705.14 |",
+            statement.markdown(),
+        )
+        self.assertEqual(row[0], "收到其他与经营活动有关的 现金")
 
     def test_markdown_preserves_dates_units_and_text_fallback(self):
         statement = Statement("合并资产负债表", rows=[["项目", "金额"]],

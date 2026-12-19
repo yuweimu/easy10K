@@ -23,7 +23,10 @@ from extract import (BALANCE_SHEET_SECTION_LABELS, CHINESE_NOTE_SUFFIX, COMBINED
 from line_item_storage import LineItemStorage
 from exported_markdown import load_exported_statement_markdown
 from report_metadata import match_filename_reporting_date
-from statement_parsing import normalize_statement_label, split_cells, table_width_issues
+from statement_parsing import (
+    clean_cell_text, format_statement_markdown_row, normalize_markdown_row_caption, normalize_statement_label,
+    split_cells, strip_statement_label_numbering, strip_statement_label_role, table_width_issues,
+)
 
 PROJECT_DIR = Path(__file__).resolve().parent
 NUMBER = re.compile(r"(?<![\d.])[-−]?\d[\d,]*\.\d{2,}(?!\d)")
@@ -74,7 +77,8 @@ def audit_report(report: ReportExtraction, pdf_path: Path, *,
             continue
         issue_count = len(entry["issues"])
         source_rows = _statement_source_amount_rows(statement, key)
-        amount_gaps = _source_amount_gaps(statement, key, source_rows)
+        fragment_matches: set[int] = set()
+        amount_gaps = _source_amount_gaps(statement, key, source_rows, fragment_matches=fragment_matches)
         missing_source_amounts = Counter(value for gap in amount_gaps for value in gap.missing)
         missing_numbers = Counter(value for value in missing_source_amounts.elements()
                                   if NUMBER.fullmatch(value.strip("()")))
@@ -95,16 +99,19 @@ def audit_report(report: ReportExtraction, pdf_path: Path, *,
             entry["issues"].append(f"{key}{statement.pages}: unusually long")
         for gap in amount_gaps:
             if gap.missing and gap.source_index is not None:
+                labels = _markdown_amount_candidates(statement, key, gap)
+                markdown_hint = f" [Markdown: {'; '.join(labels)}]" if labels else ""
                 entry["issues"].append(
                     f"{key}{statement.pages}: source numeric amounts missing or out of order in Markdown "
-                    f"({len(gap.missing)}) — {gap.label} (.text line {gap.source_index + 1}): "
+                    f"({len(gap.missing)}) — {gap.label}{markdown_hint} (.text line {gap.source_index + 1}): "
                     f"{Counter(gap.missing)}"
                 )
         width_issues = table_width_issues(statement.rows)
         for row_number, expected_width, actual_width in width_issues:
+            row = format_statement_markdown_row(statement.rows[row_number - 1])
             entry["issues"].append(
                 f"{key}{statement.pages}: row {row_number} has {actual_width} columns; "
-                f"expected {expected_width}"
+                f"expected {expected_width}({row})"
             )
         source_lines = statement.text.splitlines()
         # Any source label absent from the Markdown is a blocking audit issue,
@@ -112,6 +119,7 @@ def audit_report(report: ReportExtraction, pdf_path: Path, *,
         # non-blocking review warnings.
         missing_label_lines = _missing_source_label_lines(
             statement, key, source_lines, include_label_only=True, source_rows=source_rows,
+            fragment_matches=fragment_matches,
         )
         if missing_label_lines:
             examples = [re.sub(r"\s+", " ", source_lines[number]).strip()
@@ -181,11 +189,33 @@ class _AmountGap:
     markdown_row: int | None
     missing: list[str]
     wrapped_label_indices: tuple[int, ...] = ()
+    source_amounts: tuple[str, ...] = ()
+
+
+def _markdown_amount_candidates(statement: Statement, family: str, gap: _AmountGap) -> list[str]:
+    """Rank rows containing the flagged amounts without changing audit matching."""
+    source_amounts = Counter(gap.source_amounts)
+    missing_amounts = Counter(gap.missing)
+    source_label = _audit_label(gap.label, family)
+    candidates = []
+    for label, *cells in filter(None, statement.rows):
+        amounts = Counter(_amount_values(cells))
+        if not label or not missing_amounts <= amounts:
+            continue
+        normalized = _audit_label(label, family)
+        rank = (amounts == source_amounts, source_amounts <= amounts,
+                normalized == source_label, normalized.startswith(source_label))
+        candidates.append((rank, label))
+    if not candidates:
+        return []
+    best_rank = max(rank for rank, _ in candidates)
+    return list(dict.fromkeys(label for rank, label in candidates if rank == best_rank))
 
 
 def _source_amount_gaps(statement: Statement, family: str,
-                        source_rows: list[_SourceAmountRow]) -> list[_AmountGap]:
-    """Match each label's rows in occurrence order without borrowing values."""
+                        source_rows: list[_SourceAmountRow], *,
+                        fragment_matches: set[int] | None = None) -> list[_AmountGap]:
+    """Match exact captions in order, then check fragments against unused rows."""
     by_label: dict[str, deque[tuple[int, str, list[str]]]] = defaultdict(deque)
     for row_number, row in enumerate(statement.rows, 1):
         if (row and not re.fullmatch(r"项\s*目|科\s*目|附\s*注", row[0].strip())
@@ -211,22 +241,89 @@ def _source_amount_gaps(statement: Statement, family: str,
         missing = _amounts_missing_in_order(source, markdown)
         extra = bool(Counter(markdown) - Counter(source))
         if missing or extra:
-            gaps.append(_AmountGap(row.index, cells[0], matched_row, missing, row.wrapped_label_indices))
+            gaps.append(_AmountGap(row.index, cells[0], matched_row, missing, row.wrapped_label_indices,
+                                   source_amounts=tuple(source)))
+    # Exact matches have already claimed their rows. Never use an amount
+    # found in a different row to repair an existing caption match.
+    unused_rows = {row_number: (label, tuple(values))
+                   for counterparts in by_label.values()
+                   for row_number, label, values in counterparts if values}
+    complete_labels = _audit_statement_labels(statement, family) if unused_rows and gaps else set()
+    unmatched = []
+    for gap in gaps:
+        if gap.markdown_row is not None or _audit_label(gap.label, family) in complete_labels:
+            unmatched.append(gap)
+            continue
+        fragment = clean_cell_text(gap.label)
+        candidates = [row_number for row_number, (caption, values) in unused_rows.items()
+                      if gap.source_amounts == values and fragment and fragment in clean_cell_text(caption)]
+        if len(candidates) == 1:
+            del unused_rows[candidates[0]]
+            if fragment_matches is not None and gap.source_index is not None:
+                fragment_matches.update((gap.source_index, *gap.wrapped_label_indices))
+        else:
+            unmatched.append(gap)
     if statement.text.strip():
-        for counterparts in by_label.values():
-            for row_number, label, values in counterparts:
-                if values:
-                    gaps.append(_AmountGap(None, label, row_number, []))
-    return gaps
+        unmatched.extend(_AmountGap(None, label, row_number, [])
+                         for row_number, (label, _) in unused_rows.items())
+    return unmatched
+
+
+def _parenthesis_balance(text: str) -> int:
+    return text.count("(") + text.count("（") - text.count(")") - text.count("）")
+
+
+def _raw_caption_key(caption: str) -> str:
+    """Ignore row markers without rewriting the words of an unfinished caption."""
+    return strip_statement_label_role(strip_statement_label_numbering(clean_cell_text(caption)))
+
+
+def _following_caption(prefix, lines, index, complete_labels, raw_labels, label_key):
+    """Join consecutive label-only fragments if they complete a chart caption."""
+    fragments = []
+    fragment_indices = []
+    open_parentheses = _parenthesis_balance(prefix)
+    for following_index in range(index + 1, len(lines)):
+        fragment = lines[following_index].strip()
+        if not fragment or _is_page_furniture(lines, following_index):
+            continue
+        balance_change = _parenthesis_balance(fragment)
+        if re.search(r"\s{2,}", fragment) or not re.search(r"[\u3400-\u9fff]", fragment):
+            break
+        raw_label = _raw_caption_key(prefix + "".join(fragments) + fragment)
+        # A fragment may normalize to a standalone heading, even though its
+        # original wording only matches the end of the complete chart caption.
+        if (label_key(fragment) in complete_labels and balance_change <= 0
+                and (raw_label not in raw_labels or _raw_caption_key(fragment) in raw_labels)):
+            break
+        fragments.append(fragment)
+        fragment_indices.append(following_index)
+        open_parentheses += balance_change
+        suffix = "".join(fragments)
+        caption = _join_label_across_amounts(prefix, suffix, complete_labels, label_key=label_key)
+        if caption and open_parentheses == 0:
+            return caption, tuple(fragment_indices)
+        partial_label = label_key(prefix + suffix)
+        # Normalization may rewrite a word only when its last character arrives.
+        if not ((partial_label and any(name.startswith(partial_label) for name in complete_labels))
+                or (raw_label and any(name.startswith(raw_label) for name in raw_labels))):
+            break
+    return None
 
 
 def _statement_source_amount_rows(statement: Statement, family: str) -> list[_SourceAmountRow]:
     """Extract labeled numeric rows solely from the saved statement text."""
-    complete_labels = _audit_statement_labels(statement, family)
     label_key = partial(_audit_label, family=family)
+    chart_captions = _audit_chart_captions(statement, family)
+    complete_labels = {label_key(caption) for caption in chart_captions}
+    raw_labels = {_raw_caption_key(caption) for caption in chart_captions}
     text_rows: list[_SourceAmountRow] = []
     text_lines = statement.text.splitlines()
     for line_index, line in enumerate(text_lines):
+        # A footer such as "13 / 18" also ends in a parseable number.
+        # Exclude page furniture before interpreting any financial cells.
+        if _is_page_furniture(text_lines, line_index):
+            continue
         # An amounts-only line can sit between the two pieces of a label.
         fields = line.split()
         if fields and all(COMBINED_AMOUNT.fullmatch(field) for field in fields):
@@ -309,17 +406,13 @@ def _statement_source_amount_rows(statement: Statement, family: str) -> list[_So
             if trailing_label and joined_label in complete_labels:
                 cells[0] += trailing_label
                 cells = cells[:numeric_indexes[-1] + 1]
-            elif not wrapped_indices and _audit_label(cells[0], family) not in complete_labels:
-                # The label can also finish on a later line without amounts.
-                for following_index in range(line_index + 1, len(text_lines)):
-                    fragment = text_lines[following_index].strip()
-                    if not fragment or _is_page_furniture(text_lines, following_index):
-                        continue
-                    if (not re.search(r"\s{2,}", fragment)
-                            and _audit_label(cells[0] + fragment, family) in complete_labels):
-                        cells[0] += fragment
-                        wrapped_indices = (following_index,)
-                    break
+            elif not wrapped_indices:
+                # Join source fragments before comparing with Markdown, even
+                # when Markdown omits the complete caption or its amounts.
+                if following := _following_caption(
+                    cells[0], text_lines, line_index, complete_labels, raw_labels, label_key,
+                ):
+                    cells[0], wrapped_indices = following
             # Paired statements may reprint the previous page's last subtotal
             # above the new page's rows. The extractor keeps only one copy.
             if (text_rows and cells == text_rows[-1].cells
@@ -352,14 +445,18 @@ def _audit_label(value: str, family: str) -> str:
     return label
 
 
-def _audit_statement_labels(statement: Statement, family: str) -> set[str]:
-    names = {_audit_label(name, family) for name in _statement_item_names(family)}
+def _audit_chart_captions(statement: Statement, family: str) -> list[str]:
+    names = _statement_item_names(family)
     if family in {"cash_flow_statement", "income_statement"} and (
         statement.title in EXPLICIT_BANK_STATEMENT_TITLES
         or any(GROUP_AND_BANK_SCOPE.fullmatch(line.strip()) for line in statement.text.splitlines())
     ):
-        names.update(_audit_label(name, family) for name in _bank_statement_item_names(family))
+        names.extend(_bank_statement_item_names(family))
     return names
+
+
+def _audit_statement_labels(statement: Statement, family: str) -> set[str]:
+    return {_audit_label(name, family) for name in _audit_chart_captions(statement, family)}
 
 
 def _starts_separate_balance_sheet_row(prefix: str, label: str, family: str, complete_labels: set[str]) -> bool:
@@ -371,26 +468,32 @@ def _starts_separate_balance_sheet_row(prefix: str, label: str, family: str, com
 
 def _missing_source_label_lines(statement: Statement, family: str, lines: list[str], *,
                                 include_label_only: bool = False,
-                                source_rows: list[_SourceAmountRow] | None = None) -> set[int]:
+                                source_rows: list[_SourceAmountRow] | None = None,
+                                fragment_matches: set[int] | None = None) -> set[int]:
     """Locate source-text labels absent from the extracted table's label column."""
     def normalized_label(value: str) -> str:
         return _audit_label(value, family)
 
     markdown_labels = {normalized_label(row[0]) for row in statement.rows if row}
-    known_labels = _audit_statement_labels(statement, family)
+    markdown_captions = {clean_cell_text(row[0]) for row in statement.rows if row}
+    chart_captions = _audit_chart_captions(statement, family)
+    known_labels = {normalized_label(caption) for caption in chart_captions}
+    raw_labels = {_raw_caption_key(caption) for caption in chart_captions}
     # Chart labels define valid complete labels. A coincidental Markdown row
     # such as the fragment "税后净额" must not count as the source label.
     complete_labels = known_labels
     wrapped_labels: dict[str, set[str]] = {}
-    continuation_lines = set()
+    continuation_lines = set(fragment_matches or ())
     missing_lines = set()
     if source_rows is None:
         source_rows = _statement_source_amount_rows(statement, family)
     for row in source_rows:
-        if len(row.wrapped_label_indices) >= 2:
+        if row.wrapped_label_indices and row.index not in continuation_lines:
             evidence = (row.index, *row.wrapped_label_indices)
-            continuation_lines.update(evidence)
-            if normalized_label(row.cells[0]) not in markdown_labels:
+            if normalized_label(row.cells[0]) in markdown_labels:
+                continuation_lines.update(evidence)
+            elif len(row.wrapped_label_indices) >= 2:
+                continuation_lines.update(evidence)
                 missing_lines.update(evidence)
     for index, line in enumerate(lines):
         if index in continuation_lines:
@@ -427,6 +530,21 @@ def _missing_source_label_lines(statement: Statement, family: str, lines: list[s
                 while end and COMBINED_AMOUNT.fullmatch(fields[end - 1]):
                     end -= 1
                 if end == len(fields):
+                    # A label-only fragment is covered by a longer Markdown
+                    # caption, even if the fragment is itself a chart caption.
+                    # This does not establish a match for any amounts.
+                    fragment = clean_cell_text(label_text)
+                    if (fragment and not _amount_values(fields)
+                            and any(fragment in caption for caption in markdown_captions)):
+                        continue
+                    if len(aligned_cells) == 1 and (following := _following_caption(
+                        label_text, lines, index, known_labels, raw_labels, normalized_label,
+                    )):
+                        caption, fragment_indices = following
+                        continuation_lines.update(fragment_indices)
+                        if include_label_only and normalized_label(caption) not in markdown_labels:
+                            missing_lines.add(index)
+                        continue
                     # Look for a chart-recognized continuation first: a
                     # prefix can itself match a chart heading in Markdown.
                     suffix = ""
@@ -588,6 +706,7 @@ def _print_flagged_markdown(report: ReportExtraction,
         return f"\033[{color}m{line}\033[0m" if use_color else line
 
     def highlight_inserted_markdown(line: str) -> str:
+        line = normalize_markdown_row_caption(line)
         return f"\033[38;5;208m{line}\033[0m" if use_color else line
 
     numeric_cell = re.compile(
@@ -740,17 +859,21 @@ def _print_flagged_markdown(report: ReportExtraction,
             continue
         width_rows, _ = flagged.get(key, (set(), Counter()))
         source_rows = _statement_source_amount_rows(statement, key)
-        amount_gaps = _source_amount_gaps(statement, key, source_rows)
+        fragment_matches: set[int] = set()
+        amount_gaps = _source_amount_gaps(statement, key, source_rows, fragment_matches=fragment_matches)
         missing_labels = _missing_source_label_lines(
             statement, key, statement.text.splitlines(), include_label_only=True, source_rows=source_rows,
+            fragment_matches=fragment_matches,
         )
         if not (verbose or key in flagged or missing_labels or amount_gaps):
             continue
         amount_rows = {gap.markdown_row for gap in amount_gaps if gap.markdown_row is not None}
         affected_rows = width_rows | amount_rows
+        # Show the same cell counts that the audit measures, not a padded table.
+        markdown = statement.markdown(pad_rows=False).rstrip("\n")
         if affected_rows:
             # The Markdown renderer inserts one separator after its first row.
-            lines = statement.markdown().splitlines()
+            lines = markdown.splitlines()
             row_start = len(lines) - len(statement.rows) - 1
             for number in affected_rows:
                 index = row_start + number - 1 + (number > 1)
@@ -759,8 +882,6 @@ def _print_flagged_markdown(report: ReportExtraction,
                 color = "91" if number in width_rows else "96"
                 lines[index] = highlight(lines[index], color)
             markdown = "\n".join(lines)
-        else:
-            markdown = statement.markdown().rstrip("\n")
         lines = []
         for source_line in statement.text.splitlines(keepends=True):
             body = source_line.rstrip("\r\n")
@@ -792,7 +913,7 @@ def _print_flagged_markdown(report: ReportExtraction,
                 lines[index] = highlight(body) + line_ending
         inserted_markdown_rows = []
         consumed_continuations: set[int] = set()
-        split_rows = {row.wrapped_label_indices[0]: row for row in source_rows
+        split_rows = {min(row.index, *row.wrapped_label_indices): row for row in source_rows
                       if len(row.wrapped_label_indices) >= 2}
         for index in sorted(missing_labels):
             # All fragments can be highlighted, but together they suggest one row.
@@ -803,8 +924,9 @@ def _print_flagged_markdown(report: ReportExtraction,
                 replacement_position = None
                 replacement_label = ""
                 replacement_amounts = Counter()
-                if split_row.wrapped_label_indices[-1] < split_row.index:
-                    # The amounts line already has the final label fragment.
+                if (split_row.wrapped_label_indices[-1] < split_row.index
+                        or split_row.index < split_row.wrapped_label_indices[0]):
+                    # The amounts line already has the first or last label fragment.
                     # Replace that fragment without shifting the amount columns.
                     fragment = cell_spans(values_line)[0].group().strip()
                     replacement_position = split_row.index
@@ -1070,6 +1192,10 @@ def _format_audit_issues(issues: list[str], *, width: int = 100) -> str:
                 if suffix:
                     lines.append(f"    {suffix}")
                 continue
+        if "(|" in issue and issue.endswith("|)"):
+            # A Markdown row must stay on one line to show its cell boundaries.
+            lines.append(f"  - {issue}")
+            continue
         lines.extend(textwrap.wrap(
             f"  - {issue}", width=width, subsequent_indent="    ",
             break_long_words=False, break_on_hyphens=False,

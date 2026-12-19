@@ -31,7 +31,7 @@ from line_item_chart import LineItemChart
 from line_item_storage import LineItemStorage, ReportDigestionStage
 from exported_markdown import has_exported_markdown, markdown_source
 from report_sources import normalized_bbox, warm_statement_previews
-from statement_parsing import AMOUNT_UNIT_PATTERN, normalize_statement_label
+from statement_parsing import AMOUNT_UNIT_PATTERN, format_statement_markdown_row, normalize_statement_label
 
 
 GROUP_AND_BANK_PAIRED_TITLES = {
@@ -377,7 +377,17 @@ def _combine_continuation_rows(rows: list[list[str]], statement: str, *,
                 normalized = compact_label(merged_label)
                 raw_match = raw_merged in raw_names
                 if not raw_match and normalized == compact_label(label):
-                    break  # Normalization discarded the suffix; it did not confirm a join.
+                    # A stripped qualifier is evidence of a join only when
+                    # the next caption-only row closes an open parenthesis.
+                    raw_label = compact_raw_label(label)
+                    closes_qualifier = (
+                        normalized in names and not any(cell.strip() for cell in continuation[1:])
+                        and compact_label(continuation[0]) not in names
+                        and raw_label.count("(") > raw_label.count(")")
+                        and raw_merged.endswith(")") and raw_merged.count("(") == raw_merged.count(")")
+                    )
+                    if not closes_qualifier:
+                        break
                 if not raw_match and normalized not in names and not (
                         can_be_raw_item_name(label) and can_be_raw_item_name(merged_label)
                         or can_be_item_name(label) and can_be_item_name(merged_label)):
@@ -812,6 +822,27 @@ def _match_statement_heading(text: str, *, allow_embedded: bool = False) -> re.M
     return HEADING.fullmatch(heading) or (EMBEDDED_HEADING.fullmatch(heading) if allow_embedded else None)
 
 
+def _align_continuation_grid(rows: list[list[str | None]], width: int) -> list[list[str | None]]:
+    """Align a grid only if its physical cells agree with the known width."""
+    aligned_rows = []
+    for row in rows:
+        if len(row) <= width:
+            aligned_rows.append(row)
+            continue
+        # None is an absent physical cell, not an intentionally blank cell.
+        cells = [cell for cell in row if cell is not None]
+        if row[0] is None:
+            return rows
+        if len(cells) == width:
+            aligned_rows.append(cells)
+        elif len(cells) == 1:
+            # A caption merged across the row contributes no values.
+            aligned_rows.append([cells[0], *([""] * (width - 1))])
+        else:
+            return rows  # The next page may really have a different layout.
+    return aligned_rows
+
+
 def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
                reporting_date: str | None = None,
                table_width: int | None = None) -> list[list[str]]:
@@ -825,6 +856,8 @@ def clean_rows(rows: list[list[str | None]], *, statement: str | None = None,
     """
     if not rows:
         return []
+    if table_width is not None:
+        rows = _align_continuation_grid(rows, table_width)
     if statement == "balance_sheet":
         separated_rows = []
         for row in rows:
@@ -887,8 +920,8 @@ class Statement:
     amount_unit: str | None = None
     reporting_date: str | None = None
 
-    def markdown(self) -> str:
-        """Include the caption (notably currency units) and extracted tables."""
+    def markdown(self, *, pad_rows: bool = True) -> str:
+        """Render captions and rows, optionally preserving uneven row widths."""
         heading_dates = match_reporting_dates(self.text.splitlines()[0]) if self.text else []
         compact_text = re.sub(r"\s+", "", self.text)
         # PDF text extraction can concatenate the caption and the whole table
@@ -910,12 +943,13 @@ class Statement:
         caption = "\n".join(dict.fromkeys(captions))
         parts = [f"# {self.title}", caption if self.rows else compact_text]
         if self.rows:
-            width = max(map(len, self.rows))
-            rows = [row + [""] * (width - len(row)) for row in self.rows]
-            def format_row(row: list[str]) -> str:
-                return "| " + " | ".join(cell.replace("|", "\\|") for cell in row) + " |"
-            parts.extend([format_row(rows[0]), format_row(["---"] * width)])
-            parts.extend(format_row(row) for row in rows[1:])
+            rows = self.rows
+            if pad_rows:
+                width = max(map(len, rows))
+                rows = [row + [""] * (width - len(row)) for row in rows]
+            parts.extend([format_statement_markdown_row(rows[0]),
+                          format_statement_markdown_row(["---"] * len(rows[0]))])
+            parts.extend(format_statement_markdown_row(row) for row in rows[1:])
         return "\n\n".join(parts[:2]) + "\n\n" + "\n".join(parts[2:]) + "\n"
 
 

@@ -8,6 +8,8 @@ EQUATION="--equation"
 EQUATION=""
 
 # python run.py --reextract "$stock"
+
+python line_item_remove.py $stock
 python run.py "$stock"
 
 
