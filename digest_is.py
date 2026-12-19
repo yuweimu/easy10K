@@ -207,6 +207,7 @@ def repair_comprehensive_income(state):
                 values['is.NetProfit']
                 + (values.get('is.OCI') or Decimal(0))
             )
+            state.derived_items.add('is.TCI')
 
     # Some reports leave the ownership-level comprehensive-income total
     # blank while still reporting the corresponding net profit.  A blank OCI
@@ -222,6 +223,7 @@ def repair_comprehensive_income(state):
             if profit not in values or values[profit] is None:
                 continue
             values[total] = values[profit] + (values.get(other_income) or Decimal(0))
+            state.derived_items.add(total)
 
     required = (
         'is.TCI.ParentOwners',
@@ -289,6 +291,7 @@ def accounting_equations(state, result):
         children = [item_id for item_id in values if item_id_parent(item_id) == parent]
         if (parent not in values or values[parent] is None) and children:
             values[parent] = sum((values[item_id] or Decimal(0) for item_id in children), Decimal(0))
+            state.derived_items.add(parent)
 
     repair_comprehensive_income(state)
 

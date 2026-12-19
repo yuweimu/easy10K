@@ -107,6 +107,7 @@ def accounting_equations(state, result):
             check = evaluate_equation(zero_inflow, state, Decimal(0), Decimal(0))
             if check["passed"]:
                 values[inflow] = Decimal(0)
+                state.derived_items.add(inflow)
         # The outflow section may likewise be omitted when there were no
         # financing payments. Require an exact reconciliation and no reported
         # nonzero outflow detail before supplying the missing zero subtotal.
@@ -116,10 +117,12 @@ def accounting_equations(state, result):
                 and not any(amount for item_id, amount in values.items()
                             if item_id == outflow or is_item_descendant(item_id, outflow))):
             values[outflow] = Decimal(0)
+            state.derived_items.add(outflow)
         # A report may omit a net-flow subtotal when both corresponding
         # detail totals are explicitly zero; the net subtotal is then zero.
         if (parent not in values and values.get(inflow) == 0 and values.get(outflow) == 0):
             values[parent] = Decimal(0)
+            state.derived_items.add(parent)
         if parent in values:
             equations.append(Equation(
                 "net_cash_flow", parent, ((inflow, 1), (outflow, -1)),

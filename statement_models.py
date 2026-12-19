@@ -30,3 +30,9 @@ class Equation:
     coefficient_options: tuple[tuple[str, tuple[int, ...]], ...] = ()
     coefficient_groups: tuple[tuple[str, ...], ...] = ()
     warning_only: bool = False
+
+    def derived_operands(self, derived_items: set[str]) -> set[str]:
+        return derived_items.intersection([self.target, *(item_id for item_id, _ in self.terms)])
+
+    def is_advisory(self, derived_items: set[str]) -> bool:
+        return self.warning_only or bool(self.derived_operands(derived_items))

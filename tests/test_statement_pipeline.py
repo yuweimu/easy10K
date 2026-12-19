@@ -50,7 +50,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
         self.assertIn(f"| {caption} | 60(1) | 9,012,158,197.61 | 9,015,412,761.18 |", output.getvalue())
         self.assertNotIn(spaced_caption, output.getvalue())
 
-    def test_markdown_source_follows_replacement_and_is_unset_for_derived_amounts(self):
+    def test_markdown_source_follows_replacement_and_derived_amounts_are_not_serialized(self):
         markdown = (
             "| 项目 | 本期 | 上期 |\n| --- | --- | --- |\n"
             "| 发放贷款及垫款净减少额 | 0 | |\n"
@@ -63,8 +63,7 @@ class SharedStatementPipelineTests(unittest.TestCase):
         self.assertEqual((item["amount"], item["md_line"], item["md_item_name"]),
                          ("12", 4, "发放贷款及垫款净减少额"))
         state.derived_items.add(item["item_id"])
-        item, = serialize_statement_items(state, self.chart, statement, Decimal(1))
-        self.assertEqual((item["md_line"], item["md_item_name"]), (0, None))
+        self.assertEqual(serialize_statement_items(state, self.chart, statement, Decimal(1)), [])
 
     def test_cash_flow_net_subtotals_are_not_mistaken_for_empty_headings(self):
         for activity, item_id, amount in (("经营", 'cf.operating', "100"), ("投资", 'cf.investing', "-20"),
@@ -180,6 +179,27 @@ class SharedStatementPipelineTests(unittest.TestCase):
         self.assertEqual(result["issues"], [
             "Item 87(期末现金及现金等价物余额) (closing_cash): 103 differs from 102",
         ])
+
+    def test_equation_using_a_derived_target_or_operand_warns_without_blocking(self):
+        target, operand = 'cf.EndingCashEquivalents', 'cf.CashEquivalentsNetIncrease'
+        equation = Equation("closing_cash", target, ((operand, 1),))
+        for derived in (target, operand):
+            with self.subTest(derived=derived), redirect_stdout(io.StringIO()) as output:
+                state = ParsedStatement(amounts={target: Decimal(103), operand: Decimal(102)},
+                                        derived_items={derived})
+                result = {"issues": [], "checks": []}
+                check_parent_totals(result, {"pdf_hash": "test"}, self.chart, state, [equation], Decimal(0), Decimal(0))
+                check = result["checks"][0]
+                self.assertFalse(check["passed"])
+                self.assertTrue(check["warning"])
+                self.assertEqual(check["derived_item_ids"], [derived])
+                self.assertFalse({"amount", "children_sum", "difference", "terms", "child_amounts"} & check.keys())
+                self.assertEqual(result["issues"], [])
+                self.assertTrue(result["warnings"])
+                printed = output.getvalue()
+                self.assertIn("WARNING", printed)
+                marked, = [line for line in printed.splitlines() if "[calculated]" in line]
+                self.assertIn(f"{derived}) [calculated]", marked)
 
     def test_balance_sheet_subtotal_issues_include_chinese_item_name(self):
         state = ParsedStatement(amounts={

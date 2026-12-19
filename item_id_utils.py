@@ -122,7 +122,7 @@ def stringify_item_ids(value, key=None):
     id_fields = {"item_id", "parent_id", "target", "k"}
     id_maps = {"amounts", "child_amounts", "coefficients"}
     id_lists = {"children", "failed_item_ids", "missing_item_ids", "excluded_item_ids",
-                "required_terms", "excluded_ids", "derived_items", "shifted_items"}
+                "required_terms", "excluded_ids", "derived_items", "derived_item_ids", "shifted_items"}
     if key in id_fields and value is not None:
         return canonical_item_id(value)
     if isinstance(value, dict):

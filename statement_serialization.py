@@ -27,14 +27,17 @@ def serialize_items(amounts, items_by_id, original_names, multiplier, *,
 def serialize_statement_items(state, chart, statement, multiplier):
     """Serialize a shared parsed state using the statement family's existing schema."""
     balance_sheet = statement == "balance_sheet"
+    excluded_ids = state.derived_items.copy()
+    if not balance_sheet:
+        excluded_ids.update(('is.NetProfit.Continuity', 'is.NetProfit.Ownership', 'is.EPS'))
     items = serialize_items(
         state.amounts, chart._items_by_id, state.original_names, multiplier,
         per_share_ids={'is.EPS.Basic', 'is.EPS.Diluted'} if statement == "income_statement" else (),
-        excluded_ids=() if balance_sheet else {'is.NetProfit.Continuity', 'is.NetProfit.Ownership', 'is.EPS'},
+        excluded_ids=excluded_ids,
         include_amount_unit=not balance_sheet, zero_multiplier_is_missing=not balance_sheet,
     )
     for item in items:
         item_id = item["item_id"]
-        source = None if item_id in state.derived_items else state.markdown_sources.get(item_id)
+        source = state.markdown_sources.get(item_id)
         item["md_line"], item["md_item_name"] = source or (0, None)
     return items

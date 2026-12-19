@@ -120,7 +120,7 @@ class _IncomeCashFlowPolicy(EquationCheckingPolicy):
                          absolute_tolerance, relative_tolerance):
         adjustments = resolve_shifted_amounts(
             state.amounts,
-            [equation for equation in equations if not equation.warning_only],
+            [equation for equation in equations if not equation.is_advisory(state.derived_items)],
             state.ambiguous_rows,
             state.shifted_items,
             self.required_ids,

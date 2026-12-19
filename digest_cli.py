@@ -1,6 +1,7 @@
 """Shared command-line orchestration for financial-statement digesters."""
 
 import argparse
+from collections.abc import Collection
 from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
@@ -212,16 +213,20 @@ def select_item_chart(stock_code):
 
 def print_equation(pdf_hash: str, item_id: str, item_name: str,
                    amount, terms: list[dict], total, difference, tolerance,
-                   passed: bool, *, show_passed: bool = False, warning: bool = False) -> None:
+                   passed: bool, *, show_passed: bool = False, warning: bool = False,
+                   derived_item_ids: Collection[str] = ()) -> None:
+    """Print an equation, distinguishing inferred amounts from reported ones."""
     if passed and not show_passed:
         return None
-    """Print one consistently formatted accounting equation."""
     status = "PASS" if passed else "WARNING" if warning else "FAIL"
     color = {"PASS": "32", "WARNING": "33", "FAIL": "31"}[status]
     operator = "≈" if passed else "≠"
 
     def format_amount(value) -> str:
         return f"{Decimal(str(value)):,.2f}"
+
+    def calculated_note(operand_id: str) -> str:
+        return " [calculated]" if operand_id in derived_item_ids else ""
 
     formatted_amount = format_amount(amount)
     formatted_total = format_amount(total)
@@ -236,19 +241,19 @@ def print_equation(pdf_hash: str, item_id: str, item_name: str,
     )
     lines = [f"{pdf_hash} item-equation"]
     lines.append(
-        f"{formatted_amount:>{amount_width}}    ({item_name},{item_id})"
+        f"{formatted_amount:>{amount_width}}    ({item_name},{item_id}){calculated_note(item_id)}"
     )
     if formatted_terms:
         first, *remaining = formatted_terms
         lines.append(
             f"    {operator} {first['sign']} {abs(int(first['coefficient'])):>2} × "
             f"{first['formatted_amount']:>{amount_width}}    "
-            f"({first['name']}, {first['item_id']})"
+            f"({first['name']}, {first['item_id']}){calculated_note(first['item_id'])}"
         )
         lines.extend(
             f"      {term['sign']} {abs(int(term['coefficient'])):>2} × "
             f"{term['formatted_amount']:>{amount_width}}    "
-            f"({term['name']}, {term['item_id']})"
+            f"({term['name']}, {term['item_id']}){calculated_note(term['item_id'])}"
             for term in remaining
         )
     else:

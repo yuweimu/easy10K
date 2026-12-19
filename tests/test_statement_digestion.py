@@ -494,8 +494,9 @@ class StatementDigestionTests(unittest.TestCase):
         check = next(check for check in result["checks"]
                      if check.get("item_id") == 'is.TCI.MinorityInterests')
         self.assertTrue(check["passed"])
-        self.assertEqual(check["amount"], "-981600.68")
-        self.assertEqual(check["children_sum"], "-981600.68")
+        self.assertEqual(check["derived_item_ids"], ['is.TCI.MinorityInterests'])
+        self.assertNotIn("amount", check)
+        self.assertNotIn('is.TCI.MinorityInterests', {item["item_id"] for item in result["items"]})
 
     def test_blank_ownership_profit_does_not_crash_comprehensive_repair(self):
         values = {**self.income, 'is.NetProfit.Ownership.MinorityInterests': "", 'is.TCI.MinorityInterests': ""}
